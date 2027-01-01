@@ -3736,7 +3736,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // The overlay and the readback moved to tlx-softblit.js; the sniff stays in tlx.js.
   const files = { tlx: src, blit };
   for (const [re, why, file] of [
-    [/navigator\.gpu\.requestAdapter\(\)/, "soft-adapter sniff must use requestAdapter — getContext('webgl2') is null after WebGPU claims the canvas", "tlx"],
+    [/navigator\.gpu\.requestAdapter\(/, "soft-adapter sniff must use requestAdapter — getContext('webgl2') is null after WebGPU claims the canvas", "tlx"],
     [/info\.vendor/, "adapter.info fields are not enumerable — read vendor/device/architecture directly", "tlx"],
     [/PostCommon\.isSoftwareRenderer\(infoBlob\)/, "the sniff is the shared classifier, the union of the backends' software-adapter lists (#7141)", "tlx"],
     [/apex26\.wgxCapture/, "sessionStorage apex26.wgxCapture=1 must force the blit (gfx-probe --tlx-webgpu)", "tlx"],
@@ -6553,7 +6553,7 @@ test("TLX warm holds renderer state across awaits and restores it on rejection",
   const warmLateLit = async () => { assert.ok(minted); assert.equal(mrt, "tag", "late lit variants compile under the scene MRT"); };
   const warmPlusOn = () => true;   // apex26.tlxWarmPlus=1 or three's WebGL2 backend: the full warm
   const casterWarmOn = warmPlusOn, casterSources = () => [];   // A·W14: the caster warm's own gate and probe layouts
-  const drawWarmOn = () => false;   // the A-W1 draw stage (after the mirror stage) has its own rig: tlx-hunt4b.test.mjs
+  const drawWarmOn = () => false, drawWarmProbes = () => 0;   // the A-W1 draw stage (after the mirror stage) has its own rig: tlx-hunt4b.test.mjs
   // The stage timeline memState().warm reports (census 207 spent its window
   // inside the warm with no row saying so): the sandbox owns the record.
   const _warmHistory = [];   // tlx.js keeps every warm's stages (B·H8 prep timeline)

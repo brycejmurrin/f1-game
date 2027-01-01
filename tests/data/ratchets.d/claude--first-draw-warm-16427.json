@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/render/three/tlx.js": {
+      "lines": 18
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 296,
+    "typeofGuards": 1
+  }
+}

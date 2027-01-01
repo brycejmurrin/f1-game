@@ -84,13 +84,13 @@ function backendPreference() {
 // resolved, else why not. "slow" is not "absent": see the WGX pick below.
 let _adapterWhy = "", _adapterSlow = false;
 // The adapter the probe resolved, handed to TLX (Gfx.create opts.adapter) so it does not ask the GPU process
-// again on the boot path; TLX reads only its info/limits, three requests its own device.
+// again on the boot path; TLX sniffs it and takes three's device from it (#16427).
 let _probeAdapter = null;
 async function gpuAdapterAvailable() {
   _adapterWhy = ""; _adapterSlow = false; _probeAdapter = null;
   try {
     if (typeof navigator === "undefined" || !navigator.gpu || !navigator.gpu.requestAdapter) { _adapterWhy = "no navigator.gpu"; return false; }
-    const adapterP = takeEarlyAdapter() || navigator.gpu.requestAdapter();
+    const adapterP = takeEarlyAdapter() || askAdapter();
     // Cap the probe: a stuck requestAdapter() on broken WebGPU stacks delays
     // the entire title boot (unset default waits here before choosing GLX).
     // Hang cap is seconds (not ~250 ms): CI adapters often need longer than a
@@ -540,13 +540,18 @@ function guessBackend() { return guess().pick; }
 // navigator.gpu, a WebGL2 pick, an armed canary, a claim-fail skip, a last boot that bound GLX) asks nothing — and
 // start() consumes it once: the unset/WGX probe instead of a second request, an explicit THREE pick as the adapter TLX
 // sniffs. A null or rejected answer means exactly what it meant from start().
+// The power preference three asks with on a phone or WebKit (tlx.js bootRenderer): its device comes from this adapter.
+function askAdapter() {
+  const lite = typeof GLX !== "undefined" && (GLX.isMobile || GLX.isWebKit);
+  return navigator.gpu.requestAdapter(lite ? { powerPreference: "low-power" } : undefined);
+}
 let _earlyAdapterP = null;
 function kickEarlyAdapter() {
   try {
     const { pick, sure } = guess();
     if (pick !== "three" && pick !== "webgpu") return;
     if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") return;
-    const p = _earlyAdapterP = Promise.resolve(navigator.gpu.requestAdapter());
+    const p = _earlyAdapterP = Promise.resolve(askAdapter());
     // Only the unset default guesses THREE unsurely; a stored pick or a last bound backend is sure.
     // start() reads the rejection; unread, it must not surface as unhandled.
     p.then((ad) => { if (ad && pick === "three" && !sure && _earlyAdapterP === p) preloadFirstVisitThree(); }, () => {});

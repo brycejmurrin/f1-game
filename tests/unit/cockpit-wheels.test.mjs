@@ -944,7 +944,7 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   Object.assign(G, { raceTimeOfDay: "day", track: { total: 5000, def: {} }, dashKph: (sp) => sp * 3.6, raceT: 0 });
   const paint = { roughness: 0.3, carFinish: true };
   const drawn = [];
-  G.gfx.draw = (mesh, m) => drawn.push({ name: mesh && mesh.carMesh, arg: mesh && mesh.arg, far: !!(mesh && mesh.far), m: Array.from(m), zero: Array.from(m).every((x) => x === 0) });
+  G.gfx.draw = (mesh, m, o) => drawn.push({ alpha: o && o.alpha, name: mesh && mesh.carMesh, arg: mesh && mesh.arg, far: !!(mesh && mesh.far), m: Array.from(m), zero: Array.from(m).every((x) => x === 0) });
   let warming = false, quads = [];
   G.gfx.warming = () => warming;
   G.gfx.drawShadow = (m) => quads.push({ kind: "shadow", zero: Array.from(m).every((x) => x === 0) });
@@ -968,8 +968,13 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   for (const c of G.cars) c.tyre = { colour: c.isPlayer ? [0.5, 0.5, 0.5] : [0.9, 0.1, 0.1] };
   const n = prime();
   assert.ok(n > 0, "with no warm, the first free frame primes");
-  const off = drawn.filter((d) => !d.zero);   // the crew alone: mirrored, nanometre-scale (#14543)
-  assert.ok(off.length && off.every((d) => d.name === "getCrewMesh" && d.m[0] < 0 && d.m.slice(0, 15).every((x) => Math.abs(x) < 1e-6)), "every other prime draw is at the zero matrix");
+  const off = drawn.filter((d) => !d.zero);   // mirrored, nanometre-scale: the crew (#14543) and the deploy/lift draws (#16427)
+  const LIT = ["getErsBar", "getOtLamp", "getErsLight", "getExhaustFlame"];
+  assert.ok(off.length && off.every((d) => ["getCrewMesh", ...LIT].includes(d.name) && d.m[0] < 0 && d.m.slice(0, 15).every((x) => Math.abs(x) < 1e-6)), "every other prime draw is at the zero matrix");
+  // #16427: cars draw these four through a mirrored matrix; primed at the zero one alone, the first BOOST or lift built its pipeline mid-race.
+  const wound = (name) => [...new Set(drawn.filter((d) => d.name === name).map((d) => `${d.zero ? "zero" : "mirrored"}:${d.alpha < 1 ? "blend" : "opaque"}`))].sort();
+  const all4 = ["mirrored:blend", "mirrored:opaque", "zero:blend", "zero:opaque"];
+  for (const name of LIT) assert.deepEqual(wound(name), name === "getExhaustFlame" ? ["mirrored:blend", "zero:blend"] : all4, name + ": both windings, each blend state the race draws");
   assert.deepEqual(tally("getGearDigit"), ten(1), "every gear digit once");
   assert.deepEqual(tally("getSpeedDigit"), ten(3), "every speed digit three times (a reading holds up to three of one)");
   assert.deepEqual(tally("getLedStrip"), ten(1), "every LED strip state of the wheel in use");
@@ -990,8 +995,8 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   assert.equal(drawn.filter((d) => d.name === "getSpinDisc").length, G.cars.length * 4, "four spin discs per field car (one per wheel)");
   // Braking and lift-off draws (perf-idle-pipeline-churn red: the first hard stop minted 4 brake-ring wrappers mid-lap).
   assert.equal(drawn.filter((d) => d.name === "getBrakeRing").length, G.cars.length * 8, "four brake rings per field car, blended and opaque");
-  assert.equal(drawn.filter((d) => d.name === "getExhaustFlame").length, G.cars.length, "one after-fire flame per field car");
-  assert.equal(drawn.filter((d) => d.name === "getErsLight").length, 2, "the player's ERS strip, both pulse states");
+  assert.equal(drawn.filter((d) => d.name === "getExhaustFlame" && d.zero).length, G.cars.length, "one after-fire flame per field car");
+  assert.equal(drawn.filter((d) => d.name === "getErsLight" && d.zero).length, 2, "the player's ERS strip, both pulse states");
   // Each car's decal set is QUEUED at the zero matrix; game.js's flushDecals after the car loop builds and draws it.
   drawn.length = 0;
   G.gfx.drawDecal = (mesh, m) => drawn.push({ name: mesh && mesh.carMesh, zero: Array.from(m).every((x) => x === 0) });

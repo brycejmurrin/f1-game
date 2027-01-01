@@ -338,12 +338,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // ("THREE.WebGPURenderer: WebGPU is not available, running under WebGL2
       // backend", logged verbatim by this repo's own probe of the deployed
       // build). That silent fallback is why this matters — see forceWebGL.
-      let _gpuAdapterOk = false;
+      let _gpuAdapterOk = false, _bootAdapter = null;   // the sniffed adapter: bootRenderer takes the one device from it (#16427)
       try {
         if (navigator.gpu && navigator.gpu.requestAdapter) {
           // The boot probe's adapter when it resolved one (renderer-boot.js): one GPU-process round trip fewer.
-          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter();
-          _gpuAdapterOk = !!ad;
+          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter(isMobile || isWebKit ? { powerPreference: "low-power" } : undefined);
+          _gpuAdapterOk = !!ad; _bootAdapter = ad || null;
           if (ad) {
             const info = ad.info || null;
             const dev = info && info.device;
@@ -557,8 +557,19 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           } catch (_) { glCtx = null; }    // null -> three makes its own, as before
         }
         checkInit();
+        // One adapter, one device (#16427): three would ask for a second adapter, then its device, in series. Taken once
+        // (a granted device consumes the adapter); null (refused, or born lost) leaves three to ask itself, as before.
+        const limits = !forceWebGL && texAsk > 16 ? { maxSampledTexturesPerShaderStage: texAsk } : null;
+        const ad = forceWebGL ? null : _bootAdapter;
+        let device = null;
+        if (ad) {
+          _bootAdapter = null;
+          device = await TLXWarmProbe.takeDevice(ad, limits);
+          try { checkInit(); } catch (e) { if (device) device.destroy(); throw e; }
+        }
         const renderer = new THREE.WebGPURenderer({
           canvas,
+          ...(device ? { device } : {}),
           alpha: false,
           premultipliedAlpha: false,
           ...(glCtx ? { context: glCtx } : {}),
@@ -587,7 +598,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           forceWebGL,
           // #7804: the lit program's sampled-texture count passes WebGPU's default 16 with the EXTREME shadow extras;
           // a desktop-class adapter that offers more is asked for it (tlx-shadow.js extrasTexFit reads the result).
-          ...(!forceWebGL && texAsk > 16 ? { requiredLimits: { maxSampledTexturesPerShaderStage: texAsk } } : {}),
+          ...(limits ? { requiredLimits: limits } : {}),
           // Phase 0 XR uses XRWebGLLayer + manual per-eye present — not three's
           // multiview ArrayCamera path. Keep multiview off: three #32538
           // (right-eye projection) and #32151 (Quest flicker) are still open,
@@ -614,9 +625,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         } catch (e) {
           // AUTO WebGPU→WebGL2 retry (and the outer create catch) must not keep
           // a half-booted three renderer / GPUDevice alive across the fallback.
+          try { if (device) device.destroy(); } catch (_) { /* already gone */ }
           try { disposeKeepingContext(renderer); } catch (_) { /* best-effort */ }
           throw e;
         }
+        // three destroys only a device it requested: hand this one over, or a dispose would leave it alive.
+        if (device && TLXUtil.isWebGPU(renderer)) renderer.backend.parameters.device = undefined;
+        else if (device) device.destroy();   // three swapped to WebGL2 (a WebGPU pin)
         // mappedAtCreation shim (installMappedShim, above create): eager only where it was needed — a
         // software adapter or a headless run. A real GPU keeps three's native mapped path until a mapped
         // create throws (hunt 2026-11-18 (2) row 1: the iPhone paid a full JS staging copy per buffer).
@@ -712,7 +727,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         let boot;
         try { boot = await bootRenderer(forceWebGL, _texAsk); } catch (e0) {
           if (!_texAsk) throw e0;
-          // three requests its OWN adapter (compatibility level, xrCompatible): one that refuses the ask must not
+          // A refused boot device leaves three to request its OWN adapter: one that refuses the ask must not
           // cost WebGPU. Retry at the defaults; extrasTexFit then keeps the shadow extras inside 16.
           checkInit();
           try { Log.warn("gfx", "[TLX] requestDevice refused maxSampledTexturesPerShaderStage " + _texAsk + " — default limits", e0); } catch (_) { /* Log optional */ }
@@ -3395,7 +3410,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _warmFx = true;
       _warmFx = TLXUtil.latchOn("apex26.tlxWarmFx");
       // compileWarmProbe (+ its _warmProbes cache), lineIndex and _layoutKey live in tlx-warmprobe.js (#9718 m3).
-      const { compileWarmProbe, lineIndex, _layoutKey } = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
+      const { compileWarmProbe, drawWarmProbes, lineIndex, _layoutKey } = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
       async function warmFxPrograms() {
         if (!_warmFx || !fx) return;
         const jobs = [[skidStream, fx.skidMat], [partStreams[0], fx.particleMats && fx.particleMats[0]],
@@ -3597,8 +3612,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         return out;
       }
       function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly, skyDrawn = 0) {   // mirrorOnly: startMirrorWarm (B-F3.1)
-        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: skyDrawn };
-        if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); return drawn; }
+        const drawn = { mirror: 0, scene: 0, probes: 0, post: 0, casts: 0, sky: skyDrawn };
+        if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); drawWarmProbes(null); return drawn; }
         // r187 reads a bound target's OWN scissorTest (Renderer._renderScene: `scissorTest = renderTarget.scissorTest`);
         // renderer.setScissorTest() only gates the canvas, so the 1x1 rect needs the target's flag set beside it.
         const autoClear0 = renderer.autoClear;
@@ -3616,10 +3631,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { renderer.render(scene, camera); drawn.mirror++; } finally { _mirMrtArm(false); }
           }
           _mirWarmUnswap();
-          if (mirrorOnly) return drawn;   // the rest was drawn by the entry warm (the finally restores the state)
           if (lit && lit.setSsrMrt) lit.setSsrMrt(useTag);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(useTag);
           renderer.setMRT(useTag ? _ssrMrtNode() : null);   // exactly as present() sets it
+          drawn.probes = drawWarmProbes(sRT);   // skids, glow, late-lit parts, mirror glass: no frame holds them yet (#16427)
+          if (mirrorOnly) return drawn;   // the rest was drawn by the entry warm (the caller restores MRT and tags)
           sRT.scissor.set(0, 0, 1, 1); sRT.scissorTest = true;
           renderer.setRenderTarget(sRT);
           renderer.render(scene, camera); drawn.scene++;
@@ -3817,7 +3833,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { Log.warn("gfx", "TLX draw warm failed", String(e)); } catch (_) { /* logging is optional */ }
           }
           _warmStages.draw = Math.round(performance.now() - _tStage);
-        }
+        } else drawWarmProbes(null);
         // #13708: what the post cutoff dropped compiles in idle slots, not awaited (the cutoff bounds this warm).
         const pj = _warmStages.postJobs;
         if (pj && pj.deadlineJob !== null && usePost && !garageSceneOnly && post && post.finishWarm) post.finishWarm(() => _idleYield(48));
@@ -3926,7 +3942,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               _gpuLastOperation = "warm-draw";
               drawn = drawWarmStage(usePost, useTag, opts, true, true).mirror;
               await _gpuSettled(5000);
-            }
+            } else drawWarmProbes(null);
             ok = true;
           } catch (e) {
             try { Log.warn("gfx", "TLX deferred mirror warm failed", String(e)); } catch (_) { /* logging is optional */ }
@@ -4016,7 +4032,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const useTag = usePost && (!post.tagOn || post.tagOn());
         let ok = false;
         const t0 = performance.now();
-        const sp = { pairs: 0, mirror: 0, settle: 0, probes: 0, worst: [] };   // A·W56 (#3673): where the cold 5.7 s goes
+        const sp = { pairs: 0, mirror: 0, settle: 0, probes: 0, drawn: 0, worst: [] };   // A·W56 (#3673): where the cold 5.7 s goes
         _warmPending = (async () => {
           try {
             // The materials were minted at capture, so the tag stamps them now, as the scene warm stamps its own.
@@ -4052,6 +4068,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               _gpuLastOperation = "compile-rig-mirror"; await warmMirrorStage(usePost, useTag); _rigMirrorKey = job.mirror;
             }
             sp.mirror = performance.now() - t0 - sp.pairs;
+            renderer.setMRT(useTag ? _ssrMrtNode() : null);
+            sp.drawn = drawWarmProbes(usePost && drawWarmOn() ? post.sceneTarget() : null);   // inside the settle's time
             await _gpuSettled(3000);   // the driver's own compile is GPU-process side, as the draw warm's is
             sp.settle = performance.now() - t0 - sp.pairs - sp.mirror;
             ok = true;
@@ -4059,7 +4077,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { Log.warn("gfx", "TLX rig warm failed", String(e)); } catch (_) { /* logging is optional */ }
           } finally {
             _warmStages.rig = { ms: Math.round(performance.now() - t0), pairs: job.recs.length, mirror: !!job.mirror, ok,
-              probes: sp.probes, pairsMs: Math.round(sp.pairs), mirrorMs: Math.round(sp.mirror), settleMs: Math.round(sp.settle),
+              probes: sp.probes, drawn: sp.drawn, pairsMs: Math.round(sp.pairs), mirrorMs: Math.round(sp.mirror), settleMs: Math.round(sp.settle),
               worst: sp.worst.sort((a, b) => b[0] - a[0]).slice(0, 4) };
             if (job.mirror) _mirWarmUnswap();   // warmMirrorStage showed the mirror's own instanced meshes (idempotent)
             if (lit.setSsrMrt) lit.setSsrMrt(false);
