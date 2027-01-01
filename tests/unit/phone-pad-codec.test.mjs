@@ -284,6 +284,19 @@ test("#16099: the phone's speed and label match the laptop's in both units", () 
   assert.equal(el.speed.nextElementSibling.textContent, "MPH");
 });
 
+test("#16624: the phone's team accent is Teams.ink, not the body colour", () => {
+  const { Codec } = loadPhone();
+  const ctx = vm.createContext({ PhonePad: { DASH: Codec.DASH, teamHex: Codec.teamHex }, PhysicsConsts: { MAX_RPM: 12000, IDLE_RPM: 4000 } });
+  for (const f of ["js/core/mat4.js", "js/data/teams.js", "js/net/phone-pairing-ui.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [Teams, UI] = vm.runInContext("[Teams, PhonePairingUI]", ctx);
+  const dashOf = (team) => UI.dash({ player: { gear: 3, speed: 0, rpm: 6000, lap: 1, rank: 1, energy: 0.5, team, lastLap: 0 }, state: "race",
+    cars: [], lapsTarget: 5, aeroZones: [1], raceAeroMode: "manual", recordControls: () => ({}), dashKph: (v) => v, cautionLevel: () => 0 });
+  for (const t of Teams.LIST) assert.equal(dashOf(t).team, Codec.teamHex(Teams.ink(t)), t.id);
+  assert.equal(dashOf(Teams.byId("mercedes")).team, "#00b4ab");
+  assert.equal(dashOf(Teams.byId("williams")).team, "#6e92ff");
+  assert.equal(dashOf(null).team, "", "no team sends no colour");
+});
+
 test("#16099: a dash without a unit (an older game) reads as km/h", () => {
   const { Codec, Page } = loadPhone();
   const el = { speed: { textContent: "", nextElementSibling: { textContent: "MPH" } } };

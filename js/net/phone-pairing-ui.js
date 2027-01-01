@@ -32,7 +32,7 @@ const PhonePairingUI = (function () {
       | (G.raceAeroMode === "auto" ? D.aeroAuto : 0) | (G.aeroZones.length ? 0 : D.aeroNone);
     return { gear: p.gear, ...speedOf(G.dashKph(p.speed)), rpm: (p.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), lap: p.lap, laps: G.lapsTarget,
       pos: p.rank, cars: G.cars.length, ers: p.energy, flags, caution: G.cautionLevel(), lastLapMs: (p.lastLap || 0) * 1000,
-      state: G.state, surface, team: PhonePad.teamHex(p.team && p.team.color),
+      state: G.state, surface, team: PhonePad.teamHex(p.team && Teams.ink(p.team)),
       grip: typeof HudReadouts === "undefined" ? "" : HudReadouts.pedalGrip(p, typeof WheelState !== "undefined" && WheelState.enabled()) };
   }
 
