@@ -321,6 +321,12 @@ test.describe.parallel("Career — contracts", () => {
     await page.evaluate(() => window.__apex.finishRace());
     await expect(page.locator("#results")).toBeVisible({ timeout: 5000 });
     await page.locator("#res-next").click();
+    // The player wins this title: the champion screen comes first, then the hub (#16444 m3).
+    await expect(page.locator("#results")).toHaveAttribute("data-results-view", "champion");
+    // A second press within 350 ms of the first counts as a double tap and is ignored (#16381): press it as a player would, later.
+    const shown = await page.evaluate(() => performance.now());
+    await page.waitForFunction((t) => performance.now() - t > 400, shown, { polling: 50, timeout: 5000 });
+    await page.getByRole("button", { name: "RETURN TO CAREER" }).click();
     await expect(page.locator("#career")).toBeVisible();
     await expect(page.locator("#cr-go")).toHaveText("REVIEW SEASON");
     const before = await page.evaluate(() => JSON.stringify(window.__apex.career()));
