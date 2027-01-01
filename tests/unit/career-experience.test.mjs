@@ -333,7 +333,7 @@ const RECORDS = [
 ];
 const many = (n, one, more) => n + " " + (n === 1 ? one : more);
 
-for (const [name, save, [seasons, wins, podiums, titles, cTitles]] of RECORDS) test("#16338 career record: " + name, () => {
+for (const [name, save, [seasons, wins, podiums, titles, cTitles]] of RECORDS) test(`#16338 career record: ${name}`, () => {
   const h = realCareer();
   Object.assign(h.Career.data(), plain(save));
   if (!save.tally) delete h.Career.data().tally;
