@@ -25,6 +25,8 @@ import { staleStrictIds as staleRows, assertNoStale } from "../../tools/lib/stal
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // SEVERE spots = distinct 40 m locations where two DIFFERENT models penetrate
 // each other by >= 1 m. Spots, not pairs: a pair count swings by several when a
@@ -279,10 +281,38 @@ test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11
     ["props-tris.cjs", ["monaco", "--bogus"]],
     ["clip-audit.cjs", ["monaco", "--depth", "abc"]],
     ["clip-audit.cjs", ["monaco", "--adj", "abc"]],
+    ["clip-audit.cjs", ["monaco", "--depth=abc"]],
+    ["clip-audit.cjs", ["monaco", "--adj=abc"]],
+    ["clip-audit.cjs", ["monaco", "--depth="]],
+    ["clip-audit.cjs", ["monaco", "--baseline="]],
+    ["clip-audit.cjs", ["monaco", "--baseline"]],
+    ["clip-audit.cjs", ["monaco", "-x"]],
+    ["clip-audit.cjs", ["monaco", "--gate", "--depth"]],
+    ["clip-audit.cjs", ["monaco", "--gate", "--adj"]],
+    ["clip-audit.cjs", ["monaco", "--gate=1"]],
+    ["clip-audit.cjs", ["monaco", "--gate=true"]],
+    ["clip-audit.cjs", ["--all=1"]],
   ];
   for (const [tool, args] of rows) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
     assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
-    assert.match(r.stderr, /unknown flag|needs a non-negative number/, `${tool} ${args.join(" ")} names no reason`);
+    assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path/, `${tool} ${args.join(" ")} names no reason`);
   }
+});
+
+test("clip-audit accepts --depth=M and --baseline=FILE, and the gate reads that file", () => {
+  const dir = mkTmpDir("clip-args-");
+  const file = (name, cap) => {
+    const f = path.join(dir, name);
+    writeFileSync(f, JSON.stringify({ monaco: cap }));
+    return f;
+  };
+  const gateRun = (...args) => nodeRun(path.join(ROOT, "tools", "track", "clip-audit.cjs"), ["monaco", "--gate", ...args], {}, { timeout: 60000 });
+  const loose = gateRun("--depth=0.5", `--baseline=${file("loose.json", 9999)}`);
+  assert.equal(loose.status, 0, loose.stderr);
+  // A cap below any count: the same run must now fail, so the file named after `=` is the one in force.
+  const strict = gateRun("--depth=0.75", `--baseline=${file("strict.json", -1)}`);
+  assert.equal(strict.status, 1, strict.stderr);
+  assert.equal(strict.stderr.startsWith("FAIL monaco: "), true, strict.stderr);
+  assert.equal(strict.stdout.includes("(>=0.75m)"), true, "--depth=0.75 reaches the report");
 });
