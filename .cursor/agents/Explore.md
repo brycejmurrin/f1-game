@@ -8,7 +8,7 @@ is_background: false
 
 Cursor note: this card is generated from `.claude/agents/Explore.md`. Its `tools:` list, read-only Bash hook and
 report-contract hook do not run here, so where the text below says a hook refuses something, hold to it yourself:
-never edit, write or delete a file, and run no command that changes the tree or GitHub.
+never edit, write or delete a file (only a `scratch/` save a step names), and run no command that changes the tree or GitHub.
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 

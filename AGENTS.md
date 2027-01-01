@@ -101,7 +101,7 @@ Codex task parents use [native delegation](.claude/skills/dispatcher/references/
 for independent work within one PR. Queue admission and shipping stay with authorized sessions.
 Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill tool). Any host reviews or adopts any
 PR by one test (steward `lease.md`).
-Worker grant (Bryce): workers may claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
+Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
 
 ## Cursor Cloud specific instructions
 `.cursor/rules/apex-shared.mdc`

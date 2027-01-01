@@ -37,7 +37,7 @@ export const FRONTMATTER = Object.freeze(["model: composer-2.5", "readonly: true
 export const PREAMBLE = [
   "Cursor note: this card is generated from `.claude/agents/<name>.md`. Its `tools:` list, read-only Bash hook and",
   "report-contract hook do not run here, so where the text below says a hook refuses something, hold to it yourself:",
-  "never edit, write or delete a file, and run no command that changes the tree or GitHub.",
+  "never edit, write or delete a file (only a `scratch/` save a step names), and run no command that changes the tree or GitHub.",
 ].join("\n");
 
 /** Text a card ends with on Cursor only. */
