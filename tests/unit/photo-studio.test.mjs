@@ -3133,8 +3133,11 @@ test("PhotoLibrary averages RGB on the final sample and keeps that frame's alpha
 
 // #14106: the real ScriptLoader against a network the test switches. "offline" fires onerror, "empty" fires onload
 // without the global (a truncated body), "held" keeps the request pending until release().
-function adjustFixture() {
+function adjustFixture(options = {}) {
+  const newer = options.newer ?? false;
   const b = boot({ storage: [["apex26.photoBackground", "data:image/jpeg;base64,ZmFrZQ=="]] });
+  b.ctx.UpdateCheck = { blocksLazyLoad: () => newer };
+  b.ctx.LoadingScreen = { failText: (text, update) => (newer ? update || "UPDATE READY — RELOAD TO CONTINUE" : text) };
   const net = { mode: "offline", requests: [], held: [], opened: [] };
   b.ctx.editorOpen = (opts) => { net.opened.push(opts.opener); return true; };
   // A global property, not a const: node:vm keeps answering a cached "undefined" for a const declared after the first typeof.
@@ -3151,6 +3154,13 @@ function adjustFixture() {
   const button = b.dom.byId("ps-adjust-background"), message = () => b.dom.byId("ps-message").textContent;
   return { b, net, button, message, tap: async () => { button.click(); await turn(); await turn(); } };
 }
+
+test("#16188 P3: under a newer build ADJUST BACKGROUND says UPDATE READY, not the connection", async () => {
+  const f = adjustFixture({ newer: true });
+  f.net.mode = "offline";
+  await f.tap();
+  assert.equal(f.message(), "UPDATE READY — RELOAD TO CONTINUE");
+});
 
 for (const mode of ["offline", "empty"]) test(`#14106: ADJUST BACKGROUND after a failed download (${mode}) says so, and the next tap retries and opens`, async () => {
   const f = adjustFixture();

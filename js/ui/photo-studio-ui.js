@@ -647,7 +647,7 @@ function create(G, deps) {
     say(opening);   // a repeated failure is then a change the status region announces
     const ok = await PhotoStudio.adjust({ opener: adjustButton, wanted: () => gen === st.generation && st.open && !st.closing });
     if (gen !== st.generation || E["ps-message"].textContent !== opening) return;
-    say(ok || !PhotoStudio.background() ? "" : "Background editor could not load. Check your connection, then tap again.");
+    say(ok || !PhotoStudio.background() ? "" : LoadingScreen.failText("Background editor could not load. Check your connection, then tap again."));
   }
   // One capture is stored once: SAVE stays off until a new capture, an edit or a delete. `ids` arms it over a full album.
   function paintSave(ids = "") {
