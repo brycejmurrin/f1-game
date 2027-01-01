@@ -73,7 +73,9 @@ test("GLX post, TLX SSAO and lit finishes rewrite remaining descending smoothste
   if (post.indexOf("smoothstep(radius, radius * 0.4, len)") !== -1) leftover.push("glsl-post descending SSAO range");
   if (post.indexOf("1.0 - smoothstep(radius * 0.4, max(radius, 1e-4), len)") === -1) leftover.push("glsl-post missing ascending SSAO range");
   if (tsl.indexOf("smoothstep(radius, radius.mul(0.4), len)") !== -1) leftover.push("tsl-post descending SSAO range");
-  if (tsl.indexOf("smoothstep(radius.mul(0.4), max(radius, float(1e-4)), len)") === -1) leftover.push("tsl-post missing ascending SSAO range");
+  if (tsl.indexOf("float(1.0).sub(smoothstep(radius.mul(0.4), max(radius, float(1e-4)), len))") === -1) {
+    leftover.push("tsl-post missing ascending SSAO invert");
+  }
   if (lit.indexOf("smoothstep(3.0, 1.5, fvPer)") !== -1) leftover.push("glsl-lit flovis descending fvPer");
   if (lit.indexOf("smoothstep(1.4, 0.2, vObjPos.z)") !== -1) leftover.push("glsl-lit flovis descending z");
   if (lit.indexOf("1.0 - smoothstep(1.5, max(3.0, 1e-5), fvPer)") === -1) leftover.push("glsl-lit flovis missing ascending fvPer");
