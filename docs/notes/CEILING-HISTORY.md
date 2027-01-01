@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): a failed Track Designer load is told on its title door (#16203 U1)
+
+`(tree) eagerCodeBytes` 4171403 → **4172111** (+708). The door shows COULD NOT OPEN — TAP TO RETRY on its own label, speaks it, and puts the label back on the next tap or a load by another route (`doorFail` in `js/editor/custom-tracks.js`). `#announce` is painted under the title, and a saved cinematic camera drops its lines.
+`(tree) assertPins` 9010 → **9011** (+1), `(tree) assertPinsAll` 11746 → **11747** (+1). The screen-reader name of the door after a failed load.
+Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
 ## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
 
 `js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).
