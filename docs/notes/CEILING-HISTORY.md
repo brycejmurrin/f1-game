@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-31 — PR #<n> (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
+## 2026-12-31 — PR #16467 (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
 
 `(tree) assertPinsAll` 11754 → **11755** (+1). Deliberate raise past the absorb: one assert in the new free-cam a11y unit test (#16322).
 `(tree) eagerCodeBytes` 4173250 → **4173298** (+48). Deliberate raise past the absorb: `paintSlider` sets `aria-valuetext` from the visible label (#16322).
