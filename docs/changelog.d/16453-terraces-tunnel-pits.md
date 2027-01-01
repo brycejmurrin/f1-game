@@ -1,0 +1,1 @@
+Improved: Interlagos's Setor A is a stepped concrete terrace with stairs and rails, Abu Dhabi's Yas hotel and harbour boats have real shapes, and Qatar's pit building, main stands and Turn 1 guest terrace are built up instead of plain boxes.

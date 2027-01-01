@@ -1529,3 +1529,35 @@ test("fitHud: TRACK LIMITS turned off un-stacks TYRES at the next fit; a still l
   h.dom.document.body.classList.add("hud-bcam"); h.refit();
   assert.deepEqual(stacked(), [false, false, false], "a broadcast camera hides the chip");
 });
+
+// #16426 m2: css hides the plate (touch cockpit, TIMING / COMPACT, its own switch) without the `hidden` attribute.
+test("fitHud: a tyre plate that is not painted takes no room; painted again, it stacks (#16426 m2)", () => {
+  const h = bootHudPhone({ scale: 1 }), { R, W, H, root } = h, body = h.dom.document.body;
+  h.top._rect = R(W / 2 - 150, 8, 300, 50);
+  h.els.minimap._rect = R(20, 8, 110, 90);
+  h.gaps._rect = R(140, 8, 80, 40);
+  h.els.hudSectors._rect = R(W - 240, 8, 140, 77);
+  h.dockL._rect = R(0, H - 110, 140, 110); h.dockR._rect = R(W - 140, 100, 140, H - 100);   // LIMITS hangs on the left
+  const PAINTED = R(20, H - 160, 90, 40), NONE = R(0, 0, 0, 0);
+  const stacked = () => [body.classList.contains("hud-tyre-stack"), root.style.getPropertyValue("--hud-tyre-top") !== ""];
+  const leftH = () => parseFloat(root.style.getPropertyValue("--hud-left-h"));
+  const fit = (r) => { h.tyre._rect = r; for (let i = 0; i < 4; i++) h.refit(); };
+
+  h.tyre.hidden = true; fit(NONE);
+  const bare = leftH();   // the left column with no plate at all
+  h.tyre.hidden = false; fit(NONE);
+  assert.deepEqual(stacked(), [false, false], "an unpainted plate is not stacked");
+  assert.equal(leftH(), bare, "and reserves nothing in the left column");
+  fit(PAINTED);
+  assert.deepEqual(stacked(), [true, true], "painted, it stacks under the map");
+  assert.ok(leftH() >= bare + 40 - .5, "and its height is reserved again");
+  fit(NONE);
+  assert.deepEqual([...stacked(), leftH()], [false, false, bare], "hidden again: the stored re-stack is dropped");
+
+  // TIMING paints the plate for a pit cue alone: that must re-fit on the next tick, not at the 3 s backstop.
+  body.classList.add("hud-met-timing");
+  fit(NONE);
+  h.tyre.dataset.pit = "lane"; h.tyre._rect = PAINTED;
+  h.hud.updateHud(true);
+  assert.deepEqual(stacked(), [true, true], "the pit cue's plate is stacked on the tick it appears");
+});

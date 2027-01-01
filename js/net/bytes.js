@@ -75,6 +75,19 @@ const NetBytes = (function () {
     }
   }
 
+  // THE ONE CHECK for a private relay address (#16336), saved or QR-provided; null = refused. It is a security boundary:
+  // the relay gets opaque room ids and encrypted handshake payloads, so credentials, a query or a hash may not change
+  // the request target, and plain HTTP is for local development only.
+  function relayUrl(raw) {
+    try {
+      const u = new URL(String(raw));
+      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+      if (u.username || u.password || u.search || u.hash ||
+          !(u.protocol === "https:" || (u.protocol === "http:" && loopback))) return null;
+      return u.href.replace(/\/+$/, "");
+    } catch (e) { return null; }
+  }
+
   // Response bodies from third-party relays: cap before allocating (worker/rendezvous.js MAX_BODY).
   async function readResponseTextBounded(res, maxBytes) {
     const rawLength = res && res.headers && res.headers.get("content-length");
@@ -131,6 +144,6 @@ const NetBytes = (function () {
   // A failure with no message has no `message` key, as the hand-built literals it replaced (#7929 m4).
   const ERR = (error, message, extra) => Object.assign(message === undefined ? { ok: false, error } : { ok: false, error, message }, extra);
 
-  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, randomBytes, fetchBounded, readResponseTextBounded, CODE, ERR };
+  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, randomBytes, relayUrl, fetchBounded, readResponseTextBounded, CODE, ERR };
 })();
 Object.freeze(NetBytes);

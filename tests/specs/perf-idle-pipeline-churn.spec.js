@@ -24,7 +24,7 @@ test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 
 test("TLX WebGPU: steady driving builds no render pipelines after warm-up", async ({ page }, testInfo) => {
   test.setTimeout(900000);
-  const { hook, warm, gpuDevice, replay, gov, soft, windows, spread, late } = await measureIdleWindows(page, { forceGL: false, bootMs: BOOT_MS * 2,
+  const { hook, warm, warmBuilt, gpuDevice, replay, gov, soft, windows, spread, late } = await measureIdleWindows(page, { forceGL: false, bootMs: BOOT_MS * 2,
     gas: (on) => (on ? page.keyboard.down("ArrowUp") : page.keyboard.up("ArrowUp")) });
   expect(hook, "three's backend must be reachable to count pipelines").toMatch(/^ok /);
   testInfo.annotations.push({ type: "backend", description: hook });
@@ -42,6 +42,7 @@ test("TLX WebGPU: steady driving builds no render pipelines after warm-up", asyn
   testInfo.annotations.push({ type: "governor", description: JSON.stringify(gov) });
   expect({ scale: gov.scale, tier: gov.tier }, `the governor moved while held (${JSON.stringify(gov)})`).toEqual({ scale: gov.scale0, tier: gov.tier0 });
   testInfo.annotations.push({ type: "windows", description: `${warm} pipelines through warm-up; per window ${windows.map((w) => w.pipelines).join(",")}` });
+  testInfo.annotations.push({ type: "warm-pipelines", description: warmBuilt.join(" | ").slice(0, 6000) });
   const warmVerdict = judgeWarmPipelines(warm);
   expect(warmVerdict.ok, `warm-up built ${warm} pipelines, ceiling ${WARM_PIPELINE_CEILING} from Pages CI junit (${warmVerdict.bad.join("; ")})`).toBe(true);
   const churn = windows.filter((w) => w.pipelines > 0);

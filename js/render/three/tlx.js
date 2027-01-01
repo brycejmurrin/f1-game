@@ -2949,12 +2949,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         im.needsUpdate = true;
         return true;
       }
-      // F3 (hunt 2) — A6 FOR drawDecal: a contiguous run of opts.batch decals on one
-      // geometry and material (CarMesh's tail glows, flushed after the car loop) is ONE
-      // InstancedMesh at the run's first slot, in submission order, under A6's guards.
-      // The quad is planar (y = 0): the Y column moves no vertex and carries Z x X, the
-      // per-record inverse-transpose normal once three's faceDirection is counted (an
-      // identity matrixWorld never flips the front face for a det < 0 instance).
+      // F3 (hunt 2) — A6 FOR drawDecal: a contiguous run of opts.batch decals on one geometry and material (CarMesh's
+      // tail glows, flushed after the car loop) is ONE InstancedMesh at the run's first slot, in submission order,
+      // under A6's guards. The quad is planar (y = 0): the Y column moves no vertex and carries Z x X, the per-record
+      // inverse-transpose normal once three's faceDirection is counted (an identity matrixWorld never flips the front
+      // face for a det < 0 instance).
       const _decalRuns = new Map();   // geometry -> run
       function _decalAppend(geo, w, mat) {
         if (skipBatches()) return false;
@@ -6133,7 +6132,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           const mat = fx.decalMaterialFor(tex.tex, (opts && opts.glow) || 0);
           _fxFrame.decals++;
           if (opts && opts.batch && _decalAppend(mesh.geo, modelMat, mat)) return;
-          pushRec(mesh.geo, fxMatFor(modelMat, 1, 1), mat, undefined, undefined, 0, null, null);
+          const d = fx.decalFacing(mesh.geo, modelMat, _regGeo, disposeGeometry);   // one winding, one pipeline
+          pushRec(d.geo, d.sx ? fxMatFor(modelMat, d.sx, 1) : fx.DECAL_POINT, mat, undefined, undefined, 0, null, null);
         },
         decalRuns: true,   // CarMesh queues its tail glows into one run (F3)
         get coalesce() { return _coOn && !skipBatches(); },   // R1: car-draw.js flags its opaque wheel bags

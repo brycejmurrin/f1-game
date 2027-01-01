@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["qatar"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, night, hash, vadd, every,
-        place, anchor, addBox, addCyl, addFrustum, seat,
+        place, anchor, addBox, addCyl, addFrustum, addPrism, addPyramid, seat,
         palm, building, fence, wall, mountain, guardrail, tyreWall,
         billboard, marshalPost, gantry, tower, bush, along,
         modelGroup, groundPatch, floodMast, floodMastRing, circuitKit,
@@ -69,21 +69,22 @@
         addBox(out, c, [0.22, h, w], panel, b);
         for (const dz of [-w * 0.4, w * 0.4])
           addCyl(out, vadd(a.c, a.t, dz), 0.16, lift - h * 0.4, STEEL, 4, b);
-        // Baseline stroke — the connecting rasm, proud of the panel face.
-        const face = vadd(c, a.r, -side * 0.16);
-        addBox(out, vadd(face, a.u, -h * 0.10), [0.06, h * 0.11, w * 0.86], ink, b);
+        // Baseline stroke — the connecting rasm, proud of the panel face. Each
+        // stroke's back is sunk in the board, where the hidden-face pass drops it.
+        const face = vadd(c, a.r, -side * 0.13);
+        addBox(out, vadd(face, a.u, -h * 0.10), [0.12, h * 0.11, w * 0.86], ink, b);
         // Ascenders (alif / lam / kaf) — a few tall strokes, uneven spacing.
         const asc = [0.40, 0.26, 0.05, -0.22, -0.36];
         for (let i = 0; i < asc.length; i++) {
           const tall = 0.30 + hash(k * 3.1 + i * 7.7) * 0.34;
           addBox(out, vadd(vadd(face, a.t, asc[i] * w), a.u, h * (tall * 0.5 - 0.04)),
-                 [0.06, h * tall, w * 0.035], ink, b);
+                 [0.12, h * tall, w * 0.035], ink, b);
         }
         for (const [dz, dy] of [[0.33, 0.24], [0.12, 0.26], [-0.05, -0.28], [-0.30, 0.22]])
           addBox(out, vadd(vadd(face, a.t, dz * w), a.u, h * dy),
-                 [0.06, h * 0.09, w * 0.030], ink, b);
+                 [0.12, h * 0.09, w * 0.030], ink, b);
       };
-      const qatarStand = (id, s, side, gap, len, shell, crowd, required) => {
+      const qatarStand = (id, s, side, gap, len, shell, crowd, required, main) => {
         const depth = 15, h = 18;
         const a = anchor(K(s), side, gap + depth / 2), b = [a.r, a.u, a.t];
         return modelGroup(id, {
@@ -91,10 +92,36 @@
           size: [depth + 4, h + 1, len + 2],
           basis: b,
         }, (stage) => {
-          addBox(stage, vadd(a.c, a.u, h * 0.28), [depth, h * 0.56, len], shell, b);
-          addBox(stage,
-            vadd(vadd(a.c, a.u, h * 0.62), a.r, -side * (depth * 0.34 + 0.06)),
-            [depth * 0.32, h * 0.48, len * 0.94], crowd, b);
+          if (main) {
+            // Five covered modules along the pit straight. Broad stepped banks
+            // and contrasting access aisles carry the seating at racing speed.
+            const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
+            const maroon = [0.52, 0.06, 0.18];
+            addBox(stage, at(0, 2, 0), [depth, 4, len], shell, b);
+            addBox(stage, at(7.48, 1.92, 0), [0.34, 2.62, 67.6], STEEL, b);
+            for (let i = 0; i < 4; i++) {
+              const back = -7.35 + i * 0.1, edge = 6.8 - i * 3.1;
+              addBox(stage, at((edge + back) / 2, 5.25 + i * 2.5, 0),
+                [edge - back, 2.5, len - 1.2 - i * 0.3], i % 2 ? maroon : crowd, b);
+            }
+            const pitch = Math.hypot(3.1, 2.5);
+            const run = a.r.map((v, j) => (3.1 * v - 2.5 * a.u[j]) / pitch);
+            const normal = a.u.map((v, j) => (3.1 * v + 2.5 * a.r[j]) / pitch);
+            for (const z of [-30, -10, 10, 30]) {
+              addBox(stage, at(2.15, 10.31, z), [3 * pitch + 0.5, 0.32, 1.55],
+                WHITE, [run, normal, a.t]);
+            }
+            // Roof edge and triangular brackets over the existing supports.
+            addBox(stage, at(7.86, 17.63, 0), [1.36, 0.38, len], maroon, b);
+            for (const z of [-len * 0.42, len * 0.42]) {
+              addPrism(stage, at(-1.5, 17.7, z), [11, 2.6, 0.48], STEEL,
+                [a.r, a.u.map((v, j) => -v - 2 * a.r[j]), a.t]);
+            }
+          } else {
+            addBox(stage, vadd(a.c, a.u, h * 0.28), [depth, h * 0.56, len], shell, b);
+            addBox(stage, vadd(vadd(a.c, a.u, h * 0.62), a.r, -side * (depth * 0.34 + 0.06)),
+              [depth * 0.32, h * 0.48, len * 0.94], crowd, b);
+          }
           addBox(stage, vadd(a.c, a.u, h), [depth + 3, 0.7, len + 1.5], WHITE, b);
           addBox(stage,
             vadd(vadd(a.c, a.u, h * 0.96), a.r, -side * (depth * 0.52)),
@@ -197,42 +224,70 @@
         // (do not put that id string in this comment — indexOf would match here).
         const emitPit = (stage) => {
           addBox(stage, vadd(a.c, a.u, 5.5), [16, 11, PIT_LEN], WHITE, b);
-          // Day fascia — cool shadow band under the parapet so the Guinness
-          // slab keeps a hard silhouette against desert sand (#3365).
-          addBox(stage, vadd(vadd(a.c, a.u, 10.2), a.r, -pitSide * 8.12),
-            [0.20, 0.9, PIT_LEN - 6], [0.42, 0.44, 0.48], b);
-          addBox(stage, vadd(vadd(a.c, a.u, 5.7), a.r, -pitSide * 8.05),
-            [0.25, 0.5, PIT_LEN - 2], [0.78, 0.78, 0.76], b);
-          addBox(stage, vadd(vadd(a.c, a.u, 9.0), a.r, -pitSide * 8.08),
-            [0.22, 1.2, PIT_LEN - 4], WIN_WARM, b);
+          // Tilke's stepped first floor between two white slab edges.
+          // https://tilke.de/projects/lusail-race-track-qatar/
+          const outward = a.r.map(v => -pitSide * v);
+          const front = (h, offset) => vadd(vadd(a.c, a.u, h), a.r, -pitSide * offset);
+          addBox(stage, front(10.1, 8.14), [1.54, 0.72, PIT_LEN - 1], WHITE, b);
+          addBox(stage, front(5.7, 8.14), [1.4, 0.5, PIT_LEN - 2], WHITE, b);
+          addBox(stage, front(7.85, 8.08), [0.28, 3.6, PIT_LEN - 4], [0.24, 0.32, 0.40], b);
           addBox(stage, vadd(a.c, a.u, 11.4), [17.2, 0.7, PIT_LEN + 1], WHITE, b);
-          addBox(stage, vadd(vadd(a.c, a.u, 12.05), a.r, pitSide * 1.5),
-            [11, 0.4, PIT_LEN * 0.70], [0.88, 0.88, 0.86], b);
-          addBox(stage, vadd(vadd(a.c, a.u, 12.7), a.r, -pitSide * 8.15),
-            [0.18, 1.0, PIT_LEN * 0.68], WIN_COOL, b);
+          // Carry the terrace out to its trackside balustrade.
+          addBox(stage, front(11.95, 1.25), [14.1, 0.5, PIT_LEN * 0.70], [0.88, 0.88, 0.86], b);
+          const maroon = [0.50, 0.06, 0.20];
+          const railLen = PIT_LEN * 0.68;
+          addBox(stage, front(12.7, 8.15), [0.18, 1.0, railLen], WIN_COOL, b);
+          addBox(stage, front(13.28, 8.15), [0.34, 0.2, railLen + 0.6], maroon, b);
+          for (let j = -5; j <= 5; j += 2) {
+            addBox(stage, vadd(front(12.73, 8.15), a.t, j * railLen / 10),
+              [0.28, 1.14, 0.38], STEEL, b);
+          }
           for (let i = -2; i <= 2; i++) {
-            const pod = vadd(vadd(a.c, a.u, 13.5), a.t, i * 70);
+            // Projecting bays line up with the rooftop suites. Recess the
+            // glazing behind the white dividers on the track-facing side.
+            const dz = i * 70;
+            addBox(stage, vadd(front(7.84, 8.27), a.t, dz), [0.94, 3.8, 31], WIN_COOL, b);
+            // Folded sun fins. Their open backs sit in the suite face at 8.74 m.
+            for (const rib of [-5.2, 5.2]) {
+              addPrism(stage, vadd(front(7.83, 8.72), a.t, dz + rib),
+                [0.54, 0.14, 3.76], WHITE, [a.t, outward, a.u]);
+            }
+            const pod = vadd(vadd(a.c, a.u, 13.5), a.t, dz);
             addBox(stage, pod, [9, 3.0, 14], WHITE, b);
-            addBox(stage, vadd(vadd(pod, a.r, -pitSide * 4.6), a.u, 0.1),
-              [0.16, 2.0, 12], WIN_WARM, b);
+            addBox(stage, vadd(pod, a.u, 0.1), [9.24, 2, 14.24], WIN_WARM, b);
+            // One frame spans both long faces. The canopy projects over
+            // the trackside balcony and carries a narrow maroon fascia.
+            addBox(stage, vadd(pod, a.u, 0.1), [9.5, 2.18, 0.5], STEEL, b);
+            addBox(stage, vadd(front(15.15, 0.55), a.t, dz), [11.2, 0.42, 16], WHITE, b);
+            addBox(stage, vadd(front(15.02, 6.15), a.t, dz), [0.16, 0.32, 16.14], maroon, b);
           }
           // Race-control tower — Tilke: "on the southern end". Placed at the
           // pit-entry / T16 end of the slab. Geographic south not independently
           // verified here; aft end is the conventional race-control seat.
           const rcBase = vadd(vadd(a.c, a.t, -(PIT_LEN * 0.46)), a.r, pitSide * 2);
           addBox(stage, vadd(rcBase, a.u, 14), [12, 28, 12], WHITE, b);
-          addBox(stage, vadd(vadd(rcBase, a.u, 22), a.r, -pitSide * 6.1),
-            [0.22, 10, 10], WIN_COOL, b);
-          addBox(stage, vadd(rcBase, a.u, 28.4), [14, 0.7, 14], WHITE, b);
+          addBox(stage, vadd(rcBase, a.u, 22), [12.42, 10, 12.42], WIN_COOL, b);
+          // Three storeys of wraparound glazing between projecting brows.
+          for (const h of [17, 20.35, 23.65, 27]) {
+            addBox(stage, vadd(rcBase, a.u, h), [13.36, 0.44, 13.36], WHITE, b);
+          }
+          const control = vadd(rcBase, a.u, 22);
+          addBox(stage, control, [12.74, 9.84, 0.4], STEEL, b);
+          addBox(stage, control, [0.4, 9.72, 12.74], STEEL, b);
+          addBox(stage, vadd(rcBase, a.u, 28.32), [14, 0.7, 14], WHITE, b);
+          addBox(stage, vadd(rcBase, a.u, 28.71), [13.8, 0.26, 13.8], maroon, b);
           addBox(stage, vadd(rcBase, a.u, 30.0), [7, 3.2, 7], [0.82, 0.84, 0.86], b);
           // Mast base on the cabin roof (30 + 3.2/2 = 31.6; addCyl is base-anchored):
           // at 31.8 it stood 0.2 m clear of it (ground-audit unsupported, #7292).
           addCyl(stage, vadd(rcBase, a.u, 31.6), 0.18, 7, STEEL, 4, b);
+          // Each panel stands for two doors. Keep them proud of the 8 m
+          // half-depth shell, behind the engine's separate garage row.
           for (let g = 0; g < 25; g++) {
             const dz = (g - 12) * (PIT_LEN / 25);
             const col = (g % 2) ? [0.16, 0.16, 0.18] : [0.26, 0.26, 0.28];
-            addBox(stage, vadd(vadd(a.c, a.u, 2.4), a.t, dz),
-              [0.35, 4.6, PIT_LEN / 25 - 0.8], col, b);
+            // Shallow pressed panels. The slab closes the backs at 8 m.
+            addPyramid(stage, vadd(front(2.4, 7.995), a.t, dz),
+              [4.6, 0.23, PIT_LEN / 25 - 0.48], col, [a.u, outward, a.t]);
           }
         };
         modelGroup("qatar-pit-slab", {
@@ -299,7 +354,7 @@
         for (let i = 0; i < 5; i++) {
           const s = 0.9565 + i * (82 / 5400); // 82 m pitch for 80 m stands: no 28 m gaps
           qatarStand(`qatar-main-stand-${i}`, sl(s % 1), STAND, MAIN_GAP, 80,
-            [0.86, 0.86, 0.84], [0.18, 0.18, 0.22], i === 0);
+            [0.86, 0.86, 0.84], [0.18, 0.18, 0.22], i === 0, true);
         }
       })();
 
@@ -405,15 +460,58 @@
         building(K(sl(0.134)), T1OUT, 40, 14, 7, 24,
           { kind: "arch", wall: [0.91, 0.91, 0.89], window: WIN_WARM, floor: 3.2 });
         const a = anchor(K(sl(0.129)), T1OUT, 48), b = [a.r, a.u, a.t];
+        // Reception terrace on the track-facing side of the mast. The
+        // continuous plinth takes the counter and the service wall.
+        const reception = (stage) => {
+          const at = (r, h, t, size, col) => {
+            const foot = vadd(vadd(vadd(a.c, a.r, r), a.u, h), a.t, t);
+            seat.box(stage, foot, size, col, b);
+          };
+          const maroon = [0.50, 0.06, 0.20], sand = [0.79, 0.72, 0.61];
+          at(5, -0.16, 0, [13, 0.92, 9.8], sand);
+          at(11.98, -0.13, 0, [1.1, 0.66, 6.8], WHITE);
+          at(3, 0.72, 0, [0.68, 3.42, 7.8], maroon);
+          at(4.79, 4.09, 0, [4.86, 0.35, 8.8], WHITE);
+          at(5.65, 0.72, 0, [1.28, 1.31, 5.48], WHITE);
+          for (const side of [-1, 1]) {
+            at(6.64, 0.71, side * 3.77, [0.27, 3.45, 0.27], STEEL);
+          }
+        };
         modelGroup("qatar-t1-vvip-canopy", {
           center: vadd(a.c, a.u, 8.3), size: [62, 17, 38], basis: b,
         }, (stage) => {
+          reception(stage);
           addCyl(stage, a.c, 0.55, 16, STEEL, 8, b);
           addBox(stage, vadd(a.c, a.u, 16.0), [58, 0.65, 32], WHITE, b);
+          // Branches use the mast as their only foot.
+          const branch = (x, y, dx, dy, dz, w) => {
+            const span = Math.hypot(dx, dz), len = Math.hypot(span, dy);
+            const run = a.r.map((v, i) => (dx * v + dz * a.t[i]) / span);
+            const side = a.r.map((v, i) => (dx * a.t[i] - dz * v) / span);
+            const axis = run.map((v, i) => (span * v + dy * a.u[i]) / len);
+            const up = run.map((v, i) => (span * a.u[i] - dy * v) / len);
+            const start = vadd(vadd(a.c, a.r, x), a.u, y);
+            if (dx && dz) {
+              // The eight upper struts terminate in steelwork and the roof.
+              // Square open sections preserve the faces without buried caps.
+              const corner = sign => up.map((v, i) => (v + sign * side[i]) * Math.SQRT1_2);
+              const radius = w * Math.SQRT1_2;
+              addFrustum(stage, start, radius, radius, len, STEEL, 4, [corner(1), axis, corner(-1)]);
+            } else {
+              addBox(stage, vadd(start, axis, len / 2), [len, w, w], STEEL, [axis, up, side]);
+            }
+          };
+          for (const sign of [-1, 1]) {
+            branch(0, 3.6, sign * 13, 6.4, 0, 1.12);
+            branch(0, 7.5, 0, 8.35, sign * 11, 0.74);
+            for (const dx of [-10, 10]) for (const dz of [-11, 11]) {
+              branch(sign * 13, 10, dx, 5.88, dz, 0.64);
+            }
+            addBox(stage, vadd(vadd(a.c, a.t, sign * 11), a.u, 15.55), [54, 0.54, 0.86], STEEL, b);
+            addBox(stage, vadd(vadd(a.c, a.r, sign * 28.8), a.u, 15.59),
+              [0.62, 0.68, 31.8], [0.50, 0.06, 0.20], b);
+          }
           for (const dx of [-18, -9, 0, 9, 18]) {
-            // Posts stop under the sheet (top at ~15.4) so their caps are not
-            // coplanar with the canopy underside.
-            addBox(stage, vadd(vadd(a.c, a.u, 7.6), a.r, dx * 0.15), [0.35, 15.0, 0.35], STEEL, b);
             addBox(stage, vadd(vadd(a.c, a.u, 16.55), a.t, dx * 0.75), [54, 0.28, 0.35], LAMP, b);
           }
           addBox(stage, vadd(a.c, a.u, 15.2), [48, 0.22, 1.2], FLOOD, b);
@@ -716,17 +814,18 @@
             const dz = (v - 1.5) * 10.2;
             const base = vadd(a0.c, a0.t, dz);
             const wall = (v & 1) ? [0.93, 0.93, 0.91] : WHITE;
-            // Seated plinth so BFS support reaches the villa stack.
+            // The old 18.4 m drums interpenetrated at the 10.2 m pitch.
+            // Give each villa a separate curved lobby and a pale upper floor,
+            // with a paved terrace facing the shared paddock court.
             stage._mat = MAT.STONE;
-            if (seat && seat.box) {
-              seat.box(stage, base, [11.0, 0.7, 9.2], [0.82, 0.82, 0.80], b);
-            } else {
-              addBox(stage, vadd(base, a0.u, 0.35), [11.0, 0.7, 9.2], [0.82, 0.82, 0.80], b);
-            }
-            // Body + set-back upper storey (curved-front read via frustum).
-            addFrustum(stage, vadd(base, a0.u, 0.7), 9.2, 7.0, 7.6, wall, 8, b);
-            addBox(stage, vadd(vadd(base, a0.r, -pitSide * 1.0), a0.u, 5.0),
-              [7.6, 3.8, 7.8], wall, b);
+            seat.box(stage, vadd(base, a0.r, pitSide * 1.1),
+              [13.2, 0.7, 9.2], [0.82, 0.82, 0.80], b);
+            stage._mat = MAT.GLASS;
+            addFrustum(stage, vadd(base, a0.u, 0.7), 4.55, 4.25, 2.5,
+              [0.15, 0.32, 0.40], 6, b);
+            stage._mat = MAT.STONE;
+            addBox(stage, vadd(vadd(base, a0.r, -pitSide * 0.08), a0.u, 5.0),
+              [8.98, 3.8, 7.8], wall, b);
             // First-floor LED brand screen (Tilke: "Imposing LED Screens") —
             // sits on the body face, not floating free.
             stage._mat = MAT.GLASS;

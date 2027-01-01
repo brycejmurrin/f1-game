@@ -76,6 +76,19 @@ export function defaultSeconds(lengthM, laps) {
   return Math.max(180, Math.ceil(((laps + 0.25) * lengthM) / 15));
 }
 
+const SIM_HZ = 60;
+
+/** Sim-time cap as a whole number of physics ticks (avoids float drift past `--seconds`). */
+export function capTicksFromSeconds(seconds, hz = SIM_HZ) {
+  return Math.max(0, Math.round(Number(seconds) * hz));
+}
+
+/** Next act() tick count: full `--every` steps when they fit, else the remaining ticks to the cap. */
+export function nextStepTicks(doneTicks, capTicks, every) {
+  if (doneTicks >= capTicks) return 0;
+  return Math.min(every, capTicks - doneTicks);
+}
+
 function num(argv, name, dflt) {
   const i = argv.indexOf(`--${name}`);
   const v = i >= 0 ? Number(argv[i + 1]) : NaN;
@@ -97,15 +110,18 @@ async function main(argv) {
     const info = a.info();
     const seconds = num(argv, "seconds", defaultSeconds(info && info.total, laps));
     a.reset(frac, speed, 0);
-    const dt = 1 / 60, tally = createTally();
-    let simS = 0, term = { done: false };
-    while (simS < seconds) {
+    const dt = 1 / SIM_HZ, tally = createTally();
+    const capTicks = capTicksFromSeconds(seconds);
+    let doneTicks = 0, simS = 0, term = { done: false };
+    while (doneTicks < capTicks) {
       const w = a.world({ detail: "brief" });
       if (!w || !w.ego) throw new Error("policy-run: world().ego is null (player not placed)");
-      tally.sample(w.ego, every * dt);
+      const stepTicks = nextStepTicks(doneTicks, capTicks, every);
+      tally.sample(w.ego, stepTicks * dt);
       if (laps > 0 && tally.lapsDone() >= laps) break;
-      a.act(capPolicy(w, cap), dt, every);
-      simS += every * dt;
+      a.act(capPolicy(w, cap), dt, stepTicks);
+      doneTicks += stepTicks;
+      simS = doneTicks / SIM_HZ;
       term = a.terminal() || term;
       if (term.done) break;
     }

@@ -20,7 +20,7 @@ import { read } from "../helpers/root.mjs";
 
 function loadPhone() {
   const ctx = vm.createContext({ Math, Object, Array, Number, JSON, isFinite, URL, Uint8Array });
-  for (const f of ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"])
+  for (const f of ["js/net/bytes.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return { Codec: vm.runInContext("PhonePadCodec", ctx), Page: vm.runInContext("PhonePadPage", ctx) };
 }

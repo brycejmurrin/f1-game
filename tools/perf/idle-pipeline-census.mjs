@@ -83,6 +83,12 @@ export async function measureIdleWindows(page, { forceGL, bootMs, gas }) {
   await phase("windows");
   const prog0 = await restart();
   const warm = await page.evaluate(() => { window.__bpp.gpuLogOn = true; return window.__bpp.count; });
+  // What the warm-up built, one row per kind, so a red warm count names its pipeline (deploy red 2027-01-01).
+  const warmBuilt = await page.evaluate(() => {
+    const n = {};
+    for (const p of window.__bpp.log) { const k = `${p.mat} ${p.obj} ${p.rt}${p.transparent ? " t" : ""} [${p.attrs}]`; n[k] = (n[k] || 0) + 1; }
+    return Object.keys(n).sort().map((k) => `${n[k]}x ${k}`);
+  });
   const windows = [];
   for (let i = 1; i <= WINDOWS; i++) {
     const snap = () => page.evaluate(() => ({ p: window.__bpp.count, bg: window.__bpp.bindGroups, b: window.__bpp.buffers, g: window.__bpp.gpuLog.length }));
@@ -125,7 +131,7 @@ export async function measureIdleWindows(page, { forceGL, bootMs, gas }) {
   // buffers and asserts the path was on whenever it does (#5387).
   const soft = await page.evaluate(() => { try { const b = GLX.__tlx.backendState(); return { softAdapter: !!b.softAdapter, headless: !!b.headless, softBlit: !!b.softBlit, reads: b.softRead ? b.softRead.gen | 0 : 0 }; } catch (_) { return null; } });
   const late = await page.evaluate(() => window.__bpp.late);
-  const out = { hook, forceGL, warm, gpuDevice, replay, gov, soft, windows, spread, late };
+  const out = { hook, forceGL, warm, warmBuilt, gpuDevice, replay, gov, soft, windows, spread, late };
   mkdirSync("artifacts/perf", { recursive: true });
   writeFileSync(`artifacts/perf/idle-pipeline-churn-${forceGL ? "gl" : "gpu"}.json`, JSON.stringify(out, null, 1));
   return out;
