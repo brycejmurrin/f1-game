@@ -20,7 +20,12 @@ const fx = JSON.parse(fs.readFileSync(process.env.STUB_FIXTURE, "utf8"));
 const m = a.includes("-X") ? a[a.indexOf("-X") + 1] : "GET";
 const p = a.find((x) => x.startsWith("repos/"));
 const out = (j) => process.stdout.write(JSON.stringify(j) + "\\n");
-if (m === "GET" && /\\/issues\\/\\d+$/.test(p)) out(fx.issue);
+const one = m === "GET" && /\\/issues\\/(\\d+)$/.exec(p);
+if (one) { // an open row reads open, a \`hidden\` one too though no list page holds it; any other number is closed
+  const n = Number(one[1]), open = [...(fx.open || []), ...(fx.hidden || [])].find((x) => x.number === n);
+  if (n !== fx.issue.number && fx.depFails) { process.stderr.write("HTTP 502\\n"); process.exit(1); }
+  out(n === fx.issue.number ? fx.issue : { number: n, state: open ? "open" : "closed" });
+}
 else if (m === "GET" && /\\/comments/.test(p)) {
   const mine = fx.comments.some((c) => c.body.includes("0b9f5a3e"));
   if (mine && fx.rereadFails) { process.stderr.write("HTTP 502\\n"); process.exit(1); }
@@ -343,6 +348,10 @@ test("launchRefusal: the launch rule rows", () => {
   assert.equal(why({ issue: lab("blocked") }), "codex-launch refused: #9 carries `blocked` (the launch rule)");
   assert.equal(why({ issue: lab("lane:cursor") }), "codex-launch refused: #9 is reserved for lane:cursor");
   assert.equal(why({ prs: [{ number: 40, body: "Closes #9" }] }), "codex-launch refused: open PR #40 already names #9");
+  const holder = { ...lab("lane:codex", "batch"), body: "## Members\n- #11 a\n- #12 b" };
+  assert.equal(why({ issue: holder, prs: [{ number: 40, body: "Refs #13" }, { number: 41, body: "Refs #12" }] }), "codex-launch refused: open PR #41 already names #12, a member of batch #9");
+  assert.equal(why({ issue: holder, prs: [{ number: 40, body: "Refs #13" }] }), null, "no member is named");
+  assert.equal(why({ issue: { ...holder, labels: issue.labels }, prs: [{ number: 41, body: "Refs #12" }] }), null, "only a batch issue holds members");
   assert.equal(why({ issue: { ...issue, state: "closed" } }), "codex-launch refused: #9 is closed");
   const on = { ...issue, body: "**dependsOn:** #7, #8" }, pr = { number: 8, pull_request: {} };
   assert.equal(why({ issue: on }), null, "every dependency is closed");
@@ -356,12 +365,16 @@ test("launchRefusal: the launch rule rows", () => {
 
 const DEPENDENT = { body: "dependsOn: #7" };
 const BATCH = { number: 30, labels: [{ name: "batch" }], body: "## Members\n- #5 fix the thing" };
+const HOLDER = { labels: [{ name: "ready" }, { name: "lane:codex" }, { name: "batch" }], body: "## Members\n- #11 a\n- #12 b" };
 const FULL_PAGE = Array.from({ length: 100 }, (_, i) => ({ number: 1000 + i, labels: [], body: "" }));
 
 test("reserve refuses an open dependency or an open batch by name, and an unread list, with no write", (t) => {
   for (const [stub, code, why] of [
     [{ issue: DEPENDENT, open: [{ number: 7, labels: [] }] }, 1, "codex-launch refused: #5 depends on #7, still open"],
     [{ issue: DEPENDENT, open: [...FULL_PAGE, { number: 7, labels: [] }] }, 1, "codex-launch refused: #5 depends on #7, still open"],
+    [{ issue: DEPENDENT, hidden: [{ number: 7 }] }, 1, "codex-launch refused: #5 depends on #7, still open"], // a short page that lacks it
+    [{ issue: DEPENDENT, depFails: true }, 3, "codex-launch: read dependency #7 failed (exit 1): HTTP 502"],
+    [{ issue: HOLDER, prs: [{ number: 41, body: "Refs #12" }] }, 1, "codex-launch refused: open PR #41 already names #12, a member of batch #5"],
     [{ open: [BATCH] }, 1, "codex-launch refused: #5 is a member of open batch #30"],
     [{ openFails: true }, 3, "codex-launch: read open issues failed (exit 1): HTTP 502"],
     [{ open: FULL_PAGE, openEmptyPage: 2 }, 3, "codex-launch: read open issues returned no list"],
@@ -389,7 +402,21 @@ test("deliver re-checks the dependencies and the batch, and the refusal keeps th
     assert.ok(r.out().endsWith(row === BATCH ? "open batch #30" : "#7, still open"), r.out());
     assert.equal(r.launch().state, "bound");
   }
-  r.setFixture({ open: [] });
+  r.setFixture({ open: [], hidden: [{ number: 7 }] });
+  assert.equal(r.run(later("deliver")), 3);
+  assert.ok(r.out().endsWith("#7, still open"), r.out());
+  assert.equal(r.launch().state, "bound");
+  r.setFixture({ hidden: [] });
+  assert.equal(r.run(later("deliver")), 0, r.out());
+});
+
+test("deliver stops on an unreadable open list and keeps the one delivery", (t) => {
+  const r = bound(t);
+  r.setFixture({ openFails: true });
+  assert.equal(r.run(later("deliver")), 3);
+  assert.ok(r.out().endsWith("codex-launch stopped: read open issues failed (exit 1): HTTP 502"), r.out());
+  assert.equal(r.launch().state, "bound");
+  r.setFixture({ openFails: false });
   assert.equal(r.run(later("deliver")), 0, r.out());
 });
 

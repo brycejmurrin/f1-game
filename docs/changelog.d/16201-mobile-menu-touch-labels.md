@@ -1,0 +1,1 @@
+Fixed: on landscape phones every Track Select tile shows its circuit name (TILE NAMES: NONE still hides them, and the default option now reads AUTO), and a long circuit name on the Daily Time Trial tile ends in an ellipsis on tall phones instead of cutting mid-word.

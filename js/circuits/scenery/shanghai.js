@@ -407,11 +407,7 @@
           [sl(0.040), -1, 112,  8, 4.0, 7],
         ];
         const a0 = anchor(K(sl(0.005)), -1, 108), b0 = [a0.r, a0.u, a0.t];
-        modelGroup("shanghai-yu-pavilions", {
-          center: vadd(a0.c, a0.u, 5),
-          size: [55, 14, 70],
-          basis: b0,
-        }, (stage) => {
+        const emitPavilions = (stage) => {
           for (const [s, sd, d, w, h, len] of cluster) {
             const a = anchor(K(s), sd, d), b = [a.r, a.u, a.t];
             const foot = a.c.slice();
@@ -419,10 +415,57 @@
             if (gy !== null) foot[1] = gy;
             seat.box(stage, foot, [w, h, len], WHITE, b);
             seat.prism(stage, vadd(foot, a.u, h), [w * 1.2, 2.2, len * 1.2], RED, b);
-            addBox(stage, vadd(vadd(foot, a.u, h * 0.55), a.r, w * 0.5 + 0.1),
-                   [0.35, h * 0.35, len * 0.55], WIN_LIT, b);
+            // Tilke's Yu Garden reference: deep eaves, lifted ridge ends
+            // and a shaded lakeside gallery within the existing roof plan.
+            const at = (r, y, t) => vadd(vadd(vadd(foot, a.r, r), a.u, y), a.t, t);
+            const face = w / 2;
+            addBox(stage, at(0, h - 0.08, 0), [w * 1.19, 0.26, len * 1.19], DARK, b);
+            addBox(stage, at(0, h + 2.18, 0), [0.38, 0.29, len * 0.94], DARK, b);
+            for (const side of [-1, 1]) {
+              const rise = side * 0.38, run = Math.sqrt(1 - rise * rise);
+              const up = a.u.map((v, j) => v * run - a.t[j] * rise);
+              const axis = a.t.map((v, j) => v * run + a.u[j] * rise);
+              addBox(stage, at(0, h + 2.37, side * len * 0.52),
+                [0.46, 0.36, len * 0.16], DARK, [a.r, up, axis]);
+              addBox(stage, at(0, h * 0.55, side * (len / 2 + 0.05)),
+                [w * 0.72, h * 0.49, 0.19], GLASS, b);
+              addBox(stage, at(0, h * 0.83, side * (len / 2 + 0.14)),
+                [w * 0.85, 0.18, 0.56], RED, b);
+            }
+            // Cantilevered eave brackets and ascending dark corner tiles.
+            for (const end of [-1, 1]) {
+              const rise = end * 0.32, run = Math.sqrt(1 - rise * rise);
+              const rail = a.t.map((v, j) => v * run + a.u[j] * rise);
+              const normal = a.u.map((v, j) => v * run - a.t[j] * rise);
+              for (const eave of [-1, 1])
+                addBox(stage, at(eave * w * 0.561, h + 0.19, end * len * 0.521),
+                  [0.37, 0.32, len * 0.134], DARK, [a.r, normal, rail]);
+            }
+            for (const i of [-2, 2])
+              addBox(stage, at(face + 0.43, h - 0.64, i * len * 0.22),
+                [1.19, 0.32, 0.76], DARK, b);
+            addBox(stage, at(face + 0.08, h * 0.52, 0), [0.24, h * 0.66, len * 0.9], WIN_LIT, b);
+            addBox(stage, at(face + 0.31, 0.36, 0), [0.91, 0.48, len * 1.04], CONC, b);
+            addBox(stage, at(face + 0.46, h - 0.39, 0), [0.42, 0.4, len * 1.1], RED, b);
+            for (const i of [-2, 0, 2])
+              addBox(stage, at(face + 0.47, h / 2, i * len * 0.22),
+                [0.22, h - 0.96, 0.22], RED, b);
+            // The lakeside podium returns around the gallery columns.
+            // Shadowed double doors sit below an illuminated transom.
+            // The first pavilion's ground rises under it: a deeper podium stays proud.
+            const [podY, podH] = w === 10 ? [0.455, 0.84] : [0.19, 0.31];
+            addBox(stage, at(face + 0.71, podY, 0), [1.12, podH, len * 1.12], WHITE, b);
+            addBox(stage, at(face + 0.29, h * 0.413, 0), [0.23, h * 0.58, len * 0.39], DARK, b);
+            for (const end of [-1, 1])
+              addBox(stage, at(0, h * 0.55, end * (len / 2 + 0.19)),
+                [0.38, h * 0.61, 0.29], RED, b);
           }
-        }, { required: true });
+        };
+        modelGroup("shanghai-yu-pavilions", {
+          center: vadd(a0.c, a0.u, 5),
+          size: [55, 14, 70],
+          basis: b0,
+        }, emitPavilions, { required: true });
         // Outer Yu / T1 red-roof houses — seat.box so feet stay on grade
         // (sheet-03 overview showed floating red roofs near T1).
         for (const [s, sd, d, w, h, len] of [
@@ -522,16 +565,20 @@
           }
           for (let i = 0; i < bays; i++) {
             const c = vadd(a.c, a.t, (i - (bays - 1) / 2) * pitch);
+            // Taiyo Kogyo: alternating levels 2.5 m apart, 32:28 ellipses.
+            // Compress the plan to the stand pitch, keeping the long axis across it.
+            const rimY = 11.4 + (i % 2) * 2.5;
+            const leaf = [a.r, a.u, a.t.map(x => x * 28 / 32)];
             stage._mat = MAT.METAL;
             for (const lean of [-1, 1])
               seat.cyl(stage, vadd(vadd(c, a.r, IN * lean * 1.9), a.u, -0.5),
-                0.28, 11.9, STEEL, 6, b);
+                0.28, rimY + 0.5, STEEL, 5, b);
             stage._mat = 0;
-            const hub = vadd(c, a.u, 11.4);
-            // Adjacent bays' discs overlap in plan (pitch 11, rad 5.6) for the
-            // "overlapping circles" / lotus-leaf roof read without a severe clip.
-            addCone(stage, hub, 5.6, 2.4, WHITE, 10, b);
-            addFrustum(stage, vadd(hub, a.u, -0.35), 5.7, 5.7, 0.35, RED, 10, b);
+            const hub = vadd(c, a.u, rimY), lip = vadd(hub, a.u, -0.35);
+            addCone(stage, hub, 6.4, 2.4, WHITE, 12, leaf);
+            addFrustum(stage, lip, 6.4, 6.4, 0.35, RED, 12, leaf);
+            // Close the open underside facing the cars with a shallow return.
+            addCone(stage, lip, 6.4, 0.45, CONC, 12, [a.r, a.u.map(x => -x), leaf[2]]);
           }
         };
         const bounds = {

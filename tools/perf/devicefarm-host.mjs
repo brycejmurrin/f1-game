@@ -3,10 +3,10 @@
 // Runs ON the Device Farm test host (macos_tahoe), not here: `devicefarm-iphone.mjs auto` packages this file with
 // `npm pack` and a generated test spec, and the spec starts Appium on 127.0.0.1:4723 before running it. It opens the
 // live game in Safari, optionally records an Instruments profile (`mobile: startPerfRecord`, the one thing a remote
-// access session cannot do), runs BENCHMARK "paths" for APEX_LEGS legs and writes report.json, the Safari console,
+// access session cannot do), runs BENCHMARK test APEX_TEST for APEX_LEGS legs and writes report.json, the Safari console,
 // the trace and screenshots into $DEVICEFARM_LOG_DIR (collected as Customer Artifacts). No dependencies: Node fetch only.
-import { exitIfHelp } from "../lib/cli-args.mjs";
-exitIfHelp(process.argv[1]?.endsWith("/devicefarm-host.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/devicefarm-host.mjs [options]\nDevice Farm automated-run body: on the AWS Mac host, Safari bench legs + Instruments trace into $DEVICEFARM_LOG_DIR.\n--help prints this and exits 0.");
+// --help is read by hand: the package holds this one file, so an import from ../lib would not resolve on the host.
+if (process.argv[1]?.endsWith("/devicefarm-host.mjs") && process.argv.includes("--help")) { console.log("Usage: node tools/perf/devicefarm-host.mjs [options]\nDevice Farm automated-run body: on the AWS Mac host, Safari bench legs + Instruments trace into $DEVICEFARM_LOG_DIR.\n--help prints this and exits 0."); process.exit(0); }
 import fs from "node:fs";
 import path from "node:path";
 
@@ -15,6 +15,7 @@ const OUT = process.env.DEVICEFARM_LOG_DIR || "out";
 const SHOTS = process.env.DEVICEFARM_SCREENSHOT_PATH || OUT;
 const URL_ = process.env.APEX_URL || "https://brycejmurrin.github.io/f1-game/";
 const LEGS = Number(process.env.APEX_LEGS || "2");
+const TEST = process.env.APEX_TEST || "paths";   // devicefarm-iphone.mjs --test checked it against the game's list
 // Instruments is opt-in: on Device Farm (2026-10-23) xctrace logged "Device got disconnected" 3 s into an Activity
 // Monitor recording and the Safari remote debugger never answered again (docs/notes/AWS-DEVICE-FARM-IPHONE-2026-10-23.md §7).
 const PERF = process.env.APEX_PERF || "none";
@@ -34,8 +35,11 @@ const exec = (sid, script, args = []) => wd("POST", `/session/${sid}/execute/syn
 const PROBE = `
   let be = null; try { be = GLX.__tlx.backendState(); } catch (e) { be = { error: String(e) }; }
   return { title: document.title, ua: navigator.userAgent, gpu: !!navigator.gpu, backendState: be, w: innerWidth, h: innerHeight, dpr: devicePixelRatio };`;
-const BENCH = (n) => `
-  const ok = BenchRun.run("paths");
+const BENCH = (id, n) => `
+  const id = ${JSON.stringify(id)};
+  if (!BenchRun.TESTS.some((t) => t.id === id)) return { ok: false, why: "this build has no test " + id };
+  const ok = BenchRun.run(id);
+  if (!ok) return { ok: false, why: "refused" };
   const s = GameStore.store, p = JSON.parse(s.raw(BenchRun.KEY));
   if (${n} > 0 && ${n} < p.legs.length) { p.legs = p.legs.slice(0, ${n}); s.rawSet(BenchRun.KEY, JSON.stringify(p)); }
   return { ok, legs: p.legs.map((l) => l.path) };`;
@@ -59,7 +63,7 @@ async function drainConsole(sid) {
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const report = { legs: LEGS, url: URL_, perf: PERF, device: process.env.DEVICEFARM_DEVICE_NAME, os: process.env.DEVICEFARM_DEVICE_OS_VERSION };
+  const report = { legs: LEGS, test: TEST, url: URL_, perf: PERF, device: process.env.DEVICEFARM_DEVICE_NAME, os: process.env.DEVICEFARM_DEVICE_OS_VERSION };
   let sid = null;
   try {
     report.status = await wd("GET", "/status");
@@ -85,7 +89,8 @@ async function main() {
       catch (e) { report.perfError = e.message; log("perf start: " + e.message.slice(0, 200)); }
     }
     if (LEGS > 0) {
-      report.benchStart = await exec(sid, BENCH(LEGS));
+      report.benchStart = await exec(sid, BENCH(TEST, LEGS));
+      if (!report.benchStart.ok) throw new Error(`BENCHMARK ${TEST} did not start: ${report.benchStart.why}`);
       const entries = report.entries = {}, thermal = report.thermal = [];
       const cap = (LEGS * 4.5 + 3) * 60000, tb = Date.now();
       let last = "", n = 0, fails = 0;

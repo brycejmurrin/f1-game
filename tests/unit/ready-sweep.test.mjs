@@ -252,6 +252,15 @@ test("#16371: a RESERVED row obeys the launch rule: each excluded case is droppe
   assert.deepEqual(run([codex(70, [], "dependsOn: #902")]).reserved.map((u) => u.number), [60, 70], "a merged dependency holds nothing");
 });
 
+test("#16557: an open issue in dependsOn holds a unit like an open PR: WAITING for Claude, left out of RESERVED", () => {
+  const issues = [issue(60, ["ready"], "dependsOn: #62"), issue(61, ["ready", "lane:codex"], "dependsOn: #62"), issue(62, ["bug"]),
+    issue(63, ["ready"], "dependsOn: #99"), issue(64, ["ready", "lane:codex"], "dependsOn: #99")];
+  const r = sweep({ issues, prs: [], landed: 5 }, tree);
+  assert.deepEqual(r.waiting, [{ number: 60, title: "Task 60", waitOn: [62] }]);
+  assert.deepEqual([r.launchable, r.reserved].map((l) => l.map((u) => u.number)), [[63], [64]], "a closed dependency holds nothing");
+  assert.deepEqual([r.counts.launchable, r.counts.waiting], [1, 1]);
+});
+
 // #13116 m1: the landed window is a full UTC timestamp on the deploy base, and a train PR is not counted.
 test("the landed query carries the time, the deploy base and leaves train/* PRs out", () => {
   const NOW = Date.parse("2026-12-17T23:07:41.512Z");

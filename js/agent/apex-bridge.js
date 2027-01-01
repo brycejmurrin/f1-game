@@ -206,8 +206,8 @@ const ApexBridge = (function () {
   // A benchmark leg as it may be posted: its switches by known name only.
   const postedLeg = (l) => (l && l.made ? Object.assign({}, l, { made: Object.assign({}, l.made, { labs: knownLabs(l.made.labs || []) }) }) : l);
   // What tools/perf/bench-compare.mjs reads of a COMPARE run, small enough for one reply.
-  const comparedLeg = (l) => { const { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made } = postedLeg(l);
-    return { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made,
+  const comparedLeg = (l) => { const { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made, drive } = postedLeg(l);
+    return { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made, drive,
       steps: (l.steps || []).map(({ id, frames, fps, missedPerMin, spans, quality, renderRate, callbacks }) => ({ id, frames, fps, missedPerMin, spans, quality, renderRate, callbacks })) }; };
 
   // Hello facts: never post invite hashes or unrelated query params (#7490).

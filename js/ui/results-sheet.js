@@ -340,18 +340,27 @@ const badgesBoot = dep.Badges; if (badgesBoot) badgesBoot.setNotifier((labels) =
 // practice (unscored) session or a DUEL (two cars: P2 of 2 is not a podium —
 // endRace passes its own duelOn(); fewer than three cars is the same race);
 // a retirement earns nothing there anyway.
+// `placed` false: a JUMP IN past half distance, whose place was not driven for (#16438). It goes in as Infinity:
+// no win, podium or climb, and the badges for the driving itself are still judged.
 // Returns the newly unlocked ids — the toast is hidden behind this very sheet.
-function awardBadges(order, duel) {
+function awardBadges(order, duel, placed) {
   const p = G.player;
   const badges = dep.Badges; if (!badges || !p || p.classified === false || G.practice || G.timeTrial || duel || order.length < 3) return [];
   let best = Infinity;
   for (const c of order) if (!c.retired && !c.dsq && c.best < best) best = c.best;   // finished or running at the flag, as endRace finds it
   const knockedOut = !!dep.ResultsStory?.placeLabel(p, p.dnf, 0);   // LAST OUT: the place it earned, not a retirement (#14475)
   return badges.onRace({
-    pos: order.indexOf(p) + 1, retired: (!!p.retired && !knockedOut) || !!p.dsq, finished: !!p.finished,
+    pos: placed ? order.indexOf(p) + 1 : Infinity, retired: (!!p.retired && !knockedOut) || !!p.dsq, finished: !!p.finished,
     cuts: p.cuts | 0, penalty: p.penalty || 0, trackId: G.track && G.track.def && G.track.def.id,
     fastest: isFinite(best) && p.best === best, grid: Number.isInteger(p.gridPos) ? p.gridPos : undefined,   // the recap's BEST OVERTAKE (#13596)
   });
+}
+
+// A JUMP IN from `startLap`, counted in the REAL race's laps (status().laps is the condensed distance):
+// did the player drive at least half of it? Any other race is driven whole.
+function droveHalf(real) {
+  const s = real && real.status();
+  return !s || !s.active || (s.realLaps - s.startLap + 1) * 2 >= s.realLaps;
 }
 
 // The points column for a car that scored nothing: DSQ or DNF, by ResultsStory's one rule (#13248).
@@ -508,14 +517,15 @@ function buildResults(order, race) {
     : tr("results.raceTitle", { track: track.def.name }, "{track} RESULT");
   // A WATCHED real race (REAL REPLAY / HIGHLIGHTS, js/race/real-race.js) ends here too, with the
   // followed car as G.player (G.followCar) — nobody drove it: no badge, no YOUR RACE card.
-  const real = dep.RealRace; const watched = !!(real && real.status().watch);
+  // isWatch(), not status().watch: endRace holds that one true for a DRIVEN race too, for the published DSQs (#16438).
+  const real = dep.RealRace; const watched = !!(real && real.isWatch());
   // The table SeasonCal.award / Career.scoreRound paid: a race nobody took the
   // flag in (the only human retired) pays the shortened-race scale.
   const table = SeasonCal.payTable(sprint ? SeasonCal.SPRINT_POINTS : G.seasonMode ? SeasonCal.pointsTable() : Teams.POINTS,
     sprint ? "sprint" : "race", RaceControl.shortRun(order, G.lapsTarget));
   const selfAt = order.findIndex((c) => c.isPlayer), self0 = order[selfAt];
   const weekend = weekendRows(G, { place: self0 && !self0.retired && !self0.dsq && self0.classified !== false ? selfAt + 1 : 0, of: order.length });
-  const badges = sprint || watched || weekend ? [] : awardBadges(order, !!(race && race.duel));   // a sprint is not a Grand Prix result
+  const badges = sprint || watched || weekend ? [] : awardBadges(order, !!(race && race.duel), droveHalf(real));   // a sprint is not a Grand Prix result
   // On a GUEST the order is the host's (NetPlay.netOrder, js/net/netplay.js) but `retired`/`dnf`
   // were still this peer's own: each peer arms reliability off its OWN seed
   // and race counter (game.js armReliability), so the guest parked different

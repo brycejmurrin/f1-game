@@ -9,7 +9,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const SRC = readFileSync(new URL("../../js/ui/deep-link.js", import.meta.url), "utf8");
 const MANIFEST = JSON.parse(readFileSync(new URL("../../manifest.json", import.meta.url), "utf8"));
 
-function boot({ search = "", overlayHidden = false, inRace = false, top = null, missing = [], unwired = false } = {}) {
+function boot({ search = "", overlayHidden = false, inRace = false, top = null, missing = [], unwired = false, stuck = false } = {}) {
   const clicks = [], replaced = [], logs = [];
   const timers = [];
   const buttons = new Map();
@@ -18,9 +18,12 @@ function boot({ search = "", overlayHidden = false, inRace = false, top = null, 
       onclick: unwired ? null : () => clicks.push(id + (buttons.get(id).dataset.openTab ? ">" + buttons.get(id).dataset.openTab : "")), click() { if (this.onclick) this.onclick(); } });
     return buttons.get(id);
   };
+  const benches = [], calls = { rig: 0 };
   const ctx = vm.createContext({
+    LazyBundles: { live: () => ({ ensurePerfRig: () => { calls.rig++; return Promise.resolve(true); } }) },
+    BenchRun: { fromLink: (id, ready) => { benches.push([id, replaced.length, ready()]); } },
     location: { search, pathname: "/f1-game/", hash: "#x" },
-    history: { replaceState: (_s, _t, url) => replaced.push(url) },
+    history: { replaceState: (_s, _t, url) => { if (stuck) throw new Error("SecurityError"); replaced.push(url); } },
     URLSearchParams,
     UiLayers: { inRace: () => inRace, top: () => top },
     Log: { info: (_c, m) => logs.push(m) },
@@ -32,7 +35,7 @@ function boot({ search = "", overlayHidden = false, inRace = false, top = null, 
   const G = { els: { overlay: { hidden: overlayHidden } },
     $: (id) => (id === "dh-tab-schedule" ? (state.hubUp ? hub : null) : missing.includes(id) ? null : btn(id)) };
   const out = ctx.DeepLink.create(G);
-  return { out, clicks, replaced, logs, timers, state, G, DeepLink: ctx.DeepLink };
+  return { benches, calls, out, clicks, replaced, logs, timers, state, G, DeepLink: ctx.DeepLink };
 }
 
 test("the four doors map to title buttons; unknown, inherited and empty values parse to nothing", () => {
@@ -443,4 +446,26 @@ test("openChallenge resets GhostChallengeCard armed when a pasted code is instal
   const pasted = await ctx.DeepLink.openChallenge("APXG1.p.x", G, { today: "2026-12-19", restoreFreePlay() {}, open() {} });
   assert.equal(pasted.ok, true);
   assert.equal(armed, false, "a pasted code clears the link-only result strip");
+});
+
+// #16442 member 3: `?bench=<id>` hands one BENCHMARK test to BenchRun.fromLink, which knows the real ids.
+const turn = async (r) => { const fn = r.timers.shift(); if (fn) fn(); for (let i = 0; i < 6; i++) await Promise.resolve(); };
+test("?bench= leaves the address first, then is handed over once, and no door opens with it (#16442)", async () => {
+  for (const id of ["compare", "<script>", ""]) {
+    const r = boot({ search: "?bench=" + encodeURIComponent(id) + "&go=race&seed=7" });
+    assert.deepEqual(r.replaced, ["/f1-game/?seed=7"], "gone with any #link before anything runs, so a reload does not repeat it");
+    assert.deepEqual(r.benches, []);
+    await turn(r);
+    assert.deepEqual(r.benches, [[id, 1, true]]);
+    assert.deepEqual([r.timers.length, r.clicks], [0, []]);
+  }
+  const busy = boot({ search: "?bench=paths", inRace: true });
+  await turn(busy);
+  assert.deepEqual(busy.benches, [["paths", 1, false]], "a race under way is not the bare title");
+});
+
+test("?bench= does not run where the address cannot be changed (#16442)", async () => {
+  const r = boot({ search: "?bench=paths", stuck: true });
+  while (r.timers.length) await turn(r);
+  assert.deepEqual([r.benches, r.calls.rig], [[], 0], "it would start over on every reload");
 });

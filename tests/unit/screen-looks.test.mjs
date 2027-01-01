@@ -232,11 +232,11 @@ test("normalize: unknown keys dropped, junk enums read as shipped, ranges clamp 
   assert.deepEqual(plain(M.normalize("nope", {})), {});
 });
 
-test("#9538/#14016: TILE NAMES is SHARED FLAGS / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
+test("#9538/#14016: TILE NAMES is AUTO / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
   const { M } = boot();
   const knob = M.SCREENS.find((s) => s.id === "select").knobs.find((n) => n.k === "names");
   assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"], "#14016: the STORED ids never change");
-  assert.deepEqual(plain(knob.values.map(([, l]) => l)), ["SHARED FLAGS", "ALL", "NONE"], "#14016: each label says what it does");
+  assert.deepEqual(plain(knob.values.map(([, l]) => l)), ["AUTO", "ALL", "NONE"], "#16201: AUTO names every tile now, so SHARED FLAGS would be wrong");
   assert.equal(knob.def, "auto");
   assert.equal(M.normalize("select", { names: "show" }).names, "auto");
   assert.equal(M.normalize("select", { names: "hide" }).names, "none");
