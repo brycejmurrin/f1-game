@@ -199,9 +199,6 @@
           for (let i = -4; i <= 4; i++) {
             const z = 3.56 * i;
             box(-1.66, 12.34, z, 1.05, 19.7, 0.5, ashlar);
-            for (const y of [7.03, 12.23, 17.43]) {
-              addPrism(stage, point(-2.08, y, z), [1.32, 0.34, 0.55], pale, [g.t, g.r.map(v => -v), g.u]);
-            }
           }
           box(-1.5, 22.17, 0, 2.24, 0.65, 30.75, pale);
           // Two terminal pavilions rise above the projecting cornice.
@@ -211,26 +208,14 @@
             box(-2.66, 23.62, z, 0.22, 1.55, 2.67, GLASS);
             box(0, 24.97, z, 5.62, 0.38, 4.71, pale);
             addPrism(stage, point(0, 25.12, z), [4.58, 1.65, 5.24], [0.29, 0.39, 0.39], [g.t, g.u, g.r]);
-            addCyl(stage, point(0, 26.65, z), 0.19, 1.22, SAND_LIT, 5, axes);
           }
           box(-2.48, 4.44, 0, 1.5, 9.56, 8.72, ashlar);
           box(-3.27, 3.23, 0, 0.25, 5.75, 5.25, [0.11, 0.16, 0.18]);
           for (const sign of [-1, 1]) {
             box(-3.33, 3.0, 3.02 * sign, 1.44, 6.52, 0.87, pale);
-            box(-3.40, 3.15, 1.31 * sign, 0.13, 5.23, 2.24, [0.29, 0.18, 0.12]);
-          }
-          for (let i = 0; i < 9; i++) {
-            const r = (i + 0.5) * Math.PI / 9, c = Math.cos(r), q = Math.sin(r);
-            const axis = g.t.map((v, k) => v * c + g.u[k] * q);
-            const tangent = g.u.map((v, k) => v * c - g.t[k] * q);
-            addBox(stage, point(-3.43, 6.03 + 2.65 * q, 2.65 * c),
-              [0.94, i === 4 ? 1.17 : 0.78, 0.96], i % 2 ? ashlar : pale, [g.r, axis, tangent]);
           }
           box(-2.87, 9.47, 0, 2.48, 0.55, 9.46, pale);
           addPrism(stage, point(-2.94, 9.74, 0), [9.25, 2.19, 1.98], ashlar, [g.t, g.u, g.r]);
-          for (let i = 0; i < 3; i++) {
-            box(-4.52 + i * 0.38, 0.12 + i * 0.22, 0, 0.84, 0.25, 5.8, i === 1 ? SAND : pale);
-          }
         });
 
       }
@@ -329,18 +314,12 @@
               const axis = vadd(aF.u, aF.t, (top.swing - bot.swing) / h);
               addFrustum(stage, bot.foot, bot.radius, top.radius, h, color, 8, [aF.r, axis, aF.t]);
             };
-            for (let band = 0; band < 12; band++) {
-              const base = band / 12, next = (band + 1) / 12;
-              const split = base + (band % 2 ? 0.71 : 0.79) / 12;
+            for (let band = 0; band < 10; band++) {
+              const base = band / 10, next = (band + 1) / 10;
+              const split = base + (band % 2 ? 0.71 : 0.79) / 10;
               const fire = FIRE_BANDS[band % FIRE_BANDS.length];
               course(base, split, fire);
               course(split, next, band % 2 ? GLASS : [0.29, 0.42, 0.52]);
-              if (band % 2 === 0) {
-                const f = edge((base + split) * 0.5);
-                const hot = vadd(f.foot, aF.r, -f.radius);
-                addBox(stage, hot, [0.7, (H / 12) * 0.62, 4.2],
-                  band % 4 ? FLAME_PALE : [1.0, 0.72, 0.28], b);
-              }
             }
             const cap = edge(1);
             addCone(stage, cap.foot, cap.radius, 27, FLAME_PALE, 8,
@@ -596,19 +575,17 @@
           addBox(stage, vadd(vadd(a.c, a.t, 6.2), a.u, 18), [4, 30.2, 5.1], SAND, b);
           addFrustum(stage, vadd(nose, a.u, 2.9), 2.25, 2.04, 8, SAND_PAL[2], 8, b);
           addCyl(stage, vadd(nose, a.u, 10.9), 2.04, 22, SAND_PAL[1], 8, b);
-          addBox(stage, vadd(vadd(a.c, a.t, 6.45), a.u, 33.26), [4.38, 0.62, 4.6], SAND_PAL[3], b);
-          addCyl(stage, vadd(nose, a.u, 32.85), 2.18, 0.95, SAND_PAL[3], 8, b);
 
           // Use the dodecagon's facet normals, not its vertices. The dark
           // recess sits just proud of the 7.97 m apothem, behind its jambs.
-          for (const side of [-3, -1, 1]) {
+          for (const side of [-3, -1]) {
             const angle = side * Math.PI / 12;
             const c = Math.cos(angle), s = Math.sin(angle);
             const normal = a.r.map((v, i) => c * v + s * a.t[i]);
             const tangent = a.t.map((v, i) => c * v - s * a.r[i]);
             const face = [normal, a.u, tangent];
             const at = (r, y, t = 0) => vadd(vadd(vadd(drum, normal, r), a.u, y), tangent, t);
-            for (let row = 0; row < 5; row++) {
+            for (let row = 0; row < 4; row++) {
               if (side !== -1 && row % 2) continue;
               const y = 13.18 + row * 4.2;
               addBox(stage, at(7.97, y), [0.22, 2.25, 0.76], DARK, face);
