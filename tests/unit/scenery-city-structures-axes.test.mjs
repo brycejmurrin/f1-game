@@ -305,7 +305,7 @@ test("#16383: a tower's driving limit is the same by day and by night, whatever 
   };
   const WARM = { d: [0.9, 0.8, 0.6], n: [0.2, 0.18, 0.15] };   // light wall: its day panes ship in `out` too
   for (const kind of ["slab", "podium", "tiered", "twin", "jenga", "cylinder", "spire", "pyramid", "drum", "screen",
-    "clad", "dome", "chevron", "notch", "fin", "antenna", "hall", "ziggurat", "setback"])
+    "clad", "dome", "chevron", "notch", "fin", "antenna", "hall", "ziggurat", "setback", "cross", "arch"])
     for (const tone of [null, WARM]) for (const h of [6, 24]) {   // 6 m: an eave band hangs at car height
       const day = limits(false, kind, tone, h);
       assert.equal(day.length, 1, `${kind} ${h} m: one limit`);

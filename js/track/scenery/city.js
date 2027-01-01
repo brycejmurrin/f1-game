@@ -655,10 +655,11 @@ const SceneryCity = (function () {
         // from the cross arm × sec body pair). Cap rides with the arm.
         const SEP = (typeof TrackGeom !== "undefined" && TrackGeom.MIN_SEP) || 0.03;
         const cen2 = vadd(a.c, a.u, h * 0.5 + SEP);
-        if (addBox(out, cen2, [w * 0.5, h, d], bodyCol, b) !== false) {   // arm along width; refused arm -> no facade (#12421 C2)
-          if (NIGHT) neonFacade(cen2, b, side, w * 0.5, h, d, neon, k * 6.1 + side, na);
-          else dayGridAt(cen2, w * 0.5, h, d);
-        }
+        if (addBox(out, cen2, [w * 0.5, h, d], bodyCol, b) !== false)   // arm along width; refused arm -> no facade (#12421 C2)
+          trimmed(() => {
+            if (NIGHT) neonFacade(cen2, b, side, w * 0.5, h, d, neon, k * 6.1 + side, na);
+            else dayGridAt(cen2, w * 0.5, h, d);
+          });
         addBox(out, vadd(a.c, a.u, h + 0.5 + SEP), [w * 0.6, 1.0, d * 0.6], cap, b);
       } else if (kind === "arch") {                              // portal / gateway — two legs + spanning lintel
         // Legs split along the street (d), as notch's towers: sized across w and
