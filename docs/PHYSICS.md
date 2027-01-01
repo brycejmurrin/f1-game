@@ -919,15 +919,22 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   handful of passes per race; monza 3.7 → 3.8, unchanged, since a long straight
   into a wide braking zone is where the move IS on.
 - **On the line, the line's own corner speed** (`TrackLine.pathK`). The AI's
-  brake target reads the road's curvature eased toward the line's arc — the
-  widest arc touching the outside edge at the corner's ends and the inside at
-  the apex, `ρ = (a² + b² − 2ab cos(θ/2)) / (2(b − a cos(θ/2)))` — never below
-  85% of the road's, and only while the car is within 1.5 m of the line. Off
-  the line, fighting, it gets the road's curvature: being off-line costs what it
-  costs a real car. The whole geometric gain is not handed over because the
-  AI's corner-speed model is an abstraction calibrated on the road's curvature
-  against what the player can do; 85% is an 8% corner-speed edge for the line.
-  **Linked fast esses are the exception (#8470):** where a corner's window
+  brake target reads the curvature of the baked line itself (±8 m mean,
+  `LINE_HALF_M`), never tighter than the road's, and only while the car is
+  within 3 m of the line (`AI_ON_LINE`). Off the line, fighting, it gets the
+  road's curvature: being off-line costs what it costs a real car. Until #16439
+  an 85% floor of the road's curvature held this back, which left rivals worst
+  against a real pole lap exactly where the line opens a corner most (Albert
+  Park, Imola, Qatar). The whole gain is handed over now, but a rival takes only
+  a share of the car's own speed for that radius (`PhysicsConsts.RIVAL_SHARE`,
+  `AiDrive.rivalCornerSpeed`): 0.70 below 40% of `vTop()`, 1.03 above 60%,
+  straight between, so slow hairpins are no faster than before and the lap time
+  at each difficulty holds. Rivals only: `LAT_MAX`, `DOWNFORCE` and the steering
+  curve (`lateralScale`) did not change. The reference lap behind medals, pit
+  loss and the replay scale keeps the old curve (`track.refK`, `REF_FLOOR` 0.85)
+  and its own factors (`REF_CALIB` in `js/race/quali-model.js`), because it
+  grades the player's car.
+  **Linked fast esses are smoothed wider (#8470):** where a corner's window
   overlaps an opposite-sign neighbour's and both are at least 30 m in radius
   (Maggotts–Becketts, Suzuka's Esses, Ascari), the per-corner arc does not
   exist — the line runs apex to apex across the pair — so `pathK` there is the
@@ -947,9 +954,9 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   stride slid across the nodes.
   The line's GEOMETRY was relaxed on 2026-09-08 (`TrackLine.bake`: minimum
   curvature plus a path-length term, `docs/notes/RACING-LINE-RESEARCH.md`);
-  `pathK` and its 85% floor did not change, so the AI's brake model and the
-  difficulty scales stay calibrated — the relaxation moves where the cars
-  are, not how fast the model lets them corner. Since 2026-09-16 the
+  `pathK` kept its 85% floor then, so the relaxation moved where the cars
+  were, not how fast the model let them corner; since #16439 the brake model
+  reads the line, so a change to the line moves rival pace too. Since 2026-09-16 the
   relaxation minimises the offset curve's EXACT curvature (the first-order
   form taxed a road crossing up to 1.3×), converges through a stride-2 level
   with alternating sweeps, and is held under a 0.45 m/m lurch cap by

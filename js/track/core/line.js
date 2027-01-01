@@ -476,16 +476,13 @@ const TrackLine = (function () {
   // outside, b = R - w the inside), that arc's radius is
   //   ρ = (a² + b² - 2ab cos(θ/2)) / (2 (b - a cos(θ/2)))
   // — the classical result, and for a slow corner on a wide road it is two or
-  // three times R. The AI's corner-speed model is a calibrated abstraction
-  // (sqrt(LAT_MAX grip / k)), tuned on the ROAD's curvature against what the
-  // player can actually do, so the whole gain cannot be handed over without an
-  // AI on rails through every hairpin: the baked curvature is the road's eased
-  // toward the arc's, never below 85 % of it (an 8 % corner-speed edge for
-  // being on the line). The AI's brake target reads it when the car is ON the
-  // line (game.js) — off it, fighting, it gets the road's own curvature, so
-  // being off-line costs what it costs a real car.
+  // three times R. Two curves are baked from it. refK is the road's eased toward that arc, never below REF_FLOOR of
+  // it: the reference lap's (medals, pit loss, replay scale), which grades the player's car and must not move.
+  // lineK (#16439) is the baked line's OWN curvature, ±LINE_HALF_M mean, with no floor: what a rival ON its line
+  // brakes for, at RIVAL_SHARE of the car's speed for it (ai-drive.js). Off the line, fighting, it gets the road's
+  // own curvature (game.js), so being off-line costs what it costs a real car.
   //
-  // LINKED ESSES (#8470) are the exception. Where a corner's window overlaps an
+  // LINKED ESSES (#8470), both curves. Where a corner's window overlaps an
   // OPPOSITE-sign neighbour's (Maggotts–Becketts, the Esses at Suzuka) the
   // single-corner arc above does not exist: the relaxed line runs apex to apex
   // across the pair and its radius is set by the PAIR, not by either corner.
