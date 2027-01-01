@@ -648,10 +648,10 @@ test("RaceEngineer.confirm: one COPY line per reply, at box priority", () => {
   assert.equal(E.confirm(G, "dive"), false);
 });
 
-function stratRig() {
+function stratRig(extra = {}) {
   const { root, doc } = fakeDom();
   const said = confirmed; said.length = 0;
-  const S = load({ document: doc, HudElements: { isOn: () => true }, PitDelta: P });
+  const S = load({ document: doc, HudElements: { isOn: () => true }, PitDelta: P, InputHoldButtons: { hudTouchTap() {} }, ...extra });
   const p = { rank: 2, prog: 1000, speed: 50, tyre: { code: "M" }, tyreWear: 0.4, lap: 12, pitState: "none" };
   const a = { rank: 1, prog: 1300, speed: 50, code: "VER", pitState: "none", tyreWear: 0.7 };
   const b = { rank: 3, prog: 700, speed: 50, code: "NOR", pitState: "none", tyreWear: 0.25, lap: 12 };
@@ -854,4 +854,35 @@ test("STRATEGY without PitDelta keeps its five rows (no strip)", () => {
   const p = { rank: 1, prog: 100, speed: 50, tyre: { code: "M" } };
   S.tick({ state: "race", session: "race", cars: [p], ranked: [p], tyres: { on: () => true, spent: () => 0.2, lapsLeft: () => 10 }, pits: { lossS: () => 21 } }, p);
   assert.equal(root.children.length, 5);
+});
+
+// #16432 m3: with a finger on GAS iOS sends the second finger pointer events and no click. The real hudTouchTap.
+test("#16432: BOX, STAY OUT and COVER answer a second finger's touch, exactly once", () => {
+  for (const act of ["box", "stay", "cover"]) {
+    const win = new Map(), on = (map) => (type, fn) => { if (!map.has(type)) map.set(type, []); map.get(type).push(fn); };
+    const ctx = vm.createContext({ Math, Object, Array, console, window: { addEventListener: on(win) }, document: { hidden: false, addEventListener() {} } });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "js/input/hold-buttons.js"), "utf8"), ctx, { filename: path.join(ROOT, "js/input/hold-buttons.js") });
+    const real = vm.runInContext("InputHoldButtons", ctx), evs = new Map();
+    const r = stratRig({ InputHoldButtons: { hudTouchTap(btn) {
+      const map = new Map(); evs.set(btn.attrs["data-act"], map);
+      Object.assign(btn, { addEventListener: on(map), getAttribute: () => null, setPointerCapture() {}, click() { btn.onclick(); },
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 44, bottom: 44 }) });
+      real.hudTouchTap(btn);
+    } } });
+    r.S.tick(r.G, r.p);
+    const btn = r.btn(act);
+    let at = 0;
+    const send = (type) => {
+      let stopped = false;
+      const e = { type, target: btn, pointerId: 2, pointerType: "touch", isPrimary: false, isTrusted: true, detail: 1, clientX: 20, clientY: 20, timeStamp: at += 10,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stopped = true; } };
+      for (const fn of win.get(type) || []) fn(e);
+      if (!stopped) for (const fn of evs.get(act).get(type) || []) fn(e);
+      if (type === "click" && !stopped) btn.onclick();
+    };
+    send("pointerdown"); send("pointerup");
+    assert.equal(r.said.length, 1, act + ": no click came, and it still answers");
+    send("click");
+    assert.equal(r.said.length, 1, act + ": the click of the same touch is not a second answer");
+  }
 });

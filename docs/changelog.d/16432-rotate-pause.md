@@ -1,0 +1,1 @@
+Fixed: turning the phone no longer puts the pause card over an instant replay, HOW TO PLAY, STANDINGS or the Spotify panel. EXIT RACE on the turn-your-phone screen now asks for a second tap, as QUIT does. RESUME, WORK ON CAR, END SESSION and the BOX / STAY OUT / COVER replies now work while a finger is on GAS.
