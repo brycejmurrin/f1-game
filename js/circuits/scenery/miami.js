@@ -739,6 +739,8 @@
           addBox(out, vadd(vadd(foot, a.r, -side * 0.2), a.u, 2.7),
             [0.18, 1.4, 2.2], WHITE, b);
         }
+        // Solid: a car stops at the logo face (4.2 - 0.29 m), over the row's 16.3 m (#16526).
+        recordBarrier(sf - 0.0016, sf + 0.0016, side, 3.9);
       }
 
       // MIA word-mark cue — three solid letter slabs (no overlapping outlines).
