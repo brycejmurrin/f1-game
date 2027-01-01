@@ -1892,6 +1892,33 @@ test("the host stops relaying a rival that has gone quiet instead of stamping it
   net.stop();
 });
 
+test("the host relays nothing for a guest it has not heard, then its real pose and brakes (#16477)", () => {
+  const G = poseG(4);
+  const net = netOf(G);
+  const ss = { a: stateSession(), b: stateSession() };
+  assert.equal(net.start({ role: "host", session: ss.a,
+    sessions: Object.entries(ss).map(([id, session]) => ({ id, session })), peers: [{ id: "a" }, { id: "b" }] }).ok, true);
+  const seen = (s, id) => s.states.flatMap((p) => p.cars).filter((c) => c.id === id);
+  const run = (from, n, feedB) => {
+    let t = from;
+    for (let k = 0; k < n; k++, t += 50) {
+      ss.a.feed(t - 30, 1, { ...lapPose(100 + k), brakeDemand: 1 }, t - 10);
+      if (feedB) ss.b.feed(t - 30, 2, lapPose(200 + k), t - 10);
+      G.netNow = t; net.tick(t);
+    }
+    return t;
+  };
+  const t = run(10_000, 20, false);
+  assert.deepEqual(seen(ss.a, 2), [], "b has not spoken: the host's own guess at its pose stays home");
+  assert.ok(seen(ss.b, 1).length > 10, "a, heard, is relayed");
+  assert.equal(seen(ss.b, 1).at(-1).braking, true, "with the brakes it sent");
+  run(t, 20, true);
+  const b = seen(ss.a, 2);
+  assert.ok(b.length > 10, "b is relayed once it has spoken");
+  assert.ok(b.every((c) => c.s >= 199 && c.s < 225), `only real poses: ${b.map((c) => c.s)}`);
+  net.stop();
+});
+
 test("poseRemote samples the spline once per pose: the world position's sample feeds the yaw (perf hunt 9)", () => {
   const G = poseG(3);
   const orig = globalThis.Tracks.sample;

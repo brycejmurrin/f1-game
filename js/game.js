@@ -5046,10 +5046,10 @@ function updateCar(c, dt, ranked) {
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
-  // ...but its ENGINE is heard here: rpm is never on the wire (poseRemote writes gear and
-  // speed), and RivalAudio / setEngine read c.rpm, so a skipped car droned at makeCars'
-  // IDLE_RPM all race. rpmFor is pure — the owner's own gear at the posed speed.
-  if (netPlay.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  // ...but its ENGINE is heard here: rpm is never on the wire, and RivalAudio / setEngine read c.rpm, so a skipped car droned at makeCars'
+  // IDLE_RPM all race. rpmFor is pure — the owner's own gear at the posed speed. Its arc turns the drawn wheels (no steer
+  // is on the wire), and its stop's clock, sent once a second, counts down between messages (#16477).
+  if (netPlay.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c.steerVis = 0; c.kCur = CarWheels.poseArc(poseMemo(c), c.s, c.head || 0, c.kCur); if (c.pitState === "box") c.pitT = Math.max(0, (c.pitT || 0) - dt); c._prevS = c.s; return; }
   // A REAL REPLAY puppet: posed from the real positions (js/race/real-replay.js). Its gear is
   // the tacho's coarse 2/4/6/8 band, so the note follows the speed's natural gear instead — at the transport's rate (2×–8×).
   // Its arc (CarWheels.poseArc, from the posed heading) turns the drawn wheels and the cockpit wheel (#12751).
