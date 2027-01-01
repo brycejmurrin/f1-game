@@ -29,7 +29,7 @@ function boot({ cars = [], netPlay, globals = {} } = {}) {
     document: dom.document,
     GameStore: { store: { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v), subscribe: () => () => {} } },
     Tracks: { LIST: tracks, SEASON: tracks },
-    Teams: { POINTS, LIST: [team] },
+    Teams: { ink: (t) => t && t.color, POINTS, LIST: [team] },
     GhostShare: { hasGuest: () => false }, GhostChallengeCard: { strip: () => null },
     Ghost: { snapshot: () => null, hasGhost: () => false, bestTime: () => Infinity, clear() {}, context: () => ({}), medal: () => null },
     Career: { objectiveLabel: () => "", OBJ_BONUS: 0 },

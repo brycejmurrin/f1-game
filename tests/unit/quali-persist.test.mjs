@@ -70,7 +70,7 @@ function loadQuali(opts = {}) {
     Map,
     Float64Array,
     Quali: undefined,
-    Teams: { LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
+    Teams: { ink: (t) => t && t.color, LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
     PhysicsConsts: { DIFF: { normal: { ai: 1 } }, diffRow: () => ({ ai: 1 }) },
     DriverRatings: opts.ratings || { get: () => ({ consistency: 90 }) },
     Career: {
@@ -444,7 +444,7 @@ function loadSheet({ dom = false, globals = {} } = {}) {
   const G = { $: (id) => els.get(id) || null, cssCol: (c) => "rgb(" + c.join(",") + ")", fmtTime: (t) => "T" + t };
   const ctx = {
     Map, QualiSheet: undefined,
-    Teams: { LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
+    Teams: { ink: (t) => t && t.color, LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
     ScrollFade: { refresh() { refreshed++; } },
     Screens: screensStub(G.$),   // open()/close() write #quali through Screens.go (#7924 m8a)
     document: { createElement: (tag) => new El(tag) },

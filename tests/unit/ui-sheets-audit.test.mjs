@@ -100,7 +100,7 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
     document: dom.document,
     GameStore: { store: stubStore() },
     Tracks: { LIST: tracks, SEASON: tracks },
-    Teams: { POINTS, LIST: [{ id: "red", name: "RED", color: [1, 0, 0] }, { id: "blue", name: "BLUE", color: [0, 0, 1] }] },
+    Teams: { ink: (t) => t && t.color, POINTS, LIST: [{ id: "red", name: "RED", color: [1, 0, 0] }, { id: "blue", name: "BLUE", color: [0, 0, 1] }] },
     GhostShare: { hasGuest: () => false }, GhostChallengeCard: { strip: () => null },
     Ghost: { snapshot: () => null, hasGhost: () => false, bestTime: () => Infinity, clear() {} },
     Career: { objectiveLabel: () => "", OBJ_BONUS: 0 },
@@ -207,7 +207,7 @@ test("RESULTS and STANDINGS share the career constructor tie policy", () => {
     { id: "red", name: "RED", tier: 4, color: [1, 0, 0] },
     { id: "blue", name: "BLUE", tier: 2, color: [0, 0, 1] },
   ];
-  const h = bootResults({ season, cars, globals: { Teams: { POINTS, LIST: teams } } });
+  const h = bootResults({ season, cars, globals: { Teams: { ink: (t) => t && t.color, POINTS, LIST: teams } } });
   h.api.buildStandings();
   assert.deepEqual(rowsOf(h.dom.byId("standings-body")).slice(2).map(nameOf), ["BLUE", "RED"]);
   h.api.buildResults(cars.slice());
@@ -231,7 +231,7 @@ test("RESULTS caps the translated constructors list at five while STANDINGS keep
   const h = bootResults({ season, cars, catalogue: {
     "results.constructors": "KONSTRUKTEURE", "results.constructorStandings": "Konstrukteurswertung",
     "results.points": "{points} Punkte",
-  }, globals: { Teams: { POINTS, LIST: teams }, ShareCardChips: {
+  }, globals: { Teams: { ink: (t) => t && t.color, POINTS, LIST: teams }, ShareCardChips: {
     available: () => false,
     append(parent, id) {
       const chips = h.dom.document.createElement("div");
@@ -1198,7 +1198,7 @@ test("RESULTS: your row keeps its lime ink and OPAQUE sticky ground on the podiu
 test("CONSTRUCTORS ties break like Career.teamStandings (points, then tier), not by insertion order", () => {
   const { season, cars } = tiedSeason();
   season.teamPts = { red: 10, blue: 10 };   // red first in insertion order
-  const Teams = { POINTS, LIST: [{ id: "red", name: "RED", color: [1, 0, 0], tier: 3 }, { id: "blue", name: "BLUE", color: [0, 0, 1], tier: 1 }] };
+  const Teams = { ink: (t) => t && t.color, POINTS, LIST: [{ id: "red", name: "RED", color: [1, 0, 0], tier: 3 }, { id: "blue", name: "BLUE", color: [0, 0, 1], tier: 1 }] };
   const h = bootResults({ season, cars, globals: { Teams } });
   h.api.buildStandings();
   const rows = rowsOf(h.dom.byId("standings-body")).map(nameOf);

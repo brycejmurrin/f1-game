@@ -271,6 +271,7 @@ function bootHud({ lastOut = true } = {}) {
     M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
     PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    Teams: { ink: (t) => t && t.color },
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
     GameModes: { defineResults() {} },
@@ -391,7 +392,7 @@ function sheetOf(why) {
   const dom = makeDom(), onRace = [];
   const sb = vm.createContext({ console, document: dom.document, Log: { info() {}, warn() {}, debug() {}, error() {} },
     GameStore: { store: { get: (k, d) => d, set() {}, subscribe: () => () => {} } }, Career: { objectiveLabel: () => "" },
-    Tracks: { LIST: [], SEASON: [] }, Teams: { POINTS: [25, 18, 15], LIST: [] },
+    Tracks: { LIST: [], SEASON: [] }, Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15], LIST: [] },
     Badges: { setNotifier() {}, onRace: (r) => { onRace.push(r); return []; }, labelOf: (id) => id } });
   sb.window = sb;
   seedDom(sb);

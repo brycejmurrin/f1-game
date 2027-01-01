@@ -34,7 +34,7 @@ const TEAMS = {
 
 function boot(drivers, cons, api = null) {
   const dom = makeDom();
-  const sb = { Math, Array, Object, Number, String, Promise, console, document: dom.document,
+  const sb = { Math, Array, Object, Number, String, Promise, console, document: dom.document, Teams: { ink: (t) => t.color2 || t.color },
     F1API: api || { driverStandings: () => Promise.resolve(drivers), constructorStandings: () => Promise.resolve(cons) } };
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -201,20 +201,14 @@ test("a rival tied on points with the leader shows no gap, not \"−0\"", async 
   assert.deepEqual(rowsIn(ccol).map((r) => textOf(r, "dh-gap")), ["", ""]);
 });
 
-// #7422 row 4 (Bryce's pick A): STANDINGS' near-black rule is one shared helper,
-// and LIVE's code chip uses it too instead of the raw team colour.
-test("DataTabUtils.teamShade: near-black with a color2 swaps, everything else passes through", () => {
-  const ctx = vm.createContext({});
+// #16335: STANDINGS and LIVE read a known team's one on-screen colour, whatever the feed sends.
+test("DataTabUtils.driverColor: a known team's ink beats the feed; the feed serves an unknown team, then the fallback", () => {
+  const ctx = vm.createContext({ Teams: { ink: (t) => t.color2 || t.color } });
   vm.runInContext(UTILS, ctx, { filename: absSrc("js/data/tab-utils.js") });
-  const U = vm.runInContext("DataTabUtils", ctx);
-  assert.deepEqual(U.teamShade(TEAMS.black.color, TEAMS.black), TEAMS.black.color2, "near-black uses color2");
-  assert.deepEqual(U.teamShade(TEAMS.mclaren.color, TEAMS.mclaren), TEAMS.mclaren.color, "a bright colour stays");
-  const noAlt = { color: [0.02, 0.02, 0.02] };
-  assert.deepEqual(U.teamShade(noAlt.color, noAlt), noAlt.color, "no color2: keep the dark colour");
-  assert.equal(U.teamShade(null, TEAMS.black), null, "a missing colour stays missing (LIVE's null fallback)");
-  assert.deepEqual(U.teamShade([0.02, 0.02, 0.02], null), [0.02, 0.02, 0.02], "no team: unchanged");
-  const live = fs.readFileSync(path.join(ROOT, "js/data/live.js"), "utf8");
-  assert.match(live, /DataTabUtils\.teamShade\(DataTabUtils\.driverColor\(/, "LIVE's chip colour goes through teamShade");
+  const U = vm.runInContext("DataTabUtils", ctx), find = (n) => TEAMS[n] || null;
+  const got = ["black", "mclaren", "andretti"].map((team) => U.driverColor({ team, color: "0000ff" }, find, null));
+  assert.deepEqual(got.map((c) => Array.from(c)), [[0.9, 0.9, 0.9], [1, 0.5, 0], [0, 0, 1]]);
+  for (const d of [null, {}, { team: "andretti" }]) assert.equal(U.driverColor(d, find, null), null, "LIVE's null fallback");
 });
 
 // #11370 D3: this year's table built on 31 Dec must not be reused past New Year (hub.js reuses a node

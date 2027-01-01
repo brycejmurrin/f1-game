@@ -789,7 +789,7 @@ test("BROADCAST PiP leaves a car that falls into a data gap (#6889 C5)", () => {
 test("WATCH driver lookup preserves first-match identity, raw IDs, and guarded event subjects", () => {
   let state;
   const ctx = vm.createContext({
-    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) }, PaceMath: { V_FALLBACK: 80 },
+    Teams: { ink: (t) => t.color }, M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) }, PaceMath: { V_FALLBACK: 80 },
     Log: { info() {} },
     Tracks: { sample: (_track, s, out) => { out.p = [s, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; out.hw = 7; } },
     ReplayBroadcast: { create: () => ({ start() {}, stop() {}, tick() {}, resetTiming() {}, autoOn: () => false,

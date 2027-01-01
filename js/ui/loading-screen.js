@@ -471,15 +471,12 @@ const LoadingScreen = (function () {
     }
     function teamWipe() {
       try {
-        const t = typeof Teams !== "undefined" && Teams.LIST && Teams.LIST[store && store.get ? store.get("team", 2) : 2];
-        if (!t || !Array.isArray(t.color)) return null;
-        const lum = 0.2126 * t.color[0] + 0.7152 * t.color[1] + 0.0722 * t.color[2];
-        // A near-black livery (the 2026 Mercedes) sweeps in its second colour.
-        return gridColour(lum < 0.18 && Array.isArray(t.color2) ? t.color2 : t.color);
+        const c = Teams.ink(Teams.LIST[store?.get ? store.get("team", 2) : 2]);
+        return c && gridColour(c);
       } catch (_) { return null; }
     }
     function wipe(r) {
-      const c = r && r.style ? teamWipe() : null;
+      const c = r?.style && teamWipe();
       if (!c) return;
       r.style.setProperty("--ld-wipe", c);
       delete r.dataset.wipe;
