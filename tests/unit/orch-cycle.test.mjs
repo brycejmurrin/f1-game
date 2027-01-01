@@ -95,9 +95,12 @@ const TIP = "a".repeat(40);
 const tipRun = (id, extra = {}) => ({ id, name: `check${id}`, head_sha: TIP, status: "completed", conclusion: "success", ...extra });
 /** Pages' finished deploy, which every judged tip carries. */
 const DEPLOYED = tipRun(9000, { name: "deploy" });
+/** status-board's admit line and a sweep that offers one issue to each host. */
+const ADMIT = "admit 3 (1.5 merges/h over 6 h, 0 landing, 0 active drafts)\n";
+const SWEEP = "LAUNCHABLE #7 — a\nRESERVED #8 lane:codex (that host launches it, not Claude) — b\n";
 /** `rows` plus a clean result for every other step of both hosts' cycles: a complete checkpoint. */
 const complete = (rows) => [...rows, ...["tip", "bus", "prboard", "gates", "stall", "sync", "sweep", "needs", "status"]
-  .filter((n) => !rows.some((r) => r.name === n)).map((name) => ({ name, code: 0, text: name === "gates" ? '{"rows":[]}' : "" }))];
+  .filter((n) => !rows.some((r) => r.name === n)).map((name) => ({ name, code: 0, text: name === "gates" ? '{"rows":[]}' : name === "status" ? ADMIT : "" }))];
 /** A fake GitHub: the deploy ref (`heads` in turn, the last one repeating) and its check-run pages. */
 function tipApi(runs, { heads = [TIP], page = null } = {}) {
   const calls = [];
@@ -148,7 +151,7 @@ test("#16207: a complete tip read with cancelled, running or failed checks is a 
     assert.equal(tipState([tip]), "hold");
     assert.deepEqual(["tip green", "tip unread"].filter((t) => summarize(tip).includes(t)), []);
     assert.equal(trainCard([tip])[1].split(": ")[0], `tip ${card}`);
-    const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
+    const sweep = { name: "sweep", code: 0, text: SWEEP };
     assert.equal(codexActions(complete([tip, sweep]))[3], `3. launch nothing: tip HOLD aaaaaaaa: ${tally}`);
     const acts = routineActs(complete([tip, sweep]), "full");
     assert.ok(acts.some((l) => l.includes(`tip HOLD aaaaaaaa: ${tally}`)));
@@ -203,7 +206,7 @@ test("#16207: a tip read that fails, is cut or is malformed is a failed step, wh
     assert.equal(failed(tip), true, why);
     assert.equal(tipState([tip]), "unread");
     assert.equal(trainCard([tip])[1], "tip unread (exit 1)");
-    const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
+    const sweep = { name: "sweep", code: 0, text: SWEEP };
     assert.equal(codexActions(complete([tip, sweep]))[3], "3. launch nothing: admission unknown (failed: tip)");
     const acts = routineActs(complete([tip, sweep]));
     assert.ok(acts.some((l) => l.includes("deploy tip FAILED ") && l.endsWith(" unknown, not green")) && acts.some((l) => l.endsWith("launch nothing: admission unknown (failed: tip)")));
@@ -212,7 +215,7 @@ test("#16207: a tip read that fails, is cut or is malformed is a failed step, wh
 });
 
 test("#16207: a launch is offered only from a complete checkpoint, in the act list itself", () => {
-  const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" }, offers = (acts) => acts.filter((l) => /launchable issue/.test(l)).length;
+  const sweep = { name: "sweep", code: 0, text: SWEEP }, offers = (acts) => acts.filter((l) => /launchable issue|`lane:codex` issue\(s\)/.test(l)).length;
   const both = (rows) => [codexActions(rows), routineActs(rows, "full")];
   for (const acts of both(complete([sweep]))) assert.equal(offers(acts), 1, "green, read whole");
   for (const [name, res] of [["prboard", { code: 4, text: "NEEDS-ORCH #1780 unknown\n= pr-board: 1 open\n" }], ["gates", { code: 0, text: "{" }],
@@ -223,7 +226,7 @@ test("#16207: a launch is offered only from a complete checkpoint, in the act li
     }
   }
   assert.equal(codexActions(complete([sweep, { name: "stall", code: 3, text: "" }]))[3], "3. launch nothing: admission unknown (failed: stall)");
-  assert.equal(codexActions([sweep])[3], "3. launch nothing: admission unknown (not read: tip,bus,prboard,gates,stall,sync,needs)", "--only sweep");
+  assert.equal(codexActions([sweep])[3], "3. launch nothing: admission unknown (not read: tip,bus,prboard,gates,stall,sync,status,needs)", "--only sweep");
   assert.equal(launchGap([sweep]), "not read: tip,prboard,gates,status");
   assert.equal(offers(routineActs([sweep], "full")), 0);
 });
@@ -316,7 +319,7 @@ test("failed: the gates step fails on unreadable JSON or any non-zero exit", () 
 // D-083 (#12917): `--host codex`, one Codex checkpoint as one background job; GitHub is its whole bus.
 test("--host codex: the checkpoint steps read no sessions pages; --list prints them; bad hosts and pages are usage errors", async () => {
   const steps = codexSteps();
-  assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "gates", "stall", "sync", "sweep", "needs"]);
+  assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "gates", "stall", "sync", "status", "sweep", "needs"]);
   assert.deepEqual(["bus", "sweep", "needs"].map((n) => steps.find((s) => s.name === n).args),
     [["tools/ci/orch-restore.mjs", "--bus-only", "--host", "codex"], ["tools/ci/ready-sweep.mjs"], ["tools/ci/orch-restore.mjs", "--needs-only"]]);
   assert.deepEqual(steps.filter((s) => s.args.includes("--sessions")), []);
@@ -339,18 +342,33 @@ test("--host codex codexActions: GitHub-only actions, the launch tool named, a q
   assert.deepEqual(codexActions(complete([
     { name: "bus", text: "BUS-PENDING 301 ASK grok:DAD → codex https://x\n= orch-restore: bus.json; 1 unmatched bus request(s) for codex\n" },
     { name: "prboard", text: "#12900 RED owner live\n= pr-board 1 PR\n" },
-    { name: "sweep", text: "LAUNCHABLE #12917 — a\nLAUNCHABLE #12918 — b\n= ready-sweep: 2\n" },
+    { name: "sweep", text: "LAUNCHABLE #12900 — z\nRESERVED #12917 lane:codex (that host launches it, not Claude) — a\nRESERVED #12918 lane:codex (x) — b\nRESERVED #12919 lane:cursor (x) — c\n= ready-sweep: 2\n" },
     { name: "needs", text: "NEEDS #1 pick https://x — decision: A\n= orch-restore needs: 1 item(s)\n" },
   ])), [head,
     "1. ACK 1 bus request(s) on #8679: one ```bus block each (FROM: codex:<this thread>, KIND: ACK, an `ACK-ID: <id>` line), after acting on it",
     "2. 1 PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an `orchestrator:` PR comment or the Hand-off `next:`), adopt only by steward lease.md",
-    "3. 2 launchable issue(s): unattended launches off. For an authorized attended launch use `node tools/ci/codex-launch.mjs reserve`, park, bind and deliver once. Verify before edits and pushes",
+    "3. 2 `lane:codex` issue(s) (#12917, #12918), admit 3: launch up to 2, attended or not (D-#16371), each through `node tools/ci/codex-launch.mjs reserve`, then park, bind and deliver once. Verify before edits and pushes. Never retry an unclear result",
     "4. 1 Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact `decision:` line), else `needs-decision` + one comment",
     tick]);
-  assert.equal(codexActions(complete([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n" }]))[3], "3. launch nothing: ready-sweep reads a queue hold");
+  assert.equal(codexActions(complete([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nRESERVED #1 lane:codex (x) — x\n" }]))[3], "3. launch nothing: ready-sweep reads a queue hold");
   assert.deepEqual(codexActions(complete([])), [head, "1. bus #8679: no request to codex awaits an ACK", "2. PRs: nothing to act on",
-    "3. launch: no launchable issue", "4. Needs: none listed", tick]);
+    "3. launch: no `lane:codex` issue ready", "4. Needs: none listed", tick]);
   assert.deepEqual(actLines("sweep", "noise\nLAUNCHABLE #3 — y\n= ready-sweep: 1"), ["LAUNCHABLE #3 — y", "= ready-sweep: 1"]);
+});
+
+test("#16371: admit 0, admit ?, an unread ledger or a queue hold launches no Codex worker; admit N caps it", () => {
+  const sweep = { name: "sweep", code: 0, text: `${SWEEP}RESERVED #9 lane:codex (x) — c\n` };
+  const at = (status, more = []) => codexActions(complete([...more, ...(more.length ? [] : [sweep]), { name: "status", code: 0, text: status }]))[3];
+  assert.match(at("admit 1 (x)\n"), /^3\. 2 `lane:codex` issue\(s\) \(#8, #9\), admit 1: launch up to 1,/);
+  for (const [name, status, want] of [
+    ["admit 0", "admit 0 (1 merges/h over 6 h)\n", "admit 0"],
+    ["admit ?", "admit ? (pr-board.json is missing or unreadable)\n", "admit ? (status-board printed no number)"],
+    ["no admit line", "TRAIN none\n", "admit ? (status-board printed no number)"],
+    ["unread ledger", `${ADMIT}codex admit ? (admission ledger missing or unread): no Codex launch\n`, "codex admit ? (admission ledger missing or unread)"],
+  ]) assert.equal(at(status), `3. launch nothing: ${want}`, name);
+  assert.equal(at(ADMIT, [{ ...sweep, text: `= ready-sweep: hold — 40 queued\n${sweep.text}` }]), "3. launch nothing: ready-sweep reads a queue hold");
+  assert.equal(codexActions(complete([sweep, { name: "status", code: 4, text: ADMIT }]))[3], "3. launch nothing: admission unknown (failed: status)");
+  assert.equal(codexActions(complete([{ ...sweep, text: "LAUNCHABLE #7 — a\n" }]))[3], "3. launch: no `lane:codex` issue ready", "a Claude issue is not Codex's");
 });
 
 // Retro R10 B8 (#13426): a degraded-read note on stderr holding a `{` made the gates JSON read start at the note.

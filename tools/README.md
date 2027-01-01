@@ -857,7 +857,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ci-verdict.mjs** | Aggregate GitHub Actions `needs` results into one required-check verdict. |
 | **ci/claim.mjs** | Claims an issue before any edit: refuses an older claim or another open PR closing it, then comment + label. |
 | **ci/codex-admission.mjs** | Codex admission ledger: reserve a launch slot, move or retire it, on a fast-forward-only git branch. |
-| **ci/codex-launch.mjs** | Attended Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire. |
+| **ci/codex-launch.mjs** | Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire. |
 | **ci/config-carry.mjs** | Land PRs whose sync voided config-ok: carry (tip merges only, own config change unmoved) or re-read. |
 | **ci/coverage-merge.mjs** | Merges raw V8 coverage (APEX_JS_COVERAGE browser runs + NODE_V8_COVERAGE) into one lcov/html report. |
 | **ci/debug-unit.mjs** | Wrapper: npm run debug:unit -- <file> loads vm-debug-preload so vm-loaded js/ is file://-debuggable. |

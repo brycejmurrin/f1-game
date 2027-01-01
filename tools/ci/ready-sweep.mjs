@@ -155,8 +155,10 @@ const launchSortKey = (issue, byNum) => [
 
 /** The `ready` issues one worker launch each would take (the launch rule, skill `dispatcher`). `issues` and
  *  `prs` are the OPEN ones. Sorted: `priority`, highest member `sev`, game paths before tooling, oldest first (#13316).
+ *  `reserved`: the units another host may launch instead, by the same rule (one `lane:<host>` label, not Claude's; #16371).
  *  Pure. */
-export function launchableReady(issues, prs, repo = REPO) {
+export function launchableReady(issues, prs, repo = REPO, { reserved = false } = {}) {
+  const mine = (i) => (reserved ? laneReserved(i) && labelsOf(i).filter((l) => l.startsWith("lane:")).length === 1 : !laneReserved(i));
   const member = new Set();
   for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
   // `Refs #n` counts too: open-pr writes it for a batch member, whose PR closes nothing (#10649 1).
@@ -164,7 +166,7 @@ export function launchableReady(issues, prs, repo = REPO) {
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
   const byNum = new Map(issues.map((i) => [Number(i.number), i]));
   const list = issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
-    && !laneReserved(i) && !member.has(Number(i.number)) && !taken(i));
+    && mine(i) && !member.has(Number(i.number)) && !taken(i));
   return list.sort((a, b) => {
     const ka = launchSortKey(a, byNum), kb = launchSortKey(b, byNum);
     for (let i = 0; i < ka.length; i++) { const d = kb[i] - ka[i]; if (d) return d; }
@@ -277,10 +279,12 @@ export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree)
       .map((i) => ({ number: Number(i.number), title: String(i.title || ""), deadClaim: dead.get(Number(i.number)) }))];
   // #13441 B3: a unit whose body names an open PR in `dependsOn:` waits for it (WAITING), never counts as launchable.
   const open = new Set(prs.map((p) => Number(p.number))), body = new Map(issues.map((i) => [Number(i.number), i.body]));
-  const waiting = units.map((u) => ({ ...u, waitOn: openDeps(dependsOnIn(body.get(u.number)), open) })).filter((u) => u.waitOn.length);
+  const waitOn = (n) => openDeps(dependsOnIn(body.get(n)), open);
+  const waiting = units.map((u) => ({ ...u, waitOn: waitOn(u.number) })).filter((u) => u.waitOn.length);
   units.splice(0, units.length, ...units.filter((u) => !waiting.some((w) => w.number === u.number)));
   const launchable = units.length;
-  const reserved = ready.filter((i) => laneReserved(i)).map((i) => ({ number: Number(i.number), title: String(i.title || ""), host: laneReserved(i) }));
+  // #16371: an unattended Codex launches from these rows, so the launch rule binds them too; one that waits is dropped.
+  const reserved = launchableReady(issues, prs, REPO, { reserved: true }).filter((i) => !waitOn(Number(i.number)).length).map((i) => ({ number: Number(i.number), title: String(i.title || ""), host: laneReserved(i) }));
   return { rows, launchable: units, waiting, reserved, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, waiting: waiting.length, landed },
     cap: readyCapRow({ ready: ready.length, launchable, landed, days }) };
 }

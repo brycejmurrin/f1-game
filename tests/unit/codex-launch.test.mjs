@@ -386,7 +386,7 @@ test("CLI preflight never claims, even with local capability and login", (t) => 
     const expected = [["exec", "--help"], ...(login ? [["login", "status"]] : [])];
     assert.deepEqual(seen, [...expected, ...expected]);
     const message = ok ? "CLI flags and local login detected. Environment access and admission unverified.\n"
-      + "Nothing launched. Attended launch: reserve --transport cli (D-#14153)."
+      + "Nothing launched. To launch: reserve --transport cli (D-#14153)."
       : "codex-launch refused: cannot confirm " + (login ? "Codex login" : "codex exec --cloud --env --json support");
     assert.equal(r.out(), [message, message].join("\n"), "no raw probe output");
     assert.deepEqual(r.comments(), []);

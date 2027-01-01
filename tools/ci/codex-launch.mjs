@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// codex-launch.mjs — attended, parking-first Codex admission (D-#14153).
-// @doc Attended Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire.
+// codex-launch.mjs — parking-first Codex admission, attended or not (D-#14153, D-#16371).
+// @doc Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire.
 // @section runner
 // @skill dispatcher
 //
@@ -12,7 +12,7 @@
 //   node tools/ci/codex-launch.mjs --status [--issue <n>] [--transport gateway]
 //
 // reserve writes the ledger before claiming and recording creating. Gateway sends only a park
-// instruction. Dot and CLI print it for the attending orchestrator. No transport submits the brief.
+// instruction. Dot and CLI print it for the orchestrator. No transport submits the brief.
 // bind confirms the connector comment, posts the real claim and releases the exact pending one.
 // deliver consumes permission once. verify is the worker's check before editing and every push: an instruction in the
 // delivered brief, not a hook, so nothing here stops a worker that skips it.
@@ -437,7 +437,7 @@ export function main(argv, { repo = ledgerRepo(), env = process.env, run = spawn
     if (failure) { log(`codex-launch refused: ${failure}`); return 1; }
     log("CLI flags and local login detected. Environment access and admission unverified.");
     if (!action) {
-      log("Nothing launched. Attended launch: reserve --transport cli (D-#14153).");
+      log("Nothing launched. To launch: reserve --transport cli (D-#14153).");
       return preflight ? 0 : 1;
     }
   }

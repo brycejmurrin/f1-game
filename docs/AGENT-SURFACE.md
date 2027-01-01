@@ -53,7 +53,7 @@ even after failure. Neither an ID nor exit zero proves a parked worker. Never in
 or release its pending owner without evidence.
 
 Without `reserve`, the `cli` and `dot` transports refuse before claiming; `gateway` runs the same reservation. Every launch reserves on the admission ledger and parks first
-(D-#14153). A missing or unread ledger stops Codex launches only. Unattended launches stay off until Bryce turns them on.
+(D-#14153). A missing or unread ledger stops Codex launches only. Unattended launches are on for `lane:codex` inside `admit N` (D-#16371).
 The pinned gateway retains its separate exec and `--transport gateway --status` API.
 
 ## Bootstrap (auto-setup)
