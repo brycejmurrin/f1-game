@@ -41,10 +41,7 @@ const WallEndFace = (function () {
     if (right || c.x < -lim.l) {
       const oldLim = right ? _prev.r : _prev.l, newLim = right ? lim.r : lim.l;
       if (!(oldLim - newLim > FACE_DROP)) return false;
-      // The working lane's own flare, and no nearer wall (pit face, post) setting either limit.
-      const sd = right ? 1 : -1;
-      if (track.pit && TrackPit.inFlare(track, c._prevS, c.s, sd)
-          && oldLim === Tracks.wallAt(track, c._prevS, sd) && newLim === Tracks.wallAt(track, c.s, sd)) return false;
+      if (track.pit && WallClamp.laneFlare(track, c._prevS, c.s, right ? 1 : -1, oldLim, newLim)) return false;
       // A scrape can put the centre past the old barrier during this step.
       if (Math.abs(c.x) > oldLim) { c.x = right ? oldLim : -oldLim; c.vLat = 0; }
     } else {
