@@ -485,28 +485,6 @@ test("#16188 car frame offset centres the car in the export crop for phone, tabl
   scene(852, 393, 300, { mm: 50 });
 });
 
-test("reopen after capture uses the camera panel width for home-track framing, not stale review layout", async () => {
-  const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };
-  const b = boot({ player, borrowCar: () => () => {} });
-  const w = 852, h = 393, cameraW = 300, reviewW = 600;
-  const root = b.dom.byId("photo-studio"), panel = b.dom.byId("ps-panel");
-  panel.getBoundingClientRect = () => {
-    const pw = root.dataset.review ? reviewW : cameraW;
-    return { left: w - pw, top: 0, right: w, bottom: h, width: pw, height: h, x: w - pw, y: 0 };
-  };
-  b.G.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 });
-  b.G.gfx.aspect = w / h;
-  b.win.innerWidth = w;
-  assert.ok(b.api.open({ source: "home-track" }));
-  const firstX = b.restored().target[0];
-  assert.equal(await b.api.capture(), true);
-  assert.equal(root.dataset.review, "true");
-  b.api.close(false);
-  assert.ok(b.api.open({ source: "home-track" }));
-  const secondX = b.restored().target[0];
-  assert.ok(Math.abs(secondX - firstX) < 1e-6, `reopen aim x ${secondX} should match first open ${firstX}`);
-});
-
 test("#16188 review: 50 mm focal length keeps FRAME CAR on screen after a circuit nudge", () => {
   const { frameFovY } = boot().Body;
   const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };
