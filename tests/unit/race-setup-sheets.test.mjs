@@ -47,7 +47,7 @@ function sheet(o = {}) {
   const ctx = vm.createContext({
     document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, warn() {} },
-    queueMicrotask,
+    queueMicrotask, I18n: { t: (_k, _v, d) => d },
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/weather-arc.js"), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(

@@ -9,11 +9,13 @@ const ShareCardData = (function () {
   const MEDALS = ["gold", "silver", "bronze"];
   const MAX_ROWS = 10;
   const CHART_POINTS = 120;
+  // C0/C1 and bidi format chars; ZWSP/ZWNJ but not U+200D ZWJ (emoji joiner). #16310
+  const CTRL = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
   function text(value, max) {
     const limit = max || 80;
     const cleaned = String(value == null ? "" : value)
-      .replace(/[\x00-\x1f\x7f]/g, " ")
+      .replace(CTRL, "")
       .replace(/formula\s*1/gi, "GRAND PRIX")
       .trim();
     return Array.from(cleaned).slice(0, limit).join("");
@@ -53,10 +55,10 @@ const ShareCardData = (function () {
       name: text(name, 40), teamColor: colour(teamColor), value: text(value, 24).toUpperCase(), you: !!you };
   }
   // Share links are QR payloads: keep the URL intact (no trademark rewrite),
-  // accept any http(s) capitalisation, strip only control chars. Over 512 → no link:
+  // accept any http(s) capitalisation, strip C0/C1 and bidi format chars. Over 512 → no link:
   // a cut URL is a broken one (#11947 C2).
   function linkOf(value) {
-    const raw = String(value == null ? "" : value).replace(/[\x00-\x1f\x7f]/g, "").trim();
+    const raw = String(value == null ? "" : value).replace(CTRL, "").trim();
     if (!/^https?:\/\//i.test(raw)) return null;
     return raw.length > 512 ? null : raw;
   }

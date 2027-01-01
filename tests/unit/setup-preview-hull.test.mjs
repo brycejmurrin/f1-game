@@ -137,7 +137,7 @@ test("the garage auto-fit is capped below the manual zoom ceiling", () => {
   const fitSrc = stmt("const spFitD =");
   const ctx = vm.createContext({ Math, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) });
   const { k, fit } = vm.runInContext(consts + "\n({ k: { SP_FIT_DIST_MAX, SP_DIST_MAX, SP_DIST_MIN }, " +
-    "fit: function (gfx, panelFrac) { " + fitSrc + " return spFitD; } })", ctx);
+    "fit: function (gfx, panelFrac) { " + fnSource(src, "function viewAspect()") + " " + fitSrc + " return spFitD; } })", ctx);
   assert.ok(k.SP_FIT_DIST_MAX < k.SP_DIST_MAX,
     `the AUTO fit ceiling (${k.SP_FIT_DIST_MAX}) must sit below the MANUAL zoom ceiling (${k.SP_DIST_MAX})`);
   const auto = (aspect, pf, stored = 8.5) => {

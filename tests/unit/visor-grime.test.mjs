@@ -232,6 +232,23 @@ test("filmsInView: the films left while the visor is up, null off it (#16174)", 
   assert.equal(V.filmsInView(), null);
 });
 
+test("lap-0 restart with the same player rewinds race time (#16220 U3)", () => {
+  const { V } = load();
+  const p = { lap: 0, speed: 50, _dirtyAirMul: 0.8 };
+  let raceT = 0;
+  const G = () => ({ player: p, raceT });
+  for (let i = 0; i < 300; i++) {
+    raceT += 0.1;
+    V.tick(0.1, true, 0, 0, false, G());
+  }
+  dirty(V, p, false);
+  assert.ok(V.stats().grime > 0 || V.stats().splats > 0, "stint grime or splats");
+  raceT = 0;
+  V.tick(0.1, true, 0, 0, false, G());
+  assert.ok(V.stats().grime < 0.001 && V.stats().splats === 0, "a restart must clear grime");
+  assert.equal(V.stats().layers, 3);
+});
+
 test("reset on session start: a new player or a lap rewind restores clean films", () => {
   const { V } = load();
   const p1 = { lap: 3, speed: 50, _dirtyAirMul: 0.8 };

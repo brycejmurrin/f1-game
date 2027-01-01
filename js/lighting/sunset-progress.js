@@ -153,6 +153,7 @@ const SunsetProgress = (function () {
       st.t = t; f.floodHold = !st.floods;
     }
     function apply() {
+      if (!G.track || !G.track.def) return false;
       const np = G.netPlay, rr = G.realRace;
       if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()), qualifying: G.session === "quali" })) return false;
       const key = G.track.def.id + "|" + G.raceWeather;

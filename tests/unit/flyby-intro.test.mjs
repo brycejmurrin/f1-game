@@ -869,3 +869,19 @@ test("warmPrograms dedupes on the build key: weather asks no second warm, darkne
   rev = "NOV";
   assert.equal(c.warm(), true, "a MY TEAM edit is a new build (#14964)"); assert.equal(warms, 5);
 });
+
+test("the menu lights a dry DEFAULT night circuit after its lamp bake, and leaves a day one to the build (#16156)", async () => {
+  const game = gameSource(), i = game.indexOf("const sessionDarkFor ="), order = [];
+  const c = {
+    trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", setTimeout,
+    Tracks: { LIST: [{ id: "bahrain", night: true }, { id: "monza", night: false }] },
+    applyRaceSettings: () => { order.push("light"); },
+    _atmo: { prebakeLamps: () => { let n = 0; return () => { order.push("bake"); return ++n === 2; }; } },
+  };
+  vm.createContext(c);
+  vm.runInContext(game.slice(i, game.indexOf(";\n", i) + 2) + symbolSource("async function menuLampBake(current)") + "\nthis.bake = menuLampBake;", c, { filename: gameFile() });
+  const run = async (trackIdx, raceTimeOfDay) => { Object.assign(c, { trackIdx, raceTimeOfDay }); await c.bake(() => true); return order.splice(0); };
+  assert.deepEqual(await run(0, "default"), ["bake", "bake", "light"], "dry DEFAULT at night");
+  assert.deepEqual(await run(0, "night"), ["bake", "bake", "light"], "an explicit night takes the same pass");
+  assert.deepEqual(await run(1, "default"), ["bake", "bake"], "a bright session was already lit when its build landed");
+});

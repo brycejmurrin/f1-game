@@ -531,10 +531,14 @@
   "pause.upscale": "UPSCALE",
   "quali.driven": "DRIVEN",
   "quali.estimatedOrder": "ESTIMATED QUALIFYING ORDER",
+  "quali.newEngine": "NEW ENGINE",
   "quali.noTime": "NO TIME",
   "quali.simulated": "SIMULATED",
+  "quali.startsLast": "{name} starts last",
   "quali.title": "QUALIFYING",
   "quali.you": "YOU",
+  "raceSettings.time.defaultDay": "DEFAULT (DAY)",
+  "raceSettings.time.defaultNight": "DEFAULT (NIGHT)",
   "radio.eng.attack": [
     "{gap} TO {ahead}. YOU'RE IN RANGE",
     "WITHIN A SECOND OF {ahead}. GO FOR IT",
@@ -803,6 +807,10 @@
     "{a} IS OUT OF THE RACE, P{pos}",
     "HEARTBREAK FOR {a}, P{pos}"
   ],
+  "radio.tv.engineCharge": [
+    "FROM P{grid} UP TO P{pos}! {a} CARVING THROUGH",
+    "{a}, FROM P{grid}, IS ON A CHARGE. UP TO P{pos}"
+  ],
   "radio.tv.fastest": [
     "FASTEST LAP FOR {a}. {time}",
     "{a} GOES FASTEST, A {time}"
@@ -885,6 +893,8 @@
   "results.badgeUnlocked": "BADGE UNLOCKED",
   "results.badgesUnlocked": "BADGES UNLOCKED",
   "results.balance": "BALANCE",
+  "results.beatBy": "BEAT {name} BY {gap} s",
+  "results.behindBy": "{gap} s BEHIND {name}",
   "results.best": "BEST",
   "results.bestEverMedal": "BEST EVER MEDAL",
   "results.cancelled": "CANCELLED",
@@ -992,6 +1002,7 @@
   "results.roundSettled": "ROUND SETTLED",
   "results.roundSettledDNF": "ROUND SETTLED — DNF ({reason})",
   "results.roundTitle": "ROUND {round} — {track}",
+  "results.runItBack": "RUN IT BACK · START P{pos}",
   "results.salary": "Salary",
   "results.saving": "SAVING…",
   "results.selectCopy": "SELECT & COPY",

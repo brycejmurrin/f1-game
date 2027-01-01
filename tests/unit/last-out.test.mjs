@@ -181,6 +181,20 @@ test("VM: the banner says ELIMINATED for a knocked-out car and RETIREMENT for a 
     G.retireCar(c, why);
     assert.equal(el.textContent, `${word} — ${c.code}`);
   }
+  drain();
+  G.retireCar(G.cars.find((k) => !k.human && !k.retired && !k.finished), "stationary");
+  assert.equal(el.textContent, "RETIRED — CAR STATIONARY FOR 60 s");
+  // A seat nobody took is parked as a did-not-start: there is no driver to announce (#16394).
+  drain();
+  const empty = G.cars.find((k) => !k.human && !k.retired && !k.finished);
+  G.retireCar(empty, "dns");
+  assert.ok(empty.retired, "parked all the same");
+  assert.ok(card.hidden, "no banner");
+  // Text, seconds and style, as retireCar passes them to announce().
+  const notice = (dnf) => JSON.parse(JSON.stringify(g.sandbox.RetiredCard.notice({ code: "AAA", dnf }, dnf)));
+  assert.deepEqual(notice("mechanical"), ["RETIREMENT — AAA", 2, "info"]);
+  assert.deepEqual(notice("eliminated"), ["ELIMINATED — AAA", 2, "info"]);
+  assert.deepEqual(notice("stationary"), ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"]);
 });
 
 test("VM: the live race with LAST OUT on runs 10 cars and the race step eliminates one at 40 s", async () => {
