@@ -28,6 +28,9 @@ import {
   runnerCpu,
   upsertBaselineEntry,
   ungatedNotice,
+  readRenderCounts,
+  assertBaselineUpdateAllowed,
+  pickBaselineEntry,
 } from "../helpers/perf-frametime.mjs";
 import { blessing } from "../helpers/baseline-blessing.mjs";
 
@@ -157,6 +160,7 @@ test.describe("perf frametime — SwiftShader race regression", () => {
     expect(prep.snap, "frametimeBench snapshot").toBeTruthy();
     expect(prep.snap.frames, "PerfGov frame history (SwiftShader may be <1 fps)").toBeGreaterThan(4);
 
+    const renderCounts = await page.evaluate(readRenderCounts);
     const measured = {
       p50: prep.snap.p50,
       p95: prep.snap.p95,
@@ -166,6 +170,7 @@ test.describe("perf frametime — SwiftShader race regression", () => {
       longTasks: prep.snap.longTasks,
       heapUsedMB: prep.snap.heapUsedMB,
       heapTotalMB: prep.snap.heapTotalMB,
+      ...renderCounts,
     };
 
     const env = await page.evaluate(readPageEnv);
@@ -201,8 +206,20 @@ test.describe("perf frametime — SwiftShader race regression", () => {
       if (!reason) {
         throw new Error("APEX_UPDATE_BASELINE=1 requires APEX_BASELINE_REASON");
       }
+      const loaded = loadBaseline();
+      const prevEntry = pickBaselineEntry(loaded, compared) || (loaded && loaded.metrics ? loaded : null);
+      const acceptedGrowth = prevEntry && prevEntry.acceptedGrowth;
+      const gate = assertBaselineUpdateAllowed(prevEntry, measured, { acceptedGrowth, baseline: loaded });
+      if (!gate.ok) {
+        throw new Error(`baseline update rejected (set acceptedGrowth on the entry or document slower numbers): ${gate.regressions.join("; ")}`);
+      }
       // Upsert this run's (adapter, cpu) entry; every other environment's numbers stay (#10477).
-      const body = upsertBaselineEntry(loadBaseline(), { scenario: payload.scenario, env: compared, metrics: measured }, reason, blessing);
+      const body = upsertBaselineEntry(loaded, { scenario: payload.scenario, env: compared, metrics: measured }, reason, blessing);
+      body.counts = {
+        draws: measured.draws ?? body.counts?.draws,
+        passes: measured.passes ?? body.counts?.passes,
+        shaderBuilds: measured.shaderBuilds ?? body.counts?.shaderBuilds,
+      };
       fs.writeFileSync(BASELINE_PATH, JSON.stringify(body, null, 2) + "\n");
       test.info().annotations.push({ type: "baseline", description: `wrote ${BASELINE_PATH}` });
       return;
