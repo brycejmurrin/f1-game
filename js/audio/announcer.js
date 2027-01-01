@@ -270,6 +270,7 @@ var Announcer = (function () {
       if (!on || !Array.isArray(order) || !order.length) return false;
       const t = (info && info.track) || {};
       const w = order[0], s2 = order[1];
+      const heldSur = (c) => { try { return RealRacePace.carSurname(c) || c.surname; } catch (_) { return c.surname; } };
       const you = order.find((c) => c.isPlayer);
       // LAST OUT: an eliminated car holds the place it earned, as the results sheet says (#14562).
       const youOut = !!you && !!you.retired && !you.dsq && !ResultsStory.placeLabel(you, you.dnf, 0);
@@ -280,14 +281,14 @@ var Announcer = (function () {
       for (const c of order) if (!c.retired && !c.dsq && c.best > 0 && Number.isFinite(c.best) && (!fast || c.best < fast.best)) fast = c;
       const sum = {
         event: info && info.sprint ? "the sprint" : ((info && info.gp) || t.gp) ? "the " + ((info && info.gp) || t.gp) : "", n: order.length,
-        winner: { name: w.name || w.code || "" },
-        second: s2 && !s2.retired && !s2.dsq ? s2.name : "",
+        winner: { name: w.name || w.code || "", surname: heldSur(w) },
+        second: s2 && !s2.retired && !s2.dsq ? { name: s2.name, surname: heldSur(s2) } : null,
         // On the corrected clock, as the results sheet classifies: a +5 s penalty
         // is part of the margin, not seven seconds of daylight.
         margin: s2 && !s2.retired && !s2.dsq && s2.finishT > 0 && w.finishT > 0 && (s2.lap | 0) >= (w.lap | 0)
           ? RaceControl.classifiedT(s2) - RaceControl.classifiedT(w) : 0,
         you: you ? { pos: youOut || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: youOut, dsq: !!you.dsq } : null,
-        fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
+        fastest: fast ? { name: fast.name || "", surname: heldSur(fast), time: fast.best, you: !!fast.isPlayer } : null,
       };
       const read = (ms) => speak(wrapRows(sum, packReads()), ms, false, null, read);
       if (!wrapRows(sum, packReads()).length) return false;

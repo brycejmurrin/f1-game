@@ -181,7 +181,8 @@ var RadioLines = (function () {
   /** A surname a voice can say: "Lewis Hamilton" -> "HAMILTON". */
   function surname(c) {
     if (!c) return null;
-    const n = c.name ? String(c.name).trim().split(/\s+/).pop() : "";
+    let held = ""; try { held = RealRacePace.carSurname(c) || ""; } catch (_) { held = ""; }
+    const n = held || (c.surname ? c.surname : c.name ? String(c.name).trim().split(/\s+/).pop() : "");
     return (n || c.code || "").toUpperCase() || null;
   }
 
