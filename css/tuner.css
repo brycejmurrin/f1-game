@@ -1638,9 +1638,9 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     flex: 1 1 0;
     min-height: calc(4 * var(--tap-paint));
   }
-  #lighting-inner.editor-workspace[data-editor-view="edit"] #lt-rows .adv-item {
-    margin: calc(var(--gap) / 6) 0;
-  }
+  /* Open camera tools: drop the 4-tap floor so STOCK/CALM stay hittable. */
+  #camtune-inner.editor-workspace[data-editor-view="edit"]:has(> .ew-tools[open]) #ct-rows { min-height: 0; }
+  #lighting-inner.editor-workspace[data-editor-view="edit"] #lt-rows .adv-item { margin: calc(var(--gap) / 6) 0; }
 }
 } /* @layer components */
 
