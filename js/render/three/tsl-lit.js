@@ -2051,7 +2051,7 @@
         If(offCar(U.wetMax.greaterThan(0.001)), () => {
           const upFace = smoothstep(0.50, 0.90, N.y);
           wet.assign(wL.mul(upFace));
-          // Puddles (shared/puddles.js): two fixed world octaves, gated below 0.6 wetness. Derivatives are hoisted.
+          // STANDING-WATER PUDDLES (2026-10-14), shared/puddles.js: two fixed world octaves, gated below 0.6 wetness. Derivatives are hoisted.
           const pg = clamp(smoothstep(0.6, 1.0, wL).mul(U.puddles), 0.0, 1.0);
           If(pg.greaterThan(0.0).and(upFace.greaterThan(0.0)).and(porous.lessThan(0.5)), () => {
             const pn = vnoise(wp.xz.mul(0.13).add(4.7)).mul(0.70).add(vnoise(wp.xz.mul(0.29).add(11.3)).mul(0.30));

@@ -198,12 +198,14 @@ every circuit was within 28 m of a lamp when measured (40 circuits then).
 Called on race load and again whenever `setTimeOfDay()` fires.
 
 ### `raceTimeOfDay === "default"`
-Uses the track file's own palette verbatim. If the track's `night` flag is set
-(`def.night`), the scene sun is dimmed to moonlight and track lamps are
-activated. Palette luminance is not a second night detector — a `night: false`
-circuit stays a day session even if its colours are dark.
+The saved choice stays `"default"`; the pass resolves it once, at the top of
+`_applyRaceBody`, to `"night"` when the track's `night` flag is set
+(`def.night`) and to `"day"` otherwise, then runs that explicit branch below.
+DEFAULT therefore lights exactly like the matching DAY or NIGHT (#16156).
+Palette luminance is not a second night detector — a `night: false` circuit
+stays a day session even if its colours are dark.
 
-### `raceTimeOfDay !== "default"` (explicit time)
+### The resolved time
 
 **`"night"`**
 - Ambient is floored AND capped — stops over-bright palettes from washing out to

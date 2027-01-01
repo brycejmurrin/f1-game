@@ -45,7 +45,7 @@ const GarageArrivalRows = (function () {
       ["ga-cue", "LIGHT CUE", () => [["none", "NONE"]].concat(cueOpts())],
       ["ga-swell", "DOOR GLOW", [["0", "OFF"], ["0.5", "SOFT"], ["1", "NORMAL"], ["2", "BIG"]]],
       ["ga-rear", "REAR LIGHT", [["auto", "AUTO · NIGHT OR WET"], ["on", "ON"], ["flash", "FLASHING"], ["off", "OFF"]]],
-      ["ga-sound", "ENGINE SOUND ON ARRIVAL", "check"],
+      ["ga-sound", "ENGINE SOUND", "check"],
       ["ga-captions", "CAPTIONS", "check"],
       ["ga-bars", "CINEMA BARS", "check"],
       "AFTER THE RACE: a winner idles up the lane to a welcome and a longer hold, a podium or points finish gets its own caption and beat, a retired car is pushed in by the crew with the engine off.",

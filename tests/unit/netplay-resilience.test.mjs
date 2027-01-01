@@ -271,6 +271,7 @@ test("3 s of silence from a human rival says RIVAL SIGNAL LOST once, again after
   const net = NetPlay.create(G), s = fakeSession();
   assert.equal(net.start({ role: "guest", session: s }).ok, true);
   assert.equal(net.status().hostAi, 2, "precondition: two cars are the host's AI");
+  s.deliver("model", { ...s.sent.find((e) => e.type === "model").data, ack: true });   // the host is up, as in any race under way (#16385 m2)
   const human = net.status().remotes[0].wire, ai = [1, 2, 3].find((w) => w !== human);
   const run = (from, to) => { for (let t = from; t <= to; t += 100) net.tick(t); };
   net.tick(1000);

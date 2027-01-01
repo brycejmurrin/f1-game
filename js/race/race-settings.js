@@ -17,6 +17,11 @@ const RaceSettings = (function () {
   // fixed ids). It stages "dusk" plus the stored opt-in apex26.sunsetArc that Atmosphere reads; sunset-progress.test pins
   // "sunset" / "sunsetArc" to SunsetProgress.TIME_ID / STORE_KEY (a lazy global).
   const RS_TIME_SOLO = RS_TIME.concat([["sunset", "SUNSET → NIGHT"]]);
+  // DEFAULT names the time it resolves to on this circuit (#16156); the stored id stays "default".
+  function timeOpts(def, solo) {
+    const label = def?.night ? I18n.t("raceSettings.time.defaultNight", null, "DEFAULT (NIGHT)") : I18n.t("raceSettings.time.defaultDay", null, "DEFAULT (DAY)");
+    return (solo ? RS_TIME_SOLO : RS_TIME).map((o) => (o[0] === "default" ? ["default", label] : o));
+  }
   const RS_DIFF = [["easy", "EASY"], ["normal", "NORMAL"], ["hard", "HARD"]];
   // AI PACE (js/physics/ai-band.js): SCRIPTED = fixed car/driver pace (default);
   // CATCH-UP = legacy gap-to-player rubber band. Opt-in so fair racing ships.
@@ -309,7 +314,7 @@ const RaceSettings = (function () {
       $("rs-mixed").hidden = tt;
       SettingRow.paint("rs-mixed", G.raceChangeable ? "mixed" : "stable", RS_CONDITIONS);
       paintForecast(tt);
-      SettingRow.paint("rs-time", rsTime(), soloGp() ? RS_TIME_SOLO : RS_TIME);
+      SettingRow.paint("rs-time", rsTime(), timeOpts(Tracks.LIST[trackIdx], soloGp()));
       SettingRow.disable("rs-time", !!daily);
       $("rs-diff").hidden = tt;
       SettingRow.paint("rs-diff", G.difficulty, RS_DIFF);

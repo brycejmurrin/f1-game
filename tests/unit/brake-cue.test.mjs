@@ -220,3 +220,17 @@ test("#2177: condition-aware, the wet lookahead keeps its seconds of warning (BR
   assert.equal(dry.urgency, 0, "dry, notch 6 looks 90 m: the corner at 110 m is not yet a call");
   assert.ok(wet.urgency >= 0.12, `rain on slicks looks ~125 m and calls it (urgency ${wet.urgency})`);
 });
+
+test("a race restart drops the last race's condition smoothing; a pause keeps it (#16221)", () => {
+  const r = cueRig({ vt: 72, speed: 60, cornerAt: 110 });
+  Object.assign(r.G.player, { _cueConditionGrip: 0.5, _cueCornering: 1, _cueBraking: 1 });
+  for (let i = 0; i < 120; i++) { r.cue.tick(); r.advance(1000 / 60); }
+  const wet = r.cue.debug().capacity.lat;
+  assert.ok(wet < 0.6, "settled on the wet grip: " + wet);
+  r.G.paused = true; r.cue.tick();
+  assert.equal(r.cue.debug().capacity.lat, wet, "a pause is the same race");
+  r.G.paused = false; r.G.state = "count"; r.cue.tick();
+  r.G.state = "race"; r.G.player._cueConditionGrip = 1; r.cue.tick();
+  assert.equal(r.cue.debug().capacity.lat, 1, "the dry restart starts at full grip");
+  assert.equal(r.cue.debug().capacity.brake, 1);
+});

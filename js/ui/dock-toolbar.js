@@ -21,6 +21,7 @@ const DockToolbar = (() => {
     let target = "all", reference = "", section = "size", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
     let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, scope, notch, expanded = false, visible = false;
+    let hideSeparate = () => {};
     let initial, current;
     let linked = false, testing = false, guide = "idle", lastHandoff = "";
     let sizeField = null;
@@ -215,6 +216,108 @@ const DockToolbar = (() => {
         return report("Race actions spaced evenly.");
       }
       report(overlapping ? "Separate the overlapping race actions first." : "Line up the race actions in one row or column first.");
+    }
+    const rectsOverlap = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+    function paintedControls() {
+      return [...byId.values()].filter(el => available(el) && typeof el.getBoundingClientRect === "function" && hasArea(actionRect(el)));
+    }
+    function overlappingControls() {
+      const nodes = paintedControls();
+      for (let i = 0; i < nodes.length; i++) {
+        const a = actionRect(nodes[i]);
+        for (let j = i + 1; j < nodes.length; j++) {
+          if (rectsOverlap(a, actionRect(nodes[j]))) return true;
+        }
+      }
+      return false;
+    }
+    let overlapHold = false;
+    hideSeparate = () => {
+      const button = editBar?.querySelector("[data-k=separate]");
+      if (button) button.hidden = true;
+      overlapHold = false;
+    };
+    function onDone() {
+      if (overlappingControls() && !overlapHold) {
+        overlapHold = true;
+        status.textContent = "Controls overlap.";
+        status.hidden = false;
+        const button = editBar.querySelector("[data-k=separate]");
+        if (button) button.hidden = false;
+        return;
+      }
+      hideSeparate();
+      close();
+    }
+    function separateControls() {
+      const report = message => { status.textContent = message; status.hidden = !message; };
+      if (!overlappingControls()) {
+        hideSeparate();
+        if (actionButtons().every(el => available(el) && hasArea(actionRect(el)))) return spaceActions();
+        return report("No controls overlap.");
+      }
+      const saved = readLayout();
+      const gap = 6;
+      const shiftControl = (id, dx, dy) => {
+        const el = byId.get(id), before = actionRect(el);
+        Object.assign(record(id), moveButton(id, dx, dy));
+        repaintDock();
+        const after = actionRect(el);
+        return Math.hypot(after.left - before.left, after.top - before.top) > 0.5;
+      };
+      const separatePair = (mover, other, nodes) => {
+        const a = actionRect(other), b = actionRect(mover);
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const leftFirst = (b.left + b.right) / 2 < (a.left + a.right) / 2;
+        const upFirst = (b.top + b.bottom) / 2 < (a.top + a.bottom) / 2;
+        const xMoves = leftFirst
+          ? [[(a.left - gap) - b.right, 0], [(a.right + gap) - b.left, 0]]
+          : [[(a.right + gap) - b.left, 0], [(a.left - gap) - b.right, 0]];
+        const yMoves = upFirst
+          ? [[0, (a.top - gap) - b.bottom], [0, (a.bottom + gap) - b.top]]
+          : [[0, (a.bottom + gap) - b.top], [0, (a.top - gap) - b.bottom]];
+        const candidates = overlapX <= overlapY ? [...xMoves, ...yMoves] : [...yMoves, ...xMoves];
+        const start = readLayout();
+        let partial = null;
+        for (const [dx, dy] of candidates) {
+          restoreLayout(start);
+          repaintDock();
+          if (!shiftControl(mover.id, dx, dy)) continue;
+          const next = actionRect(mover);
+          if (rectsOverlap(next, actionRect(other))) continue;
+          if (!nodes.some(el => el !== mover && rectsOverlap(next, actionRect(el)))) return true;
+          if (!partial) partial = readLayout();
+        }
+        if (partial) { restoreLayout(partial); repaintDock(); return true; }
+        restoreLayout(start);
+        repaintDock();
+        return false;
+      };
+      for (let step = 0; step < 16 && overlappingControls(); step++) {
+        const nodes = paintedControls();
+        let moved = false;
+        for (let i = 0; i < nodes.length && !moved; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            if (!rectsOverlap(actionRect(nodes[i]), actionRect(nodes[j]))) continue;
+            moved = separatePair(nodes[j], nodes[i], nodes) || separatePair(nodes[i], nodes[j], nodes);
+            break;
+          }
+        }
+        if (!moved) break;
+      }
+      if (overlappingControls()) {
+        restoreLayout(saved);
+        return report("Could not separate the overlapping controls.");
+      }
+      commitLayout();
+      hideSeparate();
+      if (actionButtons().every(el => available(el) && hasArea(actionRect(el)))) {
+        const boxes = actionButtons().map(actionRect);
+        const still = boxes.some((a, i) => boxes.slice(i + 1).some(b => rectsOverlap(a, b)));
+        if (!still) return spaceActions();
+      }
+      report("Controls separated.");
     }
     // Typed and stepped sizes: a % is the stored share, a px the painted extent (size and width read the width).
     // Step "" is Auto: the shipped steps (10 % size grid, 5 % width or height, 2 px moves and gaps).
@@ -461,8 +564,10 @@ const DockToolbar = (() => {
         }), false);
       }
       mk("cancel", "Cancel", "Cancel arrangement edits", () => close(false)).id = "dock-edit-cancel";
-      doneBtn = mk("done", "Apply", "Apply arrangement edits", () => close());
+      doneBtn = mk("done", "Apply", "Apply arrangement edits", onDone);
       doneBtn.id = "dock-edit-done";
+      const separateBtn = mk("separate", "Separate", "Separate overlapping controls", separateControls);
+      separateBtn.hidden = true;
       toolsPanel = document.createElement("div");
       toolsPanel.id = "dock-edit-tools";
       toolsPanel.className = "pane";
@@ -770,6 +875,7 @@ const DockToolbar = (() => {
         ensureDone();
         document.documentElement.setAttribute?.("data-arrange-cutout-preview", guide);
         status.hidden = true; status.textContent = "";
+        hideSeparate();
         const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
         selectPreset(side === "left" || side === "right" ? side : "off");
         hideDialogs();

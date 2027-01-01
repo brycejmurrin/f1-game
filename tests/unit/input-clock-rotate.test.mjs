@@ -168,6 +168,13 @@ test("a capture steal keeps a visible button's press: one activation on the lift
   assert.equal(h.cancelled(), 3, "a cancel the button never hears ends it too");
   h.emit("pointerup");
   assert.equal(h.actions(), 1);
+
+  steal();
+  h.emit("touchstart", { preventDefault() {} });
+  h.fire("touchmove", { touches: [{ identifier: 9, target: { id: "gas" } }] });
+  assert.equal(h.cancelled(), 4, "after a lost CAM lift, another finger's touchmove ends the press (#16344)");
+  h.emit("pointerup");
+  assert.equal(h.actions(), 1);
 });
 
 

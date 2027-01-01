@@ -117,3 +117,42 @@ test("a flip back while the stepped build is in flight: the stale build is dropp
     assert.equal(G.raceTimeOfDay, "day");
   } finally { g.close(); }
 });
+
+test("DEFAULT on a night circuit lights and bakes the same lamps as NIGHT, and DAY strands none (#16156)", async () => {
+  const seen = {};
+  for (const tod of ["default", "night"]) {
+    const g = await createGame({ carMeshes: false });
+    try {
+      const S = g.sandbox, G = g.G, LT = S.LightTune.LT, log = [];
+      const plain = (v) => JSON.parse(JSON.stringify(v));
+      const last = () => log[log.length - 1];
+      await g.race("bahrain", tod, "dry");
+      G.gfx.hasLampBake = true;
+      g.apex.lightTune({ lampFlicker: 0, lampWarmup: 0 });   // both run on the wall clock: two DEFAULT runs differ with them on
+      S.LampBake = { ...S.LampBake, release() { log.push("release"); },   // the module is frozen: swap the global
+        forTrack(track, lights, clamp, now, sync, budget) { log.push({ on: track.def.id, lights: Array.from(lights), clamp, sync, budget }); return null; } };
+      G.applyRaceSettings();
+      const lit = last();
+      assert.ok(lit.lights.length >= 15 * 100, `${tod}: the circuit's real lamps reach the bake`);
+      let now = 1e6;
+      for (let i = 0; i < 3; i++) g.pumpFrame(now += 16);
+      const drawn = Array.from(G.frame.lights || []);
+      assert.ok(drawn.length >= 15, `${tod}: the frame draws lamps`);
+      // The feature switched off frees the atlas; back on, it bakes the same set.
+      const bake = LT.lampBake;
+      g.apex.lightTune({ lampBake: 0 }); G.applyRaceSettings();
+      const off = last();
+      g.apex.lightTune({ lampBake: bake }); G.applyRaceSettings();
+      assert.equal(off, "release", `${tod}: LAMP BAKE off releases`);
+      assert.deepEqual(last(), lit, `${tod}: back on bakes the same lamps`);
+      assert.equal(G.raceTimeOfDay, tod, "the saved choice is untouched");
+      seen[tod] = plain({ lit, drawn, flood: G.isFloodActiveSession(), dark: G.builtTrackNight, emit: G._lastFloodEmit, LT });
+      // Night to day: nothing of the night set stays lit or baked.
+      G.setTimeOfDay("day");
+      assert.equal(last(), "release", `${tod}: DAY releases the bake`);
+      for (let i = 0; i < 3; i++) g.pumpFrame(now += 16);
+      assert.ok(!G.frame.lights && !G.frame.allLights && !G.frame.lampBake, `${tod}: no lamp is stranded by day`);
+    } finally { g.close(); }
+  }
+  assert.deepEqual(seen.default, seen.night);
+});

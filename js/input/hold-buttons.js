@@ -79,20 +79,14 @@ const InputHoldButtons = (function () {
     // press if a parent group flickered hidden. Target === document is
     // PE3 §9.5 (capture target disconnected) — always a teardown.
     function holdTargetGone(el) {
-      if (!el || el === document) return true;
-      if (!el.isConnected) return true;
-      try {
-        const s = getComputedStyle(el);
-        if (s.visibility === "hidden") return true;
-      } catch (_) { /* getComputedStyle can throw on a detached node */ }
+      if (!el || el === document || !el.isConnected) return true;
+      try { if (getComputedStyle(el).visibility === "hidden") return true; } catch (_) { /* detached */ }
       // display does not inherit: the button's own computed display can stay
       // "block" beneath a hidden container. Visibility, however, can be
       // overridden by a descendant, so inspect that on the button only.
-      for (let node = el; node; node = node.parentElement) {
-        if (node.hidden) return true;
-        try {
-          if (getComputedStyle(node).display === "none") return true;
-        } catch (_) { /* getComputedStyle can throw on a detached node */ }
+      for (let n = el; n; n = n.parentElement) {
+        if (n.hidden) return true;
+        try { if (getComputedStyle(n).display === "none") return true; } catch (_) { /* detached */ }
       }
       return false;
     }
@@ -358,7 +352,7 @@ const InputHoldButtons = (function () {
       if (!el) return;
       suppressLoupe(el);
       const enabled = () => !el.disabled && !(el.getAttribute && el.getAttribute("aria-disabled") === "true");
-      el.addEventListener("pointerdown", function (e) {
+      el.addEventListener("pointerdown", e => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         if (enabled()) fire();   // keep the paddle's immediate down-edge response
       });
@@ -391,10 +385,11 @@ const InputHoldButtons = (function () {
 
   // With native touch activation cancelled, activate on pointerup. Mouse and
   // keyboard keep their normal click path.
+  const onWin = (types, fn, opts) => { for (const t of types) window.addEventListener(t, fn, opts); };
   function hudTouchTap(el, { activate = (_e) => el.click(), cancel = () => {}, beforeActivate = (_e) => true } = {}) {
     if (!el || !el.addEventListener) return;
     suppressLoupe(el);
-    let down = null, consumed = null;
+    let down = null, consumed = null, seen = 0;
     const clear = () => { if (down && !down.cancelled) cancel(); if (down) down.cancelled = true; };
     const remember = e => { consumed = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp }; };
     const enabled = () => !el.disabled && !el.hidden && el.isConnected !== false && el.getAttribute("aria-disabled") !== "true" && (!el.checkVisibility || el.checkVisibility({ checkVisibilityCSS: true }));
@@ -403,7 +398,7 @@ const InputHoldButtons = (function () {
     el.addEventListener("pointerdown", e => {
       clear(); down = null;
       if (e.pointerType !== "touch" || !enabled()) return;
-      down = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, seen }; seen = 0;
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* implicit touch capture remains */ }
     });
     el.addEventListener("pointermove", e => { if (down && e.pointerId === down.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clear(); });
@@ -422,16 +417,15 @@ const InputHoldButtons = (function () {
     // Capture phase, so the CAM button's own listener does not cancel that live press either.
     el.addEventListener("lostpointercapture", e => {
       if (!down || e.pointerId !== down.id) return;
-      if (enabled()) e.stopImmediatePropagation(); else clear();
+      if (enabled()) { e.apexCamSteal = true; e.stopImmediatePropagation(); } else clear();
     }, true);
     if (typeof MutationObserver !== "undefined") new MutationObserver(() => { if (!enabled()) clear(); }).observe(el, { attributes: true, attributeFilter: ["hidden", "style", "class"] });
-    window.addEventListener("blur", clear);
-    window.addEventListener("resize", clear);
-    window.addEventListener("orientationchange", clear);
+    onWin(["blur", "resize", "orientationchange"], clear);
     document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); });
-    // iOS can drop both pointerup and pointercancel: no finger on the glass ends the press.
-    const noFingers = e => { if (e.touches?.length === 0) clear(); };
-    for (const type of ["touchend", "touchcancel"]) window.addEventListener(type, noFingers, { capture: true, passive: true });
+    el.addEventListener("touchstart", () => { seen = 1; if (down) down.seen = 1; }, { passive: true });
+    // iOS can drop pointerup/cancel: no fingers, or a later touch off this button after its touchstart, ends the press.
+    const lostLift = e => { if (down && !down.cancelled && e.touches && (!e.touches.length || (down.seen && ![...e.touches].some(t => t.target === el || el.contains?.(t.target))))) clear(); };
+    onWin(["touchstart", "touchmove", "touchend", "touchcancel"], lostLift, { capture: true, passive: true });
     window.addEventListener("click", e => {
       const c = consumed;
       if (!c || !e.isTrusted || e.detail === 0 || e.timeStamp < c.at || e.timeStamp - c.at > 750) return;

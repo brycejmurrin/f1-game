@@ -1217,6 +1217,46 @@ test("PLAYER DNF (solo): the race keeps running for the field instead of ending 
   } finally { g.close(); }
 });
 
+// #16381 w3: RESTART after the player is out wiped a championship round that QUIT would have recorded.
+for (const [name, champ, out] of [["retired in a championship round", true, "retire"], ["finished a championship round", true, "finish"],
+  ["still racing in a championship round", true, ""], ["retired in a single race", false, "retire"]]) {
+  const open = !champ || !out;
+  test(`RESTART, player ${name}: ${open ? "offered, and restarts" : "not offered, and cannot restart"}`, async () => {
+    const g = await createGame({ carMeshes: false, storage: { seasonCfg: { quali: false } } });
+    try {
+      const a = g.apex, G = g.G, $ = (id) => g.sandbox.document.getElementById(id);
+      a.headless(true);
+      await a.race("monza", "default", "dry", { laps: 10 });
+      if (champ) { G.seasonMode = true; G.season = vm.runInContext("SeasonCal.blank()", g.ctx); }
+      a.go(); g.step(60);
+      for (const c of G.cars) if (!c.human) c.dnfAt = null;
+      if (out === "retire") a.retire(null);
+      if (out === "finish") G.player.finished = true;
+      g.step(60);
+      assert.equal(G.state, "race", "precondition: the others are still running");
+      const season = JSON.stringify(G.season), field = G.cars;
+      G.els.pausebtn.onclick();
+      assert.equal(!!$("pm-restart").hidden, !open, "the pause card's RESTART");
+      assert.equal(!!$("pm-quit").hidden, false, "QUIT stays");
+      if (out) assert.equal(!!$("pm-skip-results").hidden, false, "SKIP TO RESULTS stays");
+      $("pm-restart").onclick();   // a press that reached the handler anyway
+      if (open) {
+        await g.settle(() => G.cars !== field && G.state === "count", 8000);
+        assert.equal(G.state, "count", "a fresh grid");
+        assert.equal(!!G.player.retired, false);
+        return;
+      }
+      await settle(() => G.cars !== field, 300);
+      assert.equal(G.cars, field, "the round is not started again");
+      assert.equal(G.state, "race"); assert.equal(G.paused, true); assert.equal(G.frozen, false);
+      assert.equal(JSON.stringify(G.season), season);
+      $("pm-quit").onclick();
+      assert.equal(G.state, "menu");
+      assert.equal(G.season?.round ?? JSON.parse(g.sandbox.localStorage.getItem("apex26.season")).round, 1, "QUIT records the round");
+    } finally { g.close(); }
+  });
+}
+
 // ── THE PIT GARAGE HOLDS ITS OWN PAUSE (bug-hunt 3, 2026-10-10) ───────────────
 // setPaused(true) leaves the garage's pause alone (as setPaused(false) already
 // did), quitToMenu takes the garage down, closePitWork re-holds the wake lock.

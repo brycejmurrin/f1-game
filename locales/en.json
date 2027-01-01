@@ -535,6 +535,8 @@
   "quali.simulated": "SIMULATED",
   "quali.title": "QUALIFYING",
   "quali.you": "YOU",
+  "raceSettings.time.defaultDay": "DEFAULT (DAY)",
+  "raceSettings.time.defaultNight": "DEFAULT (NIGHT)",
   "radio.eng.attack": [
     "{gap} TO {ahead}. YOU'RE IN RANGE",
     "WITHIN A SECOND OF {ahead}. GO FOR IT",

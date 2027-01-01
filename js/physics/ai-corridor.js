@@ -57,7 +57,7 @@ const AiCorridor = (function () {
     // [-40, 20], so |accel| <= 60: then |gap| - travel and |s2| - travel2 both exceed 5.2 m (crossPossible false)
     // once |gap| > |closing|·(seconds + .5) + 30·seconds·(seconds + 1) + 7.5 + 5.2, +1 m for rounding; past `reach`
     // too, aheadOk is false. Such a car changes nothing below, so skipping it is bit-identical; NaN never skips.
-    const farBase = 30 * seconds * (seconds + 1) + 13.7, farSec = seconds + .5, lapOk = total < Infinity;   // an infinite lap wraps gap to NaN
+    const farBase = 30 * seconds * (seconds + 1) + 13.7, farSec = seconds + .5, lapOk = total > 0 && total < Infinity;   // else gap wraps to NaN
     // Indexed walk: for…of allocates an iterator per candidate call (2 sides ×
     // every AI that considers a pass). Far-gap reject is a necessary condition
     // for crosses() to stay false — bit-identical when it fires (D·DP7).
