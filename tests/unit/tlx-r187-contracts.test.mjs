@@ -184,6 +184,34 @@ test("#16427: an init superseded during or after the device request destroys the
   }
 });
 
+// ── 2c. a warm probe is drawn, not only compiled (#16427) ────────────────────────────────────────────────────────
+test("#16427: the real three draws each probe once, alone, under a 1x1 scissor, and can compile it again after", async (t) => {
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  t.after(() => { try { renderer.dispose(); } catch (_) { /* fake GL */ } });
+  await renderer.init();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), target = new THREE.RenderTarget(8, 8);
+  camera.position.set(0, 0, 5); camera.updateMatrixWorld();
+  const geo = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(18), 3)); return g; };
+  scene.add(new THREE.Mesh(geo(), new THREE.MeshBasicNodeMaterial()));
+  const h = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
+  const seen = [], direct = renderer.renderObject.bind(renderer);
+  renderer.renderObject = (o, ...a) => { seen.push(o); return direct(o, ...a); };
+  const idle = geo(), lone = geo(), mat = new THREE.MeshBasicNodeMaterial();
+  idle.setDrawRange(0, 0);   // a stream between uploads: it must still draw
+  renderer.setRenderTarget(target);
+  await h.compileWarmProbe(idle, mat, 1, true); await h.compileWarmProbe(idle, mat, -1, true); await h.compileWarmProbe(lone, mat);
+  seen.length = 0;
+  const gl = () => (fg.counts.drawArrays || 0) + (fg.counts.drawElements || 0), g0 = gl();
+  assert.equal(h.drawWarmProbes(target), 2);
+  assert.deepEqual(seen.map((o) => [o.geometry === idle, o.scale.x]), [[true, 1], [true, -1]], "the two asked for; not the world, nor a probe that is only compiled");
+  assert.equal(gl() - g0, 2, "real GL draws");
+  assert.deepEqual([scene.children.length, camera.layers.mask, target.scissorTest, idle.drawRange.count, renderer.autoClear], [1, 1, false, 0, true], "state restored");
+  seen.length = 0;
+  await h.compileWarmProbe(idle, mat, 1, true);   // the next race: another context may need a new program
+  assert.equal(seen.length, 1, "a probe already drawn still compiles");
+});
+
 // ── 3b. a failed pipeline's shader report (#16190) ───────────────────────────────────────────────
 // Chrome left getCompilationInfo() open after a failed pipeline. three awaits it inside the promise compileAsync waits
 // on, so the shader warm, and the next race behind it, never ended. The real vendored backend, booted by bootRenderer.

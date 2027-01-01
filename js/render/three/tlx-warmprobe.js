@@ -16,9 +16,10 @@ const TLXWarmProbe = (function () {
     // Reuse warm-only render objects so their pipelines stay cached, without minting another listener per race.
     // Their geometry/material owns the probes. A release during compile waits until that compiler is done.
     const _warmProbes = new WeakMap();
-    // Probes compiled since the last draw: iOS Safari up to 27.2 builds the GPU program at the first DRAW (#16427).
+    // Probes compiled with `draw` since the last drawWarmProbes: iOS Safari up to 27.2 builds the GPU program at the
+    // first DRAW (#16427). Skids, glow and mirror glass only: the car's own parts are drawn by primeRace.
     const _undrawn = new Set();
-    async function compileWarmProbe(geo, mat, sx = 1) {
+    async function compileWarmProbe(geo, mat, sx = 1, draw = false) {
       let mats = _warmProbes.get(geo);
       if (!mats) _warmProbes.set(geo, mats = new Map());
       let p = mats.get(mat);
@@ -27,11 +28,11 @@ const TLXWarmProbe = (function () {
         p.release = () => {
           if (!p.dead) {
             p.dead = true; mats.delete(mat);
+            for (const m of p.meshes.values()) _undrawn.delete(m);   // now, even when a pending recompile defers the rest
             geo.removeEventListener("dispose", p.release); mat.removeEventListener("dispose", p.release);
           }
           if (p.pending) return;
           for (const m of p.meshes.values()) {
-            _undrawn.delete(m);
             TLXUtil.dropRenderObject(m);   // no render object yet
             m.geometry = null; m.material = null;
           }
@@ -46,7 +47,7 @@ const TLXWarmProbe = (function () {
         m.scale.x = sx; m.updateMatrixWorld(true); p.meshes.set(sx, m);
       }
       p.pending++;
-      try { await renderer.compileAsync(m, camera, scene); if (!p.dead) _undrawn.add(m); }
+      try { await renderer.compileAsync(m, camera, scene); if (draw && !p.dead) _undrawn.add(m); }
       finally { if (!--p.pending && p.dead) p.release(); }
     }
     // One draw per probe compiled since the last call, under a 1x1 scissor of `target` (the live scene target, which
@@ -73,7 +74,7 @@ const TLXWarmProbe = (function () {
         Log.warn("gfx", "TLX probe draw failed", String(e));   // the rest of the draw warm still runs
         return 0;
       } finally {
-        for (const m of list) scene.remove(m);
+        for (const m of list) { scene.remove(m); m.layers.set(0); }   // compileAsync skips a layer the camera does not see
         for (const [g, d] of ranges) g.setDrawRange(d[0], d[1]);
         camera.layers.mask = mask0;
         target.scissor.copy(sc); target.scissorTest = st;
@@ -109,8 +110,8 @@ const TLXWarmProbe = (function () {
     // logs the first cap only; the probe's `pending` stays held until the compile
     // itself settles, so a release still waits for the compiler (the note on _warmProbes).
     let capped = 0;
-    function boundedWarmProbe(geo, mat, sx = 1) {
-      const compile = compileWarmProbe(geo, mat, sx);
+    function boundedWarmProbe(geo, mat, sx = 1, draw = false) {
+      const compile = compileWarmProbe(geo, mat, sx, draw);
       compile.catch(() => {});   // a rejection after the cap has no awaiter left; before it, the race rethrows it
       let timer = 0;
       const cap = new Promise((res) => {

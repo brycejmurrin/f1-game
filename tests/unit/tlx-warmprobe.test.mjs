@@ -189,20 +189,20 @@ test("_layoutKey: sorted attribute names, array type, itemSize and normalized; n
 function drawRig() {
   const r = rig();
   const renders = [];
-  const layers = { mask: 1, set(n) { this.mask = (1 << n) | 0; } };
-  r.camera.layers = layers;
+  const layers = () => ({ mask: 1, set(n) { this.mask = (1 << n) | 0; } });
+  r.camera.layers = layers();
   const kids = [];
   r.scene.add = (m) => kids.push(m); r.scene.remove = (m) => kids.splice(kids.indexOf(m), 1);
   let rt = "before", fail = false;
   Object.assign(r.renderer(), { autoClear: true, getRenderTarget: () => rt, setRenderTarget: (x) => { rt = x; },
-    render() { renders.push(kids.slice()); if (fail) throw new Error("lost"); } });
+    render() { renders.push(kids.filter((m) => m.layers.mask === r.camera.layers.mask)); if (fail) throw new Error("lost"); } });
   const scissor = { clone: () => ({}), copy() {}, set() {} };
   const target = { scissor, scissorTest: false };
   const probe = async (sx) => {
     const geo = new Emitter(), mat = new Emitter();
     geo.drawRange = { start: 2, count: 7 }; geo.setDrawRange = (start, count) => { geo.drawRange = { start, count }; };
-    await r.compileWarmProbe(geo, mat, sx);
-    const m = r.compiles.at(-1).m; m.layers = { set() {} };
+    await r.compileWarmProbe(geo, mat, sx, true);
+    const m = r.compiles.at(-1).m; m.layers = layers();
     return { geo, mat, m };
   };
   return { ...r, renders, kids, target, probe, rt: () => rt, fail: () => { fail = true; } };
@@ -215,16 +215,31 @@ test("drawWarmProbes: one draw per probe compiled since the last call, none twic
   assert.deepEqual(r.renders.map((k) => k.length), [2]);
   assert.ok(r.renders[0].includes(a.m) && r.renders[0].includes(b.m));
   assert.deepEqual([r.kids.length, a.geo.drawRange, r.camera.layers.mask, r.rt()], [0, { start: 2, count: 7 }, 1, "before"], "state restored");
+  assert.deepEqual([a.m.layers.mask, b.m.layers.mask], [1, 1], "back on the camera's layer: compileAsync skips a mesh it cannot see");
   assert.equal(r.drawWarmProbes(r.target), 0, "already drawn");
   await r.probe(1);
   assert.equal(r.drawWarmProbes(null), 0, "no draw warm here: forgotten");
   assert.equal(r.drawWarmProbes(r.target), 0);
+  await r.compileWarmProbe(new Emitter(), new Emitter());
+  assert.equal(r.drawWarmProbes(r.target), 0, "a probe compiled without `draw` is never drawn");
   assert.equal(r.renders.length, 1);
 });
 test("drawWarmProbes: a render that throws is logged, restores its state and does not stop the warm", async () => {
   const r = drawRig();
-  await r.probe(1); r.fail();
+  const a = await r.probe(1); r.fail();
   assert.equal(r.drawWarmProbes(r.target), 0);
+  assert.equal(a.m.layers.mask, 1);
   assert.equal(r.warned.length, 1);
   assert.deepEqual([r.kids.length, r.camera.layers.mask, r.rt(), r.renderer().autoClear], [0, 1, "before", true]);
+});
+test("drawWarmProbes: a probe disposed while it recompiles is not drawn", async () => {
+  const r = drawRig();
+  const a = await r.probe(1);
+  let open; r.hold(new Promise((res) => { open = res; }));
+  const again = r.compileWarmProbe(a.geo, a.mat, 1, true);
+  a.geo.dispatch("dispose");
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  open(); await again;
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  assert.equal(r.renders.length, 0);
 });

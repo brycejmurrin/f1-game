@@ -1540,12 +1540,11 @@ const CarDraw = (function () {
       for (let k = 0; k <= 9; k++) { d(getGearDigit(k), _rigFx); for (let j = 0; j < 3; j++) d(getSpeedDigit(k), _rigFx); }
       const ws = CockpitOpts.wheel();
       if (CockpitOpts.wheelHasScreen(ws)) for (let lit = 0; lit <= 9; lit++) d(getLedStrip(lit, ws), _rigFx);
-      // Both windings (#16427): cars draw these four through a mirrored matrix, a pipeline of its own, first needed at the first BOOST.
-      for (const m of [Z, _primeMirror]) {
-        d(getErsBar(), _rigFx, m); _rigFxA.alpha = 0.75; d(getErsBar(), _rigFxA, m);
-        d(getOtLamp(false), _rigFx, m); _rigFxA.alpha = 0.7; d(getOtLamp(true), _rigFxA, m);
-        for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; d(pin(CarMesh.getErsLight()), _ersLightOpts, m); }
-      }
+      // These and the flame at the cars' mirrored basis (#16427): at Z they primed pipelines no car uses, and the first BOOST drew its own.
+      const late = (mesh, opts) => d(mesh, opts, _primeMirror);
+      late(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; late(getErsBar(), _rigFxA);
+      late(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; late(getOtLamp(true), _rigFxA);
+      for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; late(pin(CarMesh.getErsLight()), _ersLightOpts); }
       if (CarMesh.primeWheelExtras) { CarMesh.primeWheelExtras(Z); n += 9; }
       if (ws === "retro" && CarMesh.primeRetroDigits) { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
@@ -1570,7 +1569,7 @@ const CarDraw = (function () {
         for (const r of rings.values()) for (let k = run ? 1 : r.n * 4; k--;) d(getCompoundRing(r.col), wo, run ? _primeMirror : Z);
         // The crew draws through the car's mirrored basis (three keys a pipeline on the sign), and a first stop can come after the idle prune: pinned.
         for (const m of new Set(cars.map(crewOf))) d(pin(m), _primeWheelOpts, _primeMirror);
-        const fw = FieldLod.on ? getFarWheels() : null, primedWm = run ? new Set() : null, pm = run ? _primeMirror : Z, flames = new Set();
+        const fw = FieldLod.on ? getFarWheels() : null, primedWm = run ? new Set() : null, pm = run ? _primeMirror : Z;
         for (let i = 0; i < cars.length; i++) {
           const c = cars[i];
           if (!c) continue;
@@ -1586,9 +1585,7 @@ const CarDraw = (function () {
             _ringOpts.emissive = 1;
             for (const a of [0.5, 1]) { _ringOpts.alpha = a; for (let k = 0; k < 4; k++) d(getBrakeRing(), _ringOpts); }
           }
-          _flameOpts.alpha = 0.5;
-          const flame = pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame));
-          d(flame, _flameOpts); if (!flames.has(flame)) { flames.add(flame); d(flame, _flameOpts, _primeMirror); }   // the cars' winding, once a mesh (#16427)
+          _flameOpts.alpha = 0.5; late(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
           // Rear-light set and mirror lamps, once per car as game.js draws them (#6665: geometry #494-#496, built and
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;

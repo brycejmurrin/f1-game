@@ -41,7 +41,7 @@ const tslice = (from, to, src = TLX) => {
 
 // The real capture + warm over a real renderer. Stand-ins: materialFor (one lit material per opts object, as the
 // matCache keys it), the GPU settle, and present()'s dispatch line — pinned to the real source below.
-async function rig(t, { soft = false, drawOn = false } = {}) {
+async function rig(t, { soft = false } = {}) {
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
@@ -50,9 +50,8 @@ async function rig(t, { soft = false, drawOn = false } = {}) {
     ssrTag: false, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
   const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 5); camera.updateMatrixWorld();
-  const sRT = drawOn ? new THREE.RenderTarget(8, 8) : null;   // the live scene target the draw warm scissors
-  const mk = new Function("THREE", "renderer", "scene", "camera", "lit", "Log", "SOFT", "env", "sRT", "DRAW", `"use strict";
-    const post = { enabled: () => true, sceneTarget: () => sRT }, drawWarmOn = () => DRAW, fx = null, vizMat = null, _drawMatMode = false, _postF = sRT ? { proj: 1 } : {};
+  const mk = new Function("THREE", "renderer", "scene", "camera", "lit", "Log", "SOFT", `"use strict";
+    const post = { enabled: () => true }, fx = null, vizMat = null, _drawMatMode = false, _postF = {};
     const _warmFx = true, _mirDead = false, softGpu = () => SOFT, softwareGL = SOFT;
     let mirrorStages = 0, unswaps = 0;
     const _warmStages = { rig: null };
@@ -81,12 +80,12 @@ async function rig(t, { soft = false, drawOn = false } = {}) {
     const warmQueued = () => !_deviceLost && !!_rigWarm && !_rigWarm.started;   // as tlx.js, pinned in the wiring test
     return { warmDraws, draw, present, warmQueued, pending: () => _warmPending, drawn: () => drawList.n, mats, requestWarm: () => { _warmRequested = true; },
       mirror: () => ({ stages: mirrorStages, unswaps }), stages: _warmStages };`);
-  const R = mk(THREE, renderer, scene, camera, lit, globalThis.Log, soft, { renderer: () => renderer }, sRT, drawOn);
+  const R = mk(THREE, renderer, scene, camera, lit, globalThis.Log, soft);
   renderer.render(scene, camera);   // three's own first-render programs (the output pass), so a count isolates ours
   const compiles = [];
   const c0 = renderer.compileAsync.bind(renderer);
   renderer.compileAsync = (obj, ...a) => { compiles.push({ geo: obj.geometry, mat: obj.material, sx: obj.scale.x }); return c0(obj, ...a); };
-  return { fg, renderer, R, compiles, scene, camera, lit, sRT };
+  return { fg, renderer, R, compiles, scene, camera, lit };
 }
 const geo = (attrs) => {
   const g = new THREE.BufferGeometry();
@@ -118,30 +117,6 @@ test("warmDraws captures without painting, then the next present compiles each p
   assert.equal(h.renderer.getRenderTarget(), null, "target restored");
   const rs = h.R.stages.rig;
   assert.ok(rs && rs.ok === true && rs.pairs === 2 && rs.mirror === false && rs.ms >= 0, `memState().warm.rig ${JSON.stringify(rs)}`);
-});
-
-test("#16427: with the draw warm on, each compiled probe is drawn once, alone, under a 1x1 scissor, and all state comes back", async (t) => {
-  const h = await rig(t, { drawOn: true });
-  const world = new THREE.Mesh(geo(RIG_LAYOUT), h.lit.makeMaterial({ roughness: 0.2 }));
-  h.scene.add(world);
-  const cab = geo(RIG_LAYOUT), ds = geo(RIG_LAYOUT), DS = { roughness: 0.5 };
-  cab.setDrawRange(0, 0);   // a stream between uploads: it must still draw
-  const passes = [], render = h.renderer.render.bind(h.renderer), drew = [];
-  let live = false, gl = 0;   // compileAsync walks renderObject too: count the render() pass only
-  const glDraws = () => (h.fg.counts.drawArrays || 0) + (h.fg.counts.drawElements || 0);
-  const direct = h.renderer.renderObject.bind(h.renderer);
-  h.renderer.renderObject = (o, ...a) => { if (live) drew.push([o.geometry, o.scale.x, o.geometry.drawRange.count]); return direct(o, ...a); };
-  h.renderer.render = (...a) => { const rt = h.renderer.getRenderTarget(); passes.push([rt === h.sRT, rt.scissorTest, rt.scissor.width, h.renderer.autoClear]); live = true; const g0 = glDraws(); try { return render(...a); } finally { live = false; gl += glDraws() - g0; } };
-  const p = h.R.warmDraws(() => { h.R.draw({ geo: cab }, I, CAB); h.R.draw({ geo: ds }, I, DS); });
-  h.R.mats.get(DS).side = THREE.DoubleSide;
-  h.R.present(); await p;
-  assert.equal(h.R.stages.rig.drawn, 3, "one draw per probe");
-  assert.deepEqual(passes, [[true, true, 1, false]], "one pass, into the scissored scene target, clearing nothing");
-  const by = (g, sx) => drew.filter((d) => d[0] === g && d[1] === sx && d[2] === 3).length;
-  assert.deepEqual([by(cab, 1), by(ds, 1), by(ds, -1)], [1, 1, 1], "the captured winding, and both of the double-sided pair");
-  assert.equal(drew.length, 3, "the world is not redrawn");
-  assert.equal(gl, 3, "three real GL draws, the idle stream's empty range included");
-  assert.deepEqual([h.scene.children.length, h.camera.layers.mask, h.sRT.scissorTest, cab.drawRange.count, h.renderer.autoClear], [1, 1, false, 0, true], "state restored");
 });
 
 test("after the warm, drawing the rig links nothing; without it the same draw links its program (the mid-race switch)", async (t) => {

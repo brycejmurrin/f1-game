@@ -3433,14 +3433,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             }
             ensureGlowStream(1, probe);
             probe.geo.instanceCount = 1;
-            await compileWarmProbe(probe.geo, mat);
+            await compileWarmProbe(probe.geo, mat, 1, true);
           } else {
             ensureStream(stream, 1);
             // A·W50 (#3673): the line draws INDEXED. r186 keyed a pipeline on the index ("index," in
             // getGeometryCacheKey); r187 keys attributes and morphs only (vendor/three-0.187.0/PATCHES.md), so the
             // probe's index no longer splits the key. It still gets the race's index: the warm draws what the race draws.
             if (stream === lineStream) lineIndex(stream);
-            await compileWarmProbe(stream.geo, mat);
+            await compileWarmProbe(stream.geo, mat, 1, stream === skidStream);
           }
         }
         // The per-record blob (a run past BLOB_CAP, a second run in a pass, software WebGPU) on both windings: a
@@ -3634,7 +3634,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (lit && lit.setSsrMrt) lit.setSsrMrt(useTag);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(useTag);
           renderer.setMRT(useTag ? _ssrMrtNode() : null);   // exactly as present() sets it
-          drawn.probes = drawWarmProbes(sRT);   // skids, glow, late-lit parts, mirror glass: no frame holds them yet (#16427)
+          drawn.probes = drawWarmProbes(sRT);   // skids, glow, mirror glass: no frame holds them yet (#16427)
           if (mirrorOnly) return drawn;   // the rest was drawn by the entry warm (the caller restores MRT and tags)
           sRT.scissor.set(0, 0, 1, 1); sRT.scissorTest = true;
           renderer.setRenderTarget(sRT);
@@ -3719,7 +3719,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           }
           const gm = fx.mirrorGlassMaterial(mirRT.texture);
           for (const sx of [1, -1]) {
-            await compileWarmProbe(_glassProbeGeo, gm, sx);
+            await compileWarmProbe(_glassProbeGeo, gm, sx, true);
           }
         }
         if (post && post.warmMirror) await post.warmMirror(mirRT.texture);
@@ -4032,7 +4032,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const useTag = usePost && (!post.tagOn || post.tagOn());
         let ok = false;
         const t0 = performance.now();
-        const sp = { pairs: 0, mirror: 0, settle: 0, probes: 0, drawn: 0, worst: [] };   // A·W56 (#3673): where the cold 5.7 s goes
+        const sp = { pairs: 0, mirror: 0, settle: 0, probes: 0, worst: [] };   // A·W56 (#3673): where the cold 5.7 s goes
         _warmPending = (async () => {
           try {
             // The materials were minted at capture, so the tag stamps them now, as the scene warm stamps its own.
@@ -4068,8 +4068,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               _gpuLastOperation = "compile-rig-mirror"; await warmMirrorStage(usePost, useTag); _rigMirrorKey = job.mirror;
             }
             sp.mirror = performance.now() - t0 - sp.pairs;
-            renderer.setMRT(useTag ? _ssrMrtNode() : null);
-            sp.drawn = drawWarmProbes(usePost && drawWarmOn() ? post.sceneTarget() : null);   // inside the settle's time
             await _gpuSettled(3000);   // the driver's own compile is GPU-process side, as the draw warm's is
             sp.settle = performance.now() - t0 - sp.pairs - sp.mirror;
             ok = true;
@@ -4077,7 +4075,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { Log.warn("gfx", "TLX rig warm failed", String(e)); } catch (_) { /* logging is optional */ }
           } finally {
             _warmStages.rig = { ms: Math.round(performance.now() - t0), pairs: job.recs.length, mirror: !!job.mirror, ok,
-              probes: sp.probes, drawn: sp.drawn, pairsMs: Math.round(sp.pairs), mirrorMs: Math.round(sp.mirror), settleMs: Math.round(sp.settle),
+              probes: sp.probes, pairsMs: Math.round(sp.pairs), mirrorMs: Math.round(sp.mirror), settleMs: Math.round(sp.settle),
               worst: sp.worst.sort((a, b) => b[0] - a[0]).slice(0, 4) };
             if (job.mirror) _mirWarmUnswap();   // warmMirrorStage showed the mirror's own instanced meshes (idempotent)
             if (lit.setSsrMrt) lit.setSsrMrt(false);
