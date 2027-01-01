@@ -75,7 +75,7 @@ const Captions = (function () {
     // Pixels only (index.html: aria-hidden, live off): onSpotter speaks through
     // LiveRegion, so the strip is never read twice.
     const w = el.querySelector(".cap-who"), t = el.querySelector(".cap-text"), chev = el.querySelector(".cap-side");
-    if (w) w.textContent = who || ""; if (t) t.textContent = text || "";
+    if (w) w.textContent = who; if (t) t.textContent = text;
     if (chev) { chev.textContent = side === "left" ? "‹" : side === "right" ? "›" : side === "both" ? "‹ ›" : ""; chev.hidden = !side; }
     el.hidden = !(text && String(text).trim());
     if (!el.hidden && typeof setTimeout === "function") stripTimer = setTimeout(() => { stripTimer = 0; paintStrip("", ""); }, STRIP_HOLD_MS);
@@ -127,10 +127,14 @@ const Captions = (function () {
     const w = el.querySelector(".ld-caption-who"), t = el.querySelector(".ld-caption-text");
     if (w) w.textContent = who || WHO.announcer;
     if (t) t.textContent = text;
-    el.hidden = false; refitCard();
+    el.hidden = false;
+    refitCard();
   }
 
-  function clearLoading() { for (const el of [byId("ld-caption"), resEl]) if (el) el.hidden = true; refitCard(); }
+  function clearLoading() {
+    for (const el of [byId("ld-caption"), resEl]) if (el) el.hidden = true;
+    refitCard();
+  }
   /** The caption is the loading card's tallest late arrival: the card re-fits
    *  the window around it (LoadingScreen.fitCard, UI scaling contract gap 22). */
   function refitCard() { if (typeof LoadingScreen !== "undefined") LoadingScreen.fitCard(byId); }
