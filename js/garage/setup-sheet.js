@@ -430,6 +430,7 @@ function activateCsCat(id, focus) {
     if (!preview) {
       store.set("garageTab", id);
       if (G.soundOn) GameAudio.uiTick();
+      if (id === "livery") livCam.pose = "";   // the other tab framed the car: an open editor frames its area again
     }
     if (!swapCsPane(from, id)) {
       csPaneKeep = true;
@@ -439,7 +440,7 @@ function activateCsCat(id, focus) {
     // LIVERY is about the wall crest as much as the paint chips: frame FRONT
     // on the category change only, never again while the tab stays open.
     if (!preview) {
-      if (id === "livery") framePreset("front");
+      if (id === "livery") { if (!csLivCreating) framePreset("front"); }
       else if (CAT_VIEW[id]) framePreset(CAT_VIEW[id]);
     }
   }

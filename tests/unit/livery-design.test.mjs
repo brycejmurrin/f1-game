@@ -553,6 +553,24 @@ test("#16458 m2: a camera the player moved stays put on a tab change; a timed IN
   assert.equal(asked.length, 1, "the inspection ends, then the tab frames its area");
 });
 
+test("#16458 m2: PARTS and back to an open paint job frames its area, and the tabs still turn the camera", () => {
+  const sheet = source("js/garage/setup-sheet.js");
+  for (const creating of [true, false]) {
+    const { asked, host } = tabCamera(), { ctx } = editorFixture(host);
+    // the category switch rebuilds the sheet: an open draft attaches its editor again, on the remembered tab
+    Object.assign(ctx, { csLivCreating: creating, $: () => null, store: { set() {} }, GameAudio: { uiTick() {} }, modelPane: null, CAT_VIEW: { model: "hero" },
+      csPaneKeep: false, csActiveCat: "livery", swapCsPane: () => false, csTabId: (id) => id });
+    ctx.document.getElementById = () => null;
+    vm.runInContext(`${fnSource(sheet, "function activateCsCat(id, focus) {")}
+      var tabTo; function buildSetup() { if (csActiveCat === "livery" && csLivCreating) { tabTo = livCamera(d); tabTo("wheels"); } }`, ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+    asked.length = 0;
+    vm.runInContext('activateCsCat("model"); activateCsCat("livery")', ctx);
+    assert.deepEqual(asked, ["hero", creating ? "side" : "front"], creating ? "WHEELS is framed again" : "the library still opens on FRONT");
+    if (!creating) continue;
+    vm.runInContext('tabTo("helmet")', ctx); assert.equal(asked.at(-1), "front", "and the next tab turns the camera");
+  }
+});
+
 test("optional colour inheritance and palette selection stay accessible through clear, drag and restore", () => {
   const dom = makeDom(), draft = { nose: "#ff0000" };
   const ctx = vm.createContext({ document: dom.document, d: draft, LIV_ROW_HINT: {},
