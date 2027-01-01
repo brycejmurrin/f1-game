@@ -518,6 +518,40 @@ test("LiveRegion: a burst past MAX_Q drops the least urgent, OLDEST line (not th
   assert.deepEqual([...L.state().queued], ["radio:R2", "radio:R3", "radio:R4", "radio:R5"]);
 });
 
+// #16647 m1: UiLayers.top() reads computed styles, and a card was shown a moment before, so asking restyles the page.
+test("LiveRegion: with no dialog open a line never asks which layer is on top", () => {
+  const live = { textContent: "" }, root = {}, timers = [];
+  const dialog = (id, kids = []) => {
+    const d = { id, twin: null, contains: (n) => n === d || kids.includes(n),
+      querySelector: () => d.twin, appendChild: (n) => { d.twin = n; } };
+    return d;
+  };
+  let open = [], top = null, asked = 0;
+  const ctx = vm.createContext({ setTimeout: (fn) => timers.push(fn), clearTimeout() {},
+    UiLayers: { top: () => { asked++; return top; } },
+    document: { documentElement: root, querySelectorAll: (q) => (q === ":modal" ? open : []), getElementById: () => live,
+      createElement: () => ({ textContent: "", setAttribute() {} }) } });
+  vm.runInContext(src("js/ui/live-region.js") + "; this.LiveRegion = LiveRegion;", ctx, { filename: absSrc("js/ui/live-region.js") });
+  const say = (text) => { ctx.LiveRegion.reset(); timers.length = 0; ctx.LiveRegion.say(text, "flag"); timers.shift()(); };
+
+  say("YELLOW FLAG");
+  assert.equal(live.textContent, "YELLOW FLAG");
+  open = [root];
+  say("GREEN FLAG");
+  assert.equal(live.textContent, "GREEN FLAG", "a fullscreen page is not a dialog");
+  assert.equal(asked, 0, "no dialog: nothing to rank");
+
+  // PAUSE over the standings: #pausemenu comes first in the document but is the one on top.
+  const pause = dialog("pausemenu"), standings = dialog("standings");
+  open = [pause, standings]; top = pause;
+  say("SAFETY CAR");
+  assert.equal(pause.twin.textContent, "SAFETY CAR", "the top dialog speaks");
+  assert.equal(standings.twin, null, "the covered one stays silent");
+  open = [standings]; top = standings;
+  say("RED FLAG");
+  assert.equal(standings.twin.textContent, "RED FLAG", "a lone dialog speaks");
+});
+
 test("hud.js: the flag and the radio go through the one writer", () => {
   const hud = read("js/ui/hud.js"), game = read("js/game.js"), ro = read("js/ui/hud-readouts.js");
   const sel = read("js/ui/select-screen.js");   // the SESSION ONLY warning, the fourth voice

@@ -32,9 +32,11 @@ const LiveRegion = (function () {
      (#7497 row 1). UiLayers ranks modals by opening; then the deepest :modal
      inside it wins, so a nested popup (Data Hub telemetry) still gets the line. */
   function topModal(open) {
+    // None or one leaves nothing to rank, and ranking reads computed styles: a restyle per spoken line (#16647 m1).
+    if (!open[1]) return open[0];
     let top;
-    try { top = UiLayers.top(); } catch (_) { /* no layers.js */ }
-    if (open.indexOf(top) < 0) top = open[open.length - 1];
+    try { top = UiLayers.top(); } catch { /* no layers.js */ }
+    if (!open.includes(top)) top = open.at(-1);
     // A descendant follows its ancestor in DOM order, so index 0 never is one; top itself returns top.
     for (let i = open.length - 1; i >= 1; i--) if (top.contains(open[i])) return open[i];
     return top;
@@ -42,8 +44,8 @@ const LiveRegion = (function () {
   // An open modal makes #announce-live inert: speak through a polite twin inside the topmost one (UI hunt 3).
   // A fullscreen <html> matches :modal too but makes nothing inert: it is not a dialog (#15497).
   function modalRegion() {
-    let top = null;
-    try { top = topModal(Array.from(document.querySelectorAll(":modal")).filter((n) => n !== document.documentElement)); } catch (_) { return null; }
+    let top;
+    try { top = topModal([...document.querySelectorAll(":modal")].filter((n) => n !== document.documentElement)); } catch { return null; }
     if (!top) return null;
     let r = top.querySelector(":scope > [data-announce-modal]");
     if (!r) {

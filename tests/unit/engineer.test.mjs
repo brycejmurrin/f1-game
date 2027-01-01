@@ -1099,3 +1099,111 @@ test("#16243: no undercut or tread call on a lapped car's own last lap", () => {
   assert.deepEqual(said({ down: 0, weather: "rain" }), ["RAIN"]);
   assert.deepEqual(said({ down: 2, weather: "rain" }), [], "no tyre change with the flag in sight");
 });
+
+// ── #16645: with rain coming, the tyre panel and the radio name one stop ────
+// A scene whose ramp makes the STATED rain start on the lap after this one, so "BOX LAP 4" has a lap to run to.
+function rainOnLap4(stop, opts = {}) {
+  const s = rainScene({ to: "rain", dur: 600, ...opts });
+  s.c.pitPlan.lapsAt = [stop];
+  const lead = () => s.eng.senseOf(s.c).fc.rain;
+  while (lead().lap > 4) { s.arc.t += 5; s.G.raceT += 5; }
+  assert.equal(lead().lap, 4, "precondition: the rain is stated for lap 4");
+  s.step = () => { s.said.length = 0; s.eng.update(s.c, 1); return s.said[0]; };
+  return s;
+}
+
+test("#16645: rain on or before the planned stop gives the panel the radio's lap and tyre", () => {
+  for (const stop of [4, 5, 20]) {
+    const s = rainOnLap4(stop), msg = s.step(), pl = s.G.pits.planInfo(s.c);
+    assert.equal(msg.split(" (")[0], "RAIN BEFORE THE STOP — BOX LAP 4 FOR WETS", `stop ${stop}`);
+    assert.deepEqual([pl.next, pl.code, pl.lapsToStop, pl.text], [4, "W", 1, "BOX NEXT LAP · W"], `stop ${stop}`);
+    assert.ok(!s.c.pitArmed && !s.c.pitNext && s.c.pitPlan.lapsAt[0] === stop, "advice only: no stop armed, no tyre picked, the plan kept");
+  }
+  // The planned lap is the rain's: the call the lap before names the rain tyre too.
+  const s = rainOnLap4(4);
+  s.step();
+  assert.equal(s.step().split(" — ").slice(0, 2).join(" — "), "BOX NEXT LAP — W");
+});
+
+test("#16645: rain after the planned stop, and a dry race, keep the plan's own stop", () => {
+  const late = rainOnLap4(3), pl = (late.step(), late.G.pits.planInfo(late.c));
+  assert.deepEqual([pl.next, pl.code], [3, "H"]);
+  assert.ok(!late.said.some((m) => /BEFORE THE STOP/.test(m)));
+  const dry = rainOnLap4(20);
+  dry.step();
+  assert.equal(dry.G.pits.planInfo(dry.c).next, 4, "anti-vacuity: the rain moves it");
+  dry.G.weatherArc = null;
+  dry.step();
+  assert.equal(dry.G.pits.planInfo(dry.c).text, "BOX L20 · H · 1-STOP");
+});
+
+test("#16645: a tyre picked by hand keeps its letter, even one picked while the engineer is paused", () => {
+  const s = rainOnLap4(20);
+  s.step();
+  s.c.pitNext = s.TM.classRecord("inter");
+  const pl = s.G.pits.planInfo(s.c);
+  assert.deepEqual([pl.next, pl.code], [4, "I"]);
+});
+
+test("#16645: the radio judges an undercut threat on the stop the panel names", () => {
+  const s = rainOnLap4(20), rival = { code: "VER", lap: 3, s: 0, prog: s.c.prog - 60, speed: s.c.speed, pitState: "none", pitStops: 0,
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [4] } };
+  s.G.tyres.fit(rival, s.TM.classRecord("medium"));
+  s.c.tyreWear = s.c.tyreWearF = s.c.tyreWearR = 0.5;
+  s.G.cars.push(rival);
+  assert.equal(s.eng.senseOf(s.c).threat, "VER", "the rain brings our stop to lap 4, within reach");
+  s.G.weatherArc = null;
+  assert.equal(s.eng.senseOf(s.c).threat, null, "dry: our stop is 17 laps out");
+});
+
+test("#16645: the pit cue is up on the lap the panel calls the stop", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const { G, c, arc, TM, LAP_S, LEN, eng, said } = rainScene({ to: "rain", dur: 600, seed });
+    const named = [], heard = () => said.map((m) => /BEFORE THE STOP — BOX LAP (\d+)/.exec(m)).filter(Boolean).map((m) => +m[1]).at(-1);
+    let now = null, apart = 0;
+    while (!now && c.lap < 20) {
+      arc.t += 1; G.raceT += 1; c.prog += LEN / LAP_S;
+      c.lap = 3 + Math.floor(c.prog / LEN); c.s = c.prog % LEN;
+      c.tyreWear = c.tyreWearF = c.tyreWearR = 0; c.tyreTs = c.tyreTb = TM.optTemp(0.88);
+      eng.update(c, 1);
+      const pl = G.pits.planInfo(c);
+      if (pl.lapsToStop === 0) now = pl; else { named.push(pl.next); if (arc.t > 30 && heard() !== pl.next) apart++; }
+    }
+    assert.ok(now, `seed ${seed}: the stop came`);
+    assert.ok(apart <= 20, `seed ${seed}: ${apart} s with another lap on the radio (one quiet gap per move): ${said.join(" | ")}`);
+    assert.equal(G.pits.worthStopping(c), true, `seed ${seed}: PIT shows with "${now.text}"`);
+    assert.ok(Math.abs(named.at(-1) - c.lap) <= 1, `seed ${seed}: last named L${named.at(-1)}, called on L${c.lap}`);
+  }
+});
+
+test("#16645: on the wrong tyres no later lap is named once the box call is spent; on the right ones it is", () => {
+  const radio = (weather) => {
+    const { eng, tyres, said } = sessionFor({ weather });
+    const c = carOn(tyres, { wear: 0.3 });
+    c.pitPlan = { lapsAt: [c.lap + 1], seq: ["M", "H"] };
+    for (let i = 0; i < 60; i++) eng.update(c, 1);
+    return said;
+  };
+  const wrong = radio("rain");
+  assert.ok(wrong.some((m) => /^RAIN — BOX FOR/.test(m)), wrong.join(" | "));
+  assert.ok(!wrong.some((m) => /BOX NEXT LAP/.test(m)), wrong.join(" | "));
+  assert.ok(radio("dry").some((m) => /^BOX NEXT LAP/.test(m)));
+});
+
+test("#16645: a rival's undercut threat and the coming rain name no later lap on the wrong tyres", () => {
+  const scene = (weather, arc) => {
+    const { eng, tyres, said, G } = sessionFor({ weather, arc });
+    const c = carOn(tyres, { wear: 0.5, lastLap: 90 });
+    c.pitPlan = { lapsAt: [c.lap + 2], seq: ["M", "H"] };
+    const rival = { code: "VER", speed: c.speed, prog: (c.prog || 0) - c.speed, lap: c.lap, pitStops: 0 };
+    tyres.fit(rival, T.classRecord("hard"));
+    G.cars = [c, rival];
+    G.pits = { estimate: () => ({ lossS: 18, marginS: -17 }), windowOf: () => "P" + (c.lap + 1), lastCue: () => null };
+    for (let i = 0; i < 60; i++) eng.update(c, 1);
+    return ["VER CAN UNDERCUT — BOX NEXT LAP", "RAIN BEFORE THE STOP — BOX LAP", "RAIN — BOX FOR WETS"].map((l) => said.some((m) => m.startsWith(l)));
+  };
+  const arc = () => ({ from: "dry", to: "rain", dur: 90, t: 0 });
+  assert.deepEqual(scene("dry", null), [true, false, false], "anti-vacuity: on slicks in the dry, the threat is called");
+  assert.deepEqual(scene("dry", arc()), [true, true, false], "anti-vacuity: and the coming rain");
+  assert.deepEqual(scene("rain", arc()), [false, false, true], "on slicks in the rain: box now, and nothing later");
+});
