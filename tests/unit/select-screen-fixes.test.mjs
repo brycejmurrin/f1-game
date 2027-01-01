@@ -1053,6 +1053,15 @@ test("#14213 f29, #15753: Customize is two fixed columns with 44px touch control
   }
 });
 
+test("#16287 T1: the team tile shows the default My Team driver whole, a real driver by surname", () => {
+  const h = boot();
+  const team = (id, name, num) => ({ id, name: id, color: [1, 0, 0], color2: [1, 1, 1], drivers: [{ name, code: "AAA", num }] });
+  h.sb.Teams.LIST.splice(0, Infinity, team("custom", "Your Name", 99), team("mercedes", "George Russell", 63));
+  h.menus.setTeamPicker(true);
+  const subs = h.selTeams.querySelectorAll(".team-tile").map((tile) => tile.querySelector(".tm-sub").textContent);
+  assert.deepEqual(subs, ["#99 Your Name", "#63 Russell"]);
+});
+
 test("#14213 f32: fitPreviewMapBand hides an outline whose band is under the floor, and brings it back", () => {
   const dom = makeDom();
   const sb = { document: dom.document ?? dom, Object, Set, Array, Math, Map, Number, String };
