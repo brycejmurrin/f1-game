@@ -400,6 +400,8 @@ test("the card at 852x393: one column, at most 6 rows, 44 px targets, focus on R
   assert.equal(decl(rules, "#drill-card-body", "overflow-y"), "auto", "the body scrolls, the buttons stay");
   assert.equal(decl(rules, "#drill-card-actions", "grid-template-columns"), "minmax(0, 1fr)", "RETRY and BACK stack");
   assert.equal(decl(rules, "#drill-card button", "min-height"), "var(--tap)");
+  const plates = rules.filter(r => /^#drill-card(?![\w-])/.test(r.selector) && r.decls.has("background"));
+  assert.deepEqual(plates.map(r => [r.selector, r.decls.get("background")]), [["#drill-card", "var(--plate-strong)"]], "solid for every drill: the guide card stays up behind it (#16644)");
   assert.equal(decl(rules, "#learn-aero-retry", "min-height"), "var(--tap)", "the guide's RETRY chip");
   assert.equal(decl(rules, "#learn-aero-retry", "pointer-events"), "auto");
   const phone = rules.filter(r => r.context.some(c => /max-height:\s*500px/.test(c)) && /#drill-card\b/.test(r.selector) && !/#drill-card-metrics$/.test(r.selector));   // the metric pairs may sit side by side
