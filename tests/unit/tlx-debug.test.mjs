@@ -31,7 +31,7 @@ function scope(vals = {}) {
 
 test("the __tlx surface keeps its keys and their order", () => {
   assert.deepEqual(Object.keys(TD.create(scope().S)), KEYS);
-  assert.deepEqual(Object.keys(TD), ["create"]);
+  assert.deepEqual(Object.keys(TD), ["create", "timePasses"]);
   assert.ok(Object.isFrozen(TD));
 });
 
@@ -141,4 +141,30 @@ test("every __tlx.*State() that answers on a bare scope answers with JSON data",
     try { v = t[k](); } catch (_) { continue; }   // needs a live renderer; the sky read above covers the real objects
     assertPlain(v, `${k}()`);
   }
+});
+
+test("memState times the mirror, shadow and finishing passes apart from presentMs, and tlx.js feeds each one (#16430)", () => {
+  const passMs = { mirror: 1.23456, shadow: 0, post: 2 };
+  const { S } = scope({ isWebGPU: () => true, matCache: new Map(), meshPool: [], drawList: { n: 1 }, meshByGeo: new Map(), _dropLater: [], _dropStat: {}, acquireMesh: {}, prunePool: {},
+    partStreams: [], skidStream: {}, lineStream: {}, glowStream: {}, _mirrorStat: {}, _matMissLog: [], _presentMs: 4, _passMs: passMs, _warmStages: {}, _warmHistory: [], _pinnedPipes: new Map(), _geoReg: [], _gpuRecentErrors: [] });
+  const m = TD.create(S).memState();
+  assert.deepEqual([m.presentMs, m.passMs], [4, { mirror: 1.235, shadow: 0, post: 2 }]);
+});
+
+test("timePasses: each pass's time lands on its own timer once per present, a rebuilt finishing chain included, and the calls are untouched (#16430)", () => {
+  let now = 0; const seen = [];
+  const T = new Function("localStorage", "performance", `${rd(DBG)}\nreturn TLXDebug;`)({}, { now: () => now });
+  const call = (name, ms) => function (a, b) { seen.push([name, a, b, this === backend || this === S.post]); now += ms; return name; };
+  const S = { _passMs: { mirror: 0, shadow: 0, post: 0 }, post: { present: call("post", 20) } };
+  const backend = { mirrorEnd: call("mirrorEnd", 10), shadowEnd: call("shadowEnd", 30), carShadowEnd: call("car", 10), present(o) { now += 500; S.post.present(o, "f"); return "drawn"; } };
+  T.timePasses(backend, S);
+  const frame = () => { backend.mirrorEnd(); backend.shadowEnd(); backend.carShadowEnd(); return backend.present("opts"); };
+  assert.equal(frame(), "drawn");
+  assert.deepEqual(S._passMs, { mirror: 1, shadow: 4, post: 2 });
+  assert.deepEqual(seen.at(-1), ["post", "opts", "f", true]);
+  S.post = { present: call("post", 20) };
+  for (let i = 0; i < 200; i++) frame();
+  assert.deepEqual(Object.values(S._passMs).map(Math.round), [10, 40, 20]);
+  assert.equal(backend.lampStaticEnd, undefined, "a call the backend lacks is not invented");
+  assert.ok(rd("js/render/three/tlx.js").includes("TLXDebug.timePasses(backend, _dbgScope);"));
 });

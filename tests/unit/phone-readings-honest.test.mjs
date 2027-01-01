@@ -105,6 +105,18 @@ test("M9: bench status names the renderer that drew", async () => {
   assert.deepEqual(plain((await api.handle({ cmd: "bench", args: { op: "result" } })).value.pageLabs), ["dpr3"]);
 });
 
+test("a bench result posts each leg's build and known switches, and a COMPARE run's samples whole enough to compare (#16430)", async () => {
+  const leg = (i) => ({ kind: "race", label: "Sample " + i, state: "done", api: "webgpu", backend: "three", track: "monza", capture: { logs: ["x".repeat(9000)] },
+    made: { sha: "a", labs: ["dpr2", "mysecret"], preset: "high", field: 22 }, steps: [{ id: "race", frames: 1800, fps: 60, missedPerMin: 0, spans: { frame: { mean: 8 } }, cap: { heap: 1 } }] });
+  const plan = { test: "compare", state: "complete", mixed: ["sha"], facts: {}, legs: [1, 2, 3, 4, 5, 6, 7].map(leg) };
+  const api = bridge({ extra: { BenchSummary: summary(), BenchRun: { KEY: "k", TESTS: [] }, localStorage: { getItem: (k) => (k === "k" ? JSON.stringify(plan) : null), setItem() {}, removeItem() {} } } });
+  const ask = async (args) => plain((await api.handle({ cmd: "bench", args })).value);
+  const r = await ask({ op: "result" });
+  assert.deepEqual([r.mixed, r.made[0].labs, r.legs.length], [["sha"], ["dpr2", "unlisted"], 7]);
+  assert.deepEqual([r.legs[6].steps[0].spans.frame.mean, r.legs[6].capture, r.legs[6].steps[0].cap], [8, undefined, undefined]);
+  assert.deepEqual((await ask({ op: "leg", i: 0 })).made.labs, ["dpr2", "unlisted"], "a stored name the code does not know is not posted");
+});
+
 test("M13: a long recording pages and joins back whole; a short one is the plain string", async () => {
   let text = JSON.stringify({ samples: [1, 2] });
   const api = bridge({ extra: { PhoneRecorder: { json: () => text, isOn: () => false } } });

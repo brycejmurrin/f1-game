@@ -309,11 +309,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // during bootRenderer's await, and on the WebGPU -> WebGL2 fallback an
       // error arriving before the later declarations ran was a TDZ throw.
       let _presentN = 0, _healTried = false, _gpuErrFrames = 0, _gpuErrLastPresent = -1;
-      // JS milliseconds spent inside present()'s renderer.render() calls: the
-      // per-frame accumulator and its EMA (memState().presentMs). Software GL
-      // makes the number meaningless; on real hardware it is the CPU side of
+      // JS milliseconds spent inside present()'s renderer.render() calls: the per-frame accumulator and its EMA
+      // (memState().presentMs). Software GL makes the number meaningless; on real hardware it is the CPU side of
       // the shared-uniform change (per-object bind groups were paid here).
-      let _presentAcc = 0, _presentMs = 0;
+      let _presentAcc = 0, _presentMs = 0; const _passMs = { mirror: 0, shadow: 0, post: 0 };   // _passMs: TLXDebug.timePasses
       let _sceneRenders = 0;   // completed scene renders: _dropLater's "drawn since" clock
       const _renderTimed = (sc, cam) => {
         const t0 = performance.now();
@@ -5008,7 +5007,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _lite: { get: () => _lite }, _liteGpu: { get: () => _tier.lite }, _matEvict: { get: () => _matEvict }, _matHit: { get: () => _matHit },
       _matMiss: { get: () => _matMiss }, _matMissLog: { get: () => _matMissLog }, _meshMade: { get: () => _meshMade },
       _mirrorStat: { get: () => _mirrorStat }, _pinnedPipes: { get: () => _pinnedPipes }, _poolBatch: { get: () => _poolBatch },
-      _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs },
+      _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs }, _passMs: { get: () => _passMs },
       _presentN: { get: () => _presentN }, _roadSplitOn: { get: () => _roadSplitOn, set: (v) => { _roadSplitOn = v; } },
       _skipBatchesPin: { get: () => _skipBatchesPin }, _softAdapter: { get: () => _softAdapter }, _softBlit: { get: () => _softBlit },
       _softBlitGen: { get: () => _soft.gen() }, _softReadAbandoned: { get: () => _soft.abandoned() },
@@ -6508,6 +6507,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
         __tlx: TLXDebug.create(_dbgScope),
       };
+      TLXDebug.timePasses(backend, _dbgScope);   // memState().passMs: mirror, shadow maps, finishing (#16430)
 
       checkInit();
       try { localStorage.removeItem("apex26.gfxTlxFail"); } catch (_) { /* blocked storage */ }

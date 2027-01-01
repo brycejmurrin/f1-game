@@ -69,13 +69,15 @@ test("hookCounts tallies createRenderPipelineAsync on the same pipes count as th
   assert.equal(out.after, 2, "unhook restores both prototype methods");
 });
 
-test("gpu-test-run fillSlope: frame p50 against scale squared; flat when the frame is not fill-bound", () => {
+test("gpu-test-run fillSlope: frame p50 against scale squared; frame times that agree within 0.5 ms are the screen's, not a zero slope (#16430)", () => {
   const G = load();
   // 10 ms of fixed cost + 20 ms per full-resolution frame of pixels.
   const rows = [0.5, 0.75, 1].map((scale) => ({ scale, p50: 10 + 20 * scale * scale }));
   assert.deepEqual(J(G.fillSlope(rows)), { msPerFullFrame: 20, interceptMs: 10, points: 3 });
-  const flat = G.fillSlope([0.5, 0.75, 1].map((scale) => ({ scale, p50: 33.3 })));
-  assert.equal(flat.msPerFullFrame, 0);
+  const at = (...ms) => J(G.fillSlope(ms.map((p50, i) => ({ scale: [0.5, 0.75, 1][i], p50 }))));
+  assert.deepEqual(at(16.6, 16.7, 17.1), { limited: "limited by the screen", msPerFullFrame: null, interceptMs: null, points: 3 });
+  assert.equal(at(16.6, 16.7, 17.2).limited, undefined, "0.6 ms apart is a slope");
+  assert.ok(at(16.6, 16.7, 17.2).msPerFullFrame > 0);
   assert.equal(G.fillSlope([{ scale: 1, p50: 30 }]), null);
 });
 
@@ -468,4 +470,70 @@ test("GPU TEST: a pause inside a window is not one long frame (#15635 M11)", asy
   }
   assert.equal(result.reason, "complete");
   for (const p of result.phases) assert.equal(p.max, 20, p.id);
+});
+
+test("headroom: the largest picture below the first that came late; a 30 cap allows two refreshes (#16430)", () => {
+  const G = load(), h = (...rows) => J(G.headroom(rows.map(([px, late]) => ({ px, late }))));
+  assert.deepEqual(h([2e6, 0.01], [1e6, 0], [3e6, 0.2], [4e6, 0.01]), { score: 2, unit: "megapixels", atLeast: false, missedAt: 3,
+    steps: [{ mpx: 1, late: 0 }, { mpx: 2, late: 0.01 }, { mpx: 3, late: 0.2 }, { mpx: 4, late: 0.01 }], why: null });
+  assert.deepEqual([h([1e6, 0], [2e6, 0]).score, h([1e6, 0], [2e6, 0]).atLeast], [2, true]);
+  assert.deepEqual([h([1e6, 0.5]).score, h([1e6, 0.5]).why], [0, "frames already come late at the smallest picture"]);
+  assert.equal(h([0, 0], [1e6, null]).score, null);
+  assert.deepEqual([G.lateShare([16.7, 33.3, 33.3, 50], 60), G.lateShare([16.7, 33.3, 33.3, 50], 30), G.lateShare([], 60)], [0.75, 0.25, null]);
+});
+
+// A phone at 852 x 393 CSS px on a 60 Hz screen: a frame costs `perMpx` ms per megapixel on top of 4 ms, shown on the next refresh.
+async function pinnedRun(perMpx, { ua = "test", boost = 0, dpr = 3, setter = true, stopAt = null, base = 4 } = {}) {
+  const h = lifecycle();
+  let scale = 1, own = boost;
+  const cap = () => Math.min(dpr, Math.max(1.5, own)), px = (s = scale) => Math.round(852 * cap() * s) * Math.round(393 * cap() * s);
+  // The upscaler keeps the canvas at full size below scale 1, so the canvas alone does not say what was rendered.
+  Object.assign(h.gfx, { getRenderScale: () => scale, setRenderScale: (s) => { scale = s; }, getDprBoost: () => own, setDprBoost: (n) => { own = n; } });
+  if (!setter) { delete h.gfx.getDprBoost; delete h.gfx.setDprBoost; }
+  h.G.locate(null, () => ({ width: px(1), height: 1 }));
+  h.ctx.window = { devicePixelRatio: dpr };
+  h.ctx.navigator = { userAgent: ua, platform: "x", maxTouchPoints: 5 };
+  let result = null, n = 0;
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 30000 && !result; i++) { if (stopAt && own >= stopAt) { h.G.stop(); break; } h.sample(++n, 0, 60); h.frame(1000 / 60 * Math.ceil((base + perMpx * px() / 1e6) / (1000 / 60))); }
+  if (!stopAt) assert.equal(result.reason, "complete");
+  return { result, scale: () => scale, boost: () => own };
+}
+test("GPU TEST on a screen-limited phone ramps the picture until frames come late; a cheaper frame scores higher (#16430)", async () => {
+  const dear = await pinnedRun(8), cheap = await pinnedRun(5), free = await pinnedRun(1);
+  for (const r of [dear, cheap, free]) {
+    assert.equal(r.result.fill.limited, "limited by the screen");
+    assert.deepEqual([r.scale(), r.boost()], [1, 0], "the player's own resolution comes back");
+  }
+  const H = (r) => r.result.headroom;
+  assert.ok(H(cheap).score > H(dear).score, H(cheap).score + " > " + H(dear).score);
+  assert.ok(H(dear).score > 0.7 && H(dear).missedAt > H(dear).score && !H(dear).atLeast);
+  assert.deepEqual([H(free).atLeast, H(free).missedAt, H(free).score], [true, null, 3.01]);
+  assert.ok(H(free).score > H(cheap).score);
+  assert.equal(dear.result.phases.at(-1).late, 1, "the ramp stops at the first late step");
+  assert.ok(dear.result.phases.length < free.result.phases.length);
+});
+
+test("GPU TEST: no ramp when the sweep shows a slope, or when the player already has the largest picture (#16430)", async () => {
+  const slope = await pinnedRun(30);
+  assert.equal(slope.result.fill.limited, undefined);
+  assert.equal(slope.result.phases.length, 7);
+  assert.equal(slope.result.headroom.atLeast, false);
+  const max = await pinnedRun(1, { boost: 3 });
+  assert.deepEqual([max.result.phases.length, max.boost(), max.result.headroom.score, max.result.headroom.atLeast], [7, 3, 3.01, true]);
+});
+
+test("GPU TEST: a stop mid-ramp gives the resolution back; a renderer with no boost has no ramp; late everywhere is not the screen (#16430)", async () => {
+  const cut = await pinnedRun(1, { stopAt: 2 });
+  assert.deepEqual([cut.scale(), cut.boost()], [1, 0]);
+  const wgx = await pinnedRun(1, { setter: false });
+  assert.deepEqual([wgx.result.phases.length, wgx.result.fill.limited, wgx.result.headroom.atLeast], [7, "limited by the screen", true]);
+  const cpu = await pinnedRun(1, { base: 20 });
+  assert.deepEqual([cpu.result.phases.length, cpu.result.fill.limited, cpu.result.headroom.score], [7, "late at every picture size", 0]);
+});
+
+test("GPU TEST labels a GPU time relative on iOS, and only there (#16430)", async () => {
+  const ios = await pinnedRun(1, { ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" }), other = await pinnedRun(1);
+  assert.deepEqual([ios.result.phases[0].gpu.p50, ios.result.phases[0].gpu.scale], [60, "relative"]);
+  assert.equal(other.result.phases[0].gpu.scale, undefined);
 });

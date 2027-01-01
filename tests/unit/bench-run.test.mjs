@@ -10,6 +10,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { compare, report, unwrap } from "../../tools/perf/bench-compare.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
@@ -900,4 +901,126 @@ test("measure() ends its recording when the timed sleep throws (#16222)", async 
   timers.get(5000)(); await settle();
   assert.equal(hooked, 1, "the recording started");
   assert.equal(ended, 1, "and was ended by the throw");
+});
+
+// #16430 member 1: COMPARE BUILDS and tools/perf/bench-compare.mjs.
+test("COMPARE BUILDS: one discarded warm-up, then six equal 30 s races (#16430)", () => {
+  const legs = J(load().newPlan("compare", {}).legs);
+  assert.deepEqual(legs.map((l) => !!l.warmup), [true, false, false, false, false, false, false]);
+  const same = ({ kind, path, track, weather, tod, ms }) => ({ kind, path, track, weather, tod, ms });
+  for (const l of legs) assert.deepEqual(same(l), { kind: "race", path: null, track: "monza", weather: "dry", tod: "default", ms: 30000 });
+});
+
+const NOISE = [0, 0.1, -0.1, 0.05, -0.05, 0.02];
+function compareRun(cpu, { sha = "a".repeat(40), labs = [], n = 6, noise = NOISE, fps = 60, preset = "high", field = 22, mirror = "auto", facts = {}, leg = {}, step = {} } = {}) {
+  const at = { tier: 0, scale: 1, autoRes: false };
+  const one = (ms, extra) => ({ kind: "race", state: "done", track: "monza", weather: "dry", tod: "default", backend: "three", api: "webgpu",
+    made: { sha, labs, preset, field, mirror }, steps: [{ id: "race", frames: 1800, fps, missedPerMin: 0, spans: { frame: { n: 1800, mean: ms } },
+      quality: { held: true, start: at, end: at, changes: 0 }, renderRate: { start: { mode: "60" }, end: { mode: "60" } }, ...step }], ...leg, ...extra });
+  return { test: "compare", state: "complete", startedAt: "run " + ++began, facts: { ua: "iPhone", dpr: 3, screen: [852, 393], inner: [852, 393], ...facts },
+    legs: [one(cpu + 50, { warmup: true }), ...Array.from({ length: n }, (_, i) => one(cpu + noise[i % noise.length]))] };
+}
+const NEW = "b".repeat(40);
+let began = 0;
+
+test("bench-compare: faster, slower and unknown, with the middle value and spread, the warm-up left out (#16430)", () => {
+  const base = compareRun(8), same = [compareRun(8.05)];
+  const fast = compare(base, compareRun(7, { sha: NEW }), same);
+  assert.equal(fast.answer, "faster", fast.why);
+  const { base: am, baseSpread, new: bm, change, smallest } = fast.rows.find((r) => r.id === "cpuMs");
+  assert.deepEqual([am, baseSpread, bm, change, smallest], [8.01, 0.2, 7.01, -1, 0.2]);
+  assert.match(report(fast), /^faster: game work per frame/);
+  assert.equal(compare(base, compareRun(9, { sha: NEW }), same).answer, "slower");
+  const near = compare(base, compareRun(7.9, { sha: NEW }), same);
+  assert.deepEqual([near.answer, near.why], ["unknown", "run more: no change larger than the phone's own noise"]);
+  assert.equal(compare(base, compareRun(7, { labs: ["dpr2"] }), same).answer, "faster", "a switch on one build is a change too");
+  assert.equal(compare(base, compareRun(7, { sha: NEW, fps: 50 }), same).answer, "unknown", "one measure better, one worse");
+});
+
+test("bench-compare: a build's own drift is the smallest claim; without a second base run, or with five samples, nothing is claimed (#16430)", () => {
+  const base = compareRun(8), next = compareRun(7, { sha: NEW });
+  const drift = compare(base, next, [compareRun(9.5)]);
+  assert.equal(drift.answer, "unknown"); assert.equal(drift.rows[0].smallest, 1.5);
+  assert.deepEqual([compare(base, next).answer, compare(base, next).why.includes("--same")], ["unknown", true]);
+  assert.equal(compare(base, compareRun(7, { sha: NEW, n: 5 }), [compareRun(8)]).why, "run more: a run needs 6 finished samples");
+});
+
+test("bench-compare: two runs of one build never read as faster, identical or drifted (#16430)", () => {
+  for (const other of [8, 5, 12]) assert.equal(compare(compareRun(8), compareRun(other), [compareRun(8)]).answer, "unknown");
+  assert.equal(compare(compareRun(8), compareRun(8, { sha: NEW }), [compareRun(8)]).answer, "unknown");
+});
+
+test("bench-compare refuses runs made under different conditions and names the difference (#16430)", () => {
+  const base = compareRun(8), q = { start: { tier: 0, scale: 0.75 }, end: { tier: 0, scale: 0.75 }, changes: 0 };
+  const no = (next, why, same = [compareRun(8)]) => { const r = compare(base, next, same); assert.equal(r.answer, "refused", String(why)); assert.match(r.why, why); };
+  no(compareRun(7, { sha: NEW, preset: "low" }), /graphics preset/);
+  no(compareRun(7, { sha: NEW, field: 20 }), /number of cars/);
+  no(compareRun(7, { sha: NEW, facts: { dpr: 2 } }), /pixel ratio/);
+  no(compareRun(7, { sha: NEW, mirror: "off" }), /mirror/);
+  const px = (a, b = a) => ({ quality: { start: { tier: 0, scale: 1, px: a }, end: { tier: 0, scale: 1, px: b }, changes: 0 } });
+  no(compareRun(7, { sha: NEW, step: px(3e6) }), /quality and resolution/);   // RESOLUTION MAX: scale 1 as well
+  no(compareRun(7, { sha: NEW, step: px(3e6, 1e6) }), /moved while it was measured/);
+  no(compareRun(7, { sha: NEW, step: { callbacks: { fps: 30 } } }), /refresh rate/, [compareRun(8, { step: { callbacks: { fps: 59.9 } } })]);
+  no(compareRun(7, { sha: NEW, labs: ["unlisted"] }), /does not know/);
+  no(compareRun(7, { sha: NEW }), /already given/, [base]);
+  no(compareRun(7, { sha: NEW, leg: { api: "webgl2" } }), /renderer/);
+  no(compareRun(7, { sha: NEW, step: { quality: q } }), /quality and resolution/);
+  no(compareRun(7, { sha: NEW, step: { renderRate: { start: { mode: "30" }, end: { mode: "30" } } } }), /frame-rate mode/);
+  no(compareRun(7, { sha: NEW, labs: ["dpr2"] }), /one at a time/);
+  no(compareRun(7, { sha: null }), /which build/);
+  no({ ...compareRun(7, { sha: NEW }), test: "quick" }, /not COMPARE BUILDS/);
+  no({ ...compareRun(7, { sha: NEW }), facts: null }, /which device/);
+  no(compareRun(7, { sha: NEW }), /not base's build/, [compareRun(8, { sha: "c".repeat(40) })]);
+  const mixed = compareRun(7, { sha: NEW }); mixed.legs[3].made = { ...mixed.legs[3].made, sha: "c".repeat(40) };
+  no(mixed, /mixed run/);
+  assert.equal(unwrap({ ok: true, value: base }), base);
+  assert.throws(() => unwrap({ ok: false }), /no legs/);
+});
+
+// #16430 member 2: a page per leg, each with its own build, as a deploy half way through a run gives.
+test("a build change between legs marks the run mixed, and the result names its switches, preset and field (#16430)", async () => {
+  const run = async (shaOf) => {
+    let saved = JSON.stringify(Object.assign(load().newPlan("races", {}), {}));
+    { const p = JSON.parse(saved); p.legs = p.legs.slice(0, 2); p.legs[0].state = "booting"; saved = JSON.stringify(p); }
+    for (let i = 0; i < 2; i++) {
+      const game = { state: "menu", cars: [] };
+      const extra = {
+        location: { reload() {}, search: "?apex=1&lab=postSubmit,<b>" }, URLSearchParams, requestAnimationFrame() {},
+        document: { hidden: false, getElementById: () => null, addEventListener() {}, querySelector: (q) => (q.includes("apex-sha") ? { content: shaOf(i) } : null) },
+        GfxQuality: { current: () => "high" }, MirrorPass: { instance: () => ({ mode: () => "auto" }) }, RendererPicker: { liveThreeApi: () => "webgpu" },
+        PerfGov: { autoRes: () => true, tierHold: () => false, setTierHold() {}, setAutoRes() {}, tier: () => 0 },
+        SoakRun: { start() { game.state = "race"; game.cars = Array(22).fill({}); return true; }, active: () => true, stop() {} },
+      };
+      const data = new Map([["apex26.benchRun", saved]]), boot = [];
+      const ctx = vm.createContext({ localStorage: { get length() { return data.size; }, key: (k) => [...data.keys()][k], getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) },
+        performance: { now: () => 0 }, setTimeout: (fn, ms) => { if (ms === 0) boot.push(fn); return 0; }, ...extra });
+      bootPerf(ctx);
+      const gpu = "js/perf/gpu-test-run.js";
+      vm.runInContext(readFileSync(absSrc(gpu), "utf8"), ctx, { filename: absSrc(gpu) });
+      benchInContext(ctx).create(game);
+      ctx.setTimeout = (fn, ms) => (ms < 100000 ? setImmediate(fn) : 0);
+      boot.forEach((fn) => fn());
+      for (let k = 0; k < 50; k++) await new Promise((r) => setImmediate(r));
+      saved = data.get("apex26.benchRun");
+    }
+    return JSON.parse(saved);
+  };
+  const steady = await run(() => "a".repeat(40)), mixed = await run((i) => (i ? "b" : "a").repeat(40)), B = load();
+  assert.deepEqual(steady.legs.map((l) => l.state), ["done", "done"], JSON.stringify(steady.legs.map((l) => l.reason)));
+  assert.deepEqual(steady.legs[0].made, { sha: "a".repeat(40), labs: ["postSubmit", "unlisted"], preset: "high", field: 22, mirror: "auto" });
+  assert.equal(steady.mixed, undefined);
+  assert.deepEqual(J(B.madeNotes(steady)), ["Build aaaaaaaa · test switches: postSubmit, unlisted"]);
+  assert.deepEqual(mixed.mixed, ["sha"]);
+  assert.match(B.madeNotes(mixed)[0], /^Mixed run: the build changed between legs/);
+});
+
+test("mixedIn: a mirror change counts; a race that never started has no grid to differ (#16430)", () => {
+  const B = load(), m = (o) => ({ made: { sha: "a", labs: [], preset: "high", field: 22, mirror: "auto", ...o } });
+  assert.deepEqual([J(B.mixedIn([m(), m({ field: null, mirror: null })])), J(B.mixedIn([m(), m({ mirror: "off" })]))], [[], ["mirror"]]);
+});
+
+test("the results page says limited by the screen and the headroom, and is silent for a run saved before either (#16430)", () => {
+  const B = load(), leg = (h) => ({ label: "GPU TEST", gpuTest: { fill: { limited: "limited by the screen" }, headroom: h } });
+  assert.deepEqual(J(B.madeNotes({ legs: [leg({ score: 3.01, atLeast: true })] })), ["GPU TEST: limited by the screen, headroom at least 3.01 megapixels"]);
+  assert.deepEqual(J(B.madeNotes({ legs: [{ label: "GPU TEST", gpuTest: { fill: { msPerFullFrame: 3 } } }] })), []);
 });
