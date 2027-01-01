@@ -217,6 +217,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/train-size.mjs** | Merge-train sizing: per-car red risk, risk-budget packing, stacked trains with rebuild-above-red, eject+continue. | dispatcher |
 | **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | — |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
+| **ci/unit-entry.mjs** | Entry file tooling-fast runs each unit file through, so a file that throws while loading fails by name. | — |
 | **ci/unowned-check.mjs** | One line per PR: head sha, draft, labels, and non-plain config paths. Read-only. | fleet |
 | **ci/vendor-doctor.mjs** | Vendor doctor, reads only: per vendor (Claude, Cursor, Codex, Grok) CLI, sign-in, key state and the next fix. | — |
 | **ci/verification-receipt.mjs** | Source-bound evidence for ordinary local verification; never a landing permission. | — |
