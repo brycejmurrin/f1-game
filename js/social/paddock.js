@@ -1,10 +1,21 @@
 /* Paddock: no-login mini-league via #paddock= links and compact APXP1 daily result codes. Local honour-system tables only. */
+/* Three more code forms: APXP0 an invite, APXP2 one Weekly Cup result, APXP3 the whole table (SHARE TABLE). */
 "use strict";
 
 const Paddock = (function () {
   const STORE_KEY = "paddock.v1";
   const LINK_MAGIC = "APXP0";
   const RESULT_MAGIC = "APXP1";
+  const WEEK_MAGIC = "APXP2";
+  const TABLE_MAGIC = "APXP3";
+  const MAGICS = [LINK_MAGIC, RESULT_MAGIC, WEEK_MAGIC, TABLE_MAGIC];
+  // A table code stays inside one chat message (Telegram splits at 4096). A pasted code is untrusted: the input
+  // and the code are measured before any decoding. MAX_INPUT leaves room for URL encoding and wrapped lines.
+  const MAX_CODE = 4000, MAX_INPUT = MAX_CODE * 3;
+  const MAX_MEMBERS = 64, MAX_ROWS = 480;
+  const ROW = 8;   // one result in a table code: member index (2, base 36), milliseconds (5, base 36), medal (1)
+  const MAX_MS = 3600000;
+  const CUP_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
   const MAX_NAME = 32;
   const MAX_TAG = 8;
   const CORRUPT = Object.freeze({ ok: false, reason: "corrupt" });
@@ -25,12 +36,34 @@ const Paddock = (function () {
   function validDay(day) {
     return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day);
   }
+  /** A day a code may carry: month 13 has no week, so it would sort as the newest one. */
+  function realDay(day) {
+    return validDay(day) && Number.isFinite(Date.parse(day + "T00:00:00Z"));
+  }
+  /** A DailyChallenge.weekKey: an ISO week that exists. Only a year with a Thursday at either end has a week 53. */
+  function validWeek(week) {
+    const m = typeof week === "string" && /^(\d{4})-W(\d{2})$/.exec(week);
+    if (!m || +m[2] < 1 || +m[2] > 53) return false;
+    return +m[2] < 53 || [Date.UTC(+m[1], 0, 1), Date.UTC(+m[1], 11, 31)].some((t) => new Date(t).getUTCDay() === 4);
+  }
+  /** The posts of one key: a Weekly Cup week, kept apart in league.weeks, or a Daily day. */
+  function postsAt(league, key) {
+    return (validWeek(key) ? league.weeks : league.posts)?.[key] || {};
+  }
   function dayToCompact(day) {
     return validDay(day) ? day.replace(/-/g, "") : null;
   }
   function dayFromCompact(compact) {
     return typeof compact === "string" && /^\d{8}$/.test(compact)
       ? compact.slice(0, 4) + "-" + compact.slice(4, 6) + "-" + compact.slice(6) : null;
+  }
+  function keyFromCompact(compact) {
+    if (!/^\d{4}W\d{2}$/.test(compact)) {
+      const day = dayFromCompact(compact);
+      return realDay(day) ? day : null;
+    }
+    const week = compact.slice(0, 4) + "-" + compact.slice(4);
+    return validWeek(week) ? week : null;
   }
   function leagueId(leagueName) {
     const raw = Hash32.fnv1a("paddock:id:" + cleanName(leagueName) + ":" + (Date.now() & 0xfffffff)).toString(36);
@@ -87,21 +120,26 @@ const Paddock = (function () {
         ? Object.assign({}, m, { name: cleanName(m.name || key) }) : m;
     }
     const posts = row.posts && typeof row.posts === "object" && !Array.isArray(row.posts) ? row.posts : {};
+    const weeks = row.weeks && typeof row.weeks === "object" && !Array.isArray(row.weeks) ? row.weeks : {};
     const selfId = typeof row.selfId === "string" ? row.selfId : null;
     const selfName = cleanName(row.selfName || "");
-    return { id, name, members, posts, selfId, selfName };
+    return { id, name, members, posts, weeks, selfId, selfName };
+  }
+
+  /** A name inside a code. codeFromInput strips spaces, "~" and "." are separators, encodeURIComponent throws on
+   *  half an emoji, and a chat app may drop punctuation it leaves bare from the end of a tapped link. */
+  function packName(name) {
+    return encodeURIComponent(name.replace(/[\uD800-\uDFFF]/gu, ""))
+      .replace(/[~.!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
   }
 
   function encodeLink(leagueId, leagueName) {
     const id = String(leagueId || "").trim().toLowerCase();
     const name = cleanName(leagueName);
     if (!id || id.length > 12 || !name) return CORRUPT;
-    // The tag alone is the old two-field code. Any other name rides whole in a third field, URI-encoded:
-    // codeFromInput strips spaces, "~" is the separator, encodeURIComponent throws on half an emoji, and a
-    // chat app may drop punctuation it leaves bare from the end of a tapped link.
+    // The tag alone is the old two-field code. Any other name rides whole in a third field.
     const tag = nameTag(name);
-    const full = name === tag ? "" : encodeURIComponent(name.replace(/[\uD800-\uDFFF]/gu, ""))
-      .replace(/[~.!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    const full = name === tag ? "" : packName(name);
     const code = LINK_MAGIC + ".l." + id + "~" + tag + (full ? "~" + full : "");
     return { ok: true, kind: "link", code, url: paddockUrl(code), leagueId: id, name };
   }
@@ -115,35 +153,118 @@ const Paddock = (function () {
   }
 
   function encodeResult(payload) {
+    const week = payload && payload.week;   // a Weekly Cup result: its own code form, never a day
     const day = payload && payload.day;
     const league = payload && payload.leagueId;
     const member = payload && payload.memberId;
     const time = payload && payload.time;
-    if (!validDay(day) || !league || !member || !(time > 0) || !Number.isFinite(time)) return CORRUPT;
+    if (!(week ? validWeek(week) : validDay(day)) || !league || !member || !(time > 0) || !Number.isFinite(time)) return CORRUPT;
     const ms = Math.round(time * 1000);
-    if (ms <= 0 || ms >= 3600000) return CORRUPT;
-    const compact = RESULT_MAGIC + ".r." + [
-      dayToCompact(day), league, member, String(ms),
+    if (ms <= 0 || ms >= MAX_MS) return CORRUPT;
+    const compact = (week ? WEEK_MAGIC + ".w." : RESULT_MAGIC + ".r.") + [
+      week ? week.replace("-", "") : dayToCompact(day), league, member, String(ms),
       medalChar(payload.medal), ghostShort(payload.ghostHash), nameTag(payload.memberName || ""),
     ].join("~");
-    return { ok: true, kind: "result", code: compact, leagueId: league, memberId: member, day };
+    return { ok: true, kind: "result", code: compact, leagueId: league, memberId: member, ...(week ? { week } : { day }) };
   }
 
   function decodeResult(code) {
     const raw = String(code || "").trim().replace(/\s+/g, "");
-    const m = new RegExp("^" + RESULT_MAGIC + "\\.r\\.(\\d{8})~([a-z0-9]{4,12})~([a-z0-9]{4,8})~(\\d{1,7})~([gsbp-])~([a-z0-9]{1,6})~?([A-Z0-9]{0," + MAX_TAG + "})?$").exec(raw);
+    const m = new RegExp("^(?:" + RESULT_MAGIC + "\\.r\\.(?=\\d{8}~)|" + WEEK_MAGIC + "\\.w\\.(?=\\d{4}W))(\\d{4}(?:W\\d{2}|\\d{4}))~([a-z0-9]{4,12})~([a-z0-9]{4,8})~(\\d{1,7})~([gsbp-])~([a-z0-9]{1,6})~?([A-Z0-9]{0," + MAX_TAG + "})?$").exec(raw);
     if (!m) return CORRUPT;
-    const day = dayFromCompact(m[1]);
+    const key = keyFromCompact(m[1]);
     const ms = Number(m[4]);
-    if (!day || !(ms > 0) || ms >= 3600000) return CORRUPT;
+    if (!key || !(ms > 0) || ms >= MAX_MS) return CORRUPT;
     return {
-      ok: true, kind: "result", day, leagueId: m[2], memberId: m[3],
+      ok: true, kind: "result", ...(validWeek(key) ? { week: key } : { day: key }), leagueId: m[2], memberId: m[3],
       time: ms / 1000, medal: medalFromChar(m[5]), ghostHash: m[6], nameTag: m[7] || "",
     };
   }
 
+  const MEMBER_ID = /^[a-z0-9]{4,8}$/;
+  const ms36 = (time) => Math.round(time * 1000).toString(36).padStart(5, "0");
+  /** FNV-1a changes on any one-character edit, so a cut or retyped table code is refused. Not a signature. */
+  const checksum = (text) => Hash32.fnv1a(text).toString(36).padStart(7, "0");
+
+  /**
+   * The whole table in one code: APXP3.t.<league>~<members>~<days and weeks>~<checksum>. Members are <id>-<name>,
+   * and a day or week is <key>-<rows>, each joined by ".". Whole weeks go in, newest first, until the code is
+   * full; `weeks` is how many, and `trimmed` says that an older one was left out.
+   */
+  function encodeTable(league) {
+    const known = league.members || {};
+    const byWeek = new Map();
+    for (const posts of [league.posts, league.weeks]) {
+      for (const [key, rows] of Object.entries(posts || {})) {
+        const cup = posts === league.weeks;
+        if (!(cup ? validWeek(key) : realDay(key)) || !rows || typeof rows !== "object") continue;
+        const good = Object.entries(rows).filter(([id, row]) => MEMBER_ID.test(id) && row && row.time > 0 && Math.round(row.time * 1000) > 0 && row.time * 1000 < MAX_MS - 1);
+        if (!good.length) continue;
+        const week = cup ? key : weekOf(key);
+        if (!byWeek.has(week)) byWeek.set(week, []);
+        byWeek.get(week).push({ key: cup ? key.replace("-", "") : dayToCompact(key), rows: good });
+      }
+    }
+    const build = (ids, groups) => {
+      const members = ids.map((id) => id + "-" + packName(cleanName(known[id]?.name) || "Driver")).join(".");
+      const at = new Map(ids.map((id, i) => [id, i.toString(36).padStart(2, "0")]));
+      const posts = groups.map((g) => g.key + "-" + g.rows.map(([id, row]) => at.get(id) + ms36(row.time) + medalChar(row.medal)).join("")).join(".");
+      const text = TABLE_MAGIC + ".t." + league.id + "~" + members + "~" + (posts || "0") + "~";
+      const rows = groups.reduce((n, g) => n + g.rows.length, 0);
+      return ids.length <= MAX_MEMBERS && rows <= MAX_ROWS && text.length + 7 <= MAX_CODE ? text + checksum(text) : null;
+    };
+    let ids = MEMBER_ID.test(league.selfId || "") ? [league.selfId] : [], groups = [], weeks = 0;
+    let code = null;
+    for (const week of [...byWeek.keys()].sort().reverse()) {
+      const more = byWeek.get(week);
+      const nextIds = [...new Set([...ids, ...more.flatMap((g) => g.rows.map(([id]) => id))])], nextGroups = [...groups, ...more];
+      const next = build(nextIds, nextGroups);
+      if (!next) break;
+      ids = nextIds; groups = nextGroups; code = next; weeks++;
+    }
+    if (byWeek.size && !weeks) return CORRUPT;   // one week alone is over the cap: send nothing rather than part of it
+    for (const id of Object.keys(known)) {   // members with no result yet, while there is room
+      if (!MEMBER_ID.test(id) || ids.includes(id)) continue;
+      const next = build([...ids, id], groups);
+      if (!next) break;
+      ids.push(id); code = next;
+    }
+    code = code || build(ids, groups);
+    return code && ids.length ? { ok: true, kind: "table", code, leagueId: league.id, weeks, trimmed: weeks < byWeek.size } : CORRUPT;
+  }
+
+  /** A whole table, or CORRUPT: one bad member, day, time or checksum refuses all of it. */
+  function decodeTable(code) {
+    const raw = String(code || "");
+    if (raw.length > MAX_CODE) return CORRUPT;
+    const m = new RegExp("^(" + TABLE_MAGIC + "\\.t\\.([a-z0-9]{4,12})~([^~]+)~([^~]+)~)([a-z0-9]{7})$").exec(raw);
+    if (!m || checksum(m[1]) !== m[5]) return CORRUPT;
+    const memberText = m[3].split("."), groupText = m[4] === "0" ? [] : m[4].split(".");
+    if (memberText.length > MAX_MEMBERS || groupText.length > MAX_ROWS || m[4].length > MAX_ROWS * (ROW + 10)) return CORRUPT;
+    const members = [], rows = [];
+    for (const text of memberText) {
+      const cut = text.indexOf("-"), id = text.slice(0, cut);
+      let name = "";
+      try { name = cleanName(decodeURIComponent(text.slice(cut + 1))); } catch (_) { return CORRUPT; }
+      if (cut < 0 || !MEMBER_ID.test(id) || !name) return CORRUPT;
+      members.push({ id, name });
+    }
+    for (const text of groupText) {
+      const g = /^(\d{4}W\d{2}|\d{8})-((?:[0-9a-z]{7}[gsbp-])+)$/.exec(text), key = g && keyFromCompact(g[1]);
+      if (!key || rows.length + g[2].length / ROW > MAX_ROWS) return CORRUPT;
+      for (let i = 0; i < g[2].length; i += ROW) {
+        const member = members[parseInt(g[2].slice(i, i + 2), 36)], ms = parseInt(g[2].slice(i + 2, i + 7), 36);
+        if (!member || !(ms > 0) || ms >= MAX_MS) return CORRUPT;
+        rows.push({ key, memberId: member.id, time: ms / 1000, medal: medalFromChar(g[2][i + 7]) });
+      }
+    }
+    return { ok: true, kind: "table", code: raw, leagueId: m[2], members, rows };
+  }
+
   function codeFromInput(value) {
-    let input = String(value || "").trim();
+    let input = String(value || "");
+    if (input.length > MAX_INPUT) return null;
+    input = input.trim();
     if (!input) return null;
     const hash = input.match(/(?:^|[#&])paddock=([^&]+)/);
     if (hash) {
@@ -151,16 +272,14 @@ const Paddock = (function () {
       catch (_) { return null; }
     }
     input = input.replace(/\s+/g, "");
-    if (input.startsWith(LINK_MAGIC) || input.startsWith(RESULT_MAGIC)) return input;
-    return null;
+    return input.length <= MAX_CODE && MAGICS.some((magic) => input.startsWith(magic)) ? input : null;
   }
 
   function decode(value) {
     const code = codeFromInput(value);
     if (!code) return CORRUPT;
     if (code.startsWith(LINK_MAGIC)) return decodeLink(code);
-    if (code.startsWith(RESULT_MAGIC)) return decodeResult(code);
-    return CORRUPT;
+    return code.startsWith(TABLE_MAGIC) ? decodeTable(code) : decodeResult(code);
   }
 
   function ensureMember(league, memberId, displayName) {
@@ -203,7 +322,38 @@ const Paddock = (function () {
     return { ok: true, league: row };
   }
 
+  /**
+   * Merge a friend's table into a league this player joined. The faster time stays for each member and each day or
+   * week, and nothing is ever deleted. A member id is the hash of a name in capitals, so a name that gives its own
+   * id is the full one: it replaces the 8-letter tag a single result code left, and "Bob" replaces "BOB".
+   */
+  function applyTable(store, table) {
+    const root = read(store);
+    if (!root.leagues[table.leagueId]?.selfId) return NOT_JOINED;
+    const league = normalizeLeague(root.leagues[table.leagueId], table.leagueId);
+    const fullness = (id, name) => !name ? -1 : memberIdFor(league.id, name) !== id ? 0 : name === nameTag(name) ? 1 : 2;
+    let changed = false;
+    for (const { id, name } of table.members) {
+      if (fullness(id, name) <= fullness(id, league.members[id]?.name) || id === league.selfId) continue;
+      ensureMember(league, id, name);
+      changed = true;
+    }
+    for (const { key, memberId, time, medal } of table.rows) {
+      const all = validWeek(key) ? league.weeks : league.posts;
+      const posts = all[key] || (all[key] = {});
+      if (posts[memberId] && posts[memberId].time <= time) continue;
+      posts[memberId] = { time, medal, gh: "0", at: Date.now() };
+      changed = true;
+    }
+    if (!changed) return { ok: true, kind: "table", skipped: "nothing-new", league };
+    root.leagues[league.id] = league;
+    root.active = league.id;
+    write(store, root);
+    return { ok: true, kind: "table", league };
+  }
+
   function applyResult(store, resultDecoded) {
+    if (resultDecoded && resultDecoded.ok && resultDecoded.kind === "table") return applyTable(store, resultDecoded);
     if (!resultDecoded || !resultDecoded.ok || resultDecoded.kind !== "result") return resultDecoded || CORRUPT;
     const root = read(store);
     const league = root.leagues[resultDecoded.leagueId];
@@ -213,8 +363,9 @@ const Paddock = (function () {
     if (!league.members[resultDecoded.memberId]) {
       ensureMember(league, resultDecoded.memberId, resultDecoded.nameTag || "Driver");
     }
-    const day = resultDecoded.day;
-    const dayPosts = league.posts[day] || (league.posts[day] = {});
+    const key = resultDecoded.week || resultDecoded.day;
+    const all = resultDecoded.week ? league.weeks || (league.weeks = {}) : league.posts;
+    const dayPosts = all[key] || (all[key] = {});
     const prev = dayPosts[resultDecoded.memberId];
     if (prev && prev.time <= resultDecoded.time) {
       return { ok: true, kind: "result", skipped: "slower-or-tie", league };
@@ -239,10 +390,22 @@ const Paddock = (function () {
 
   function pointsForDay(dayPosts) {
     const entries = Object.entries(dayPosts || {}).filter(([, row]) => row && row.time > 0);
-    entries.sort((a, b) => a[1].time - b[1].time);
+    // A tie goes by member id, not by who was imported first: two phones with the same results show the same table.
+    entries.sort((a, b) => a[1].time - b[1].time || (a[0] < b[0] ? -1 : 1));
     const n = entries.length;
     const out = {};
     entries.forEach(([mid, row], i) => { out[mid] = { time: row.time, points: n - i }; });
+    return out;
+  }
+
+  /** Weekly Cup points, 25-18-15-12-10-8-6-4-2-1. Equal times share a place, and the places they fill are used up. */
+  function pointsForWeek(weekPosts) {
+    const entries = Object.entries(weekPosts || {}).filter(([, row]) => row && row.time > 0);
+    const out = {};
+    for (const [mid, row] of entries) {
+      const ahead = entries.filter(([, other]) => other.time < row.time).length;
+      out[mid] = { time: row.time, points: CUP_POINTS[ahead] || 0 };
+    }
     return out;
   }
 
@@ -255,16 +418,24 @@ const Paddock = (function () {
     return day.slice(0, 4);
   }
 
+  /** The Weekly Cup season a day is in: the ISO year of its week, so a week across New Year counts once, whole, in
+   *  the year that holds its Thursday. */
+  function cupSeasonOf(day) {
+    return weekOf(day).slice(0, 4);
+  }
+
+  /** scope: "week" and "season" add up Daily days, "cup" the season's Weekly Cup weeks. */
   function standings(league, scope, refDay) {
     const day = validDay(refDay) ? refDay : (typeof DailyChallenge !== "undefined" ? DailyChallenge.dayKey() : "1970-01-01");
     const targetWeek = weekOf(day);
     const targetSeason = seasonOf(day);
+    const cup = scope === "cup", cupSeason = cupSeasonOf(day);
     const totals = {};
-    for (const [d, posts] of Object.entries(league.posts || {})) {
-      if (!validDay(d)) continue;
+    for (const [d, posts] of Object.entries((cup ? league.weeks : league.posts) || {})) {
+      if (cup ? !validWeek(d) || seasonOf(d) !== cupSeason : !validDay(d)) continue;
       if (scope === "week" && weekOf(d) !== targetWeek) continue;
       if (scope === "season" && seasonOf(d) !== targetSeason) continue;
-      const pts = pointsForDay(posts);
+      const pts = cup ? pointsForWeek(posts) : pointsForDay(posts);
       for (const [mid, row] of Object.entries(pts)) {
         totals[mid] = (totals[mid] || 0) + row.points;
       }
@@ -278,10 +449,13 @@ const Paddock = (function () {
       .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
   }
 
-  function postedTodayNudge(league, day) {
+  /** How many members posted on a day, or in a Weekly Cup week. */
+  function postedTodayNudge(league, key) {
     const members = Object.keys(league.members || {}).length;
-    const posted = Object.keys((league.posts && league.posts[day]) || {}).length;
-    return { posted, members, label: I18n.t("paddock.postedToday", { posted: I18n.n(posted), members: I18n.n(members) }, "{posted} of {members} posted today") };
+    const posted = Object.keys(postsAt(league, key)).length;
+    const vars = { posted: I18n.n(posted), members: I18n.n(members) };
+    return { posted, members, label: validWeek(key) ? I18n.t("paddock.postedWeek", vars, "{posted} of {members} posted this week")
+      : I18n.t("paddock.postedToday", vars, "{posted} of {members} posted today") };
   }
 
   function activeLeague(store) {
@@ -291,16 +465,18 @@ const Paddock = (function () {
     return normalizeLeague(root.leagues[id], id);
   }
 
+  /** The code of the Daily or Weekly Cup run on screen. An Evening Run has no PADDOCK table. */
   function buildDailyResult(store, G, ghost) {
     const league = activeLeague(store);
     if (!league || !league.selfId || !G?.daily?.shareResult) return CORRUPT;
     const result = G.daily.shareResult();
+    if (result?.evening) return CORRUPT;
     if (!result || !(result.best > 0)) return { ok: false, reason: "no-lap" };
     const gh = ghost && ghost.time > 0
       ? Hash32.fnv1a(result.day + ":" + result.track + ":" + ghost.time).toString(36).slice(0, 6)
       : Hash32.fnv1a(result.day + ":" + result.best).toString(36).slice(0, 6);
     return encodeResult({
-      day: result.day,
+      ...(result.weekly ? { week: result.day } : { day: result.day }),
       leagueId: league.id,
       memberId: league.selfId,
       memberName: league.selfName,
@@ -406,6 +582,7 @@ const Paddock = (function () {
 
   /** Why a code was refused, or that a good one changed nothing. "" when it was added, or is an invite to stage. */
   function resultNotice(res) {
+    if (res.ok && res.kind === "table") return res.skipped ? I18n.t("paddock.tableSame", null, "Nothing new: your table already has those results.") : "";
     if (res.ok) return res.skipped ? I18n.t("paddock.timeKept", null, "Existing time kept: that lap is not faster.") : "";
     if (res.reason === "needs-display-name") return "";
     return res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
@@ -429,7 +606,7 @@ const Paddock = (function () {
     title.textContent = I18n.t("paddock.title", null, "PADDOCK MINI-LEAGUE");
     closeBtn.textContent = I18n.t("paddock.close", null, "CLOSE");
     body.replaceChildren();
-    const note = Dom.el("p", "adv-help", I18n.t("paddock.note", null, "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system)."));
+    const note = Dom.el("p", "adv-help", I18n.t("paddock.note", null, "No account and no server: your table updates only when someone shares a link or pastes a result or table code. Daily points are by finishing order among members who posted that day. The Weekly Cup pays 25-18-15-12-10-8-6-4-2-1 (honour system)."));
     note.setAttribute("data-help", "keep");
     body.appendChild(note);
 
@@ -487,6 +664,8 @@ const Paddock = (function () {
       body.appendChild(row(I18n.t("paddock.league", null, "League"), league.name));
       body.appendChild(row(I18n.t("paddock.you", null, "You"), league.selfName || "—"));
       body.appendChild(row(I18n.t("paddock.today", null, "Today"), paddock.postedTodayNudge(league, day).label));
+      const week = weekOf(day);
+      if (validWeek(week)) body.appendChild(row(I18n.t("paddock.cupRow", null, "Weekly Cup"), paddock.postedTodayNudge(league, week).label));
       const link = Paddock.encodeLink(league.id, league.name);
       if (link.ok) {
         const copyBtn = Dom.el("button", "sel-chip", I18n.t("paddock.copyInvite", null, "COPY INVITE LINK"));
@@ -502,9 +681,28 @@ const Paddock = (function () {
         };
         body.appendChild(copyBtn);
       }
+      const shareLabel = I18n.t("paddock.share", null, "SHARE TABLE");
+      const shareBtn = Dom.el("button", "sel-chip", shareLabel);
+      shareBtn.type = "button";
+      shareBtn.id = "paddock-share";
+      shareBtn.onclick = () => {
+        const table = encodeTable(league);
+        if (!table.ok) {
+          status.textContent = I18n.t("paddock.shareTooLong", null, "The newest week alone is too long for one code. Share single result codes instead.");
+          status.scrollIntoView?.({ block: "nearest" });
+          return;
+        }
+        const older = table.trimmed ? I18n.t("paddock.shareTrimmed", { weeks: I18n.n(table.weeks) }, "The whole table is too long for one code. This one has the newest weeks only: {weeks}.") : "";
+        ApexClipboard.write(table.code).catch(() => false).then((ok) => {
+          shareBtn.textContent = ok ? I18n.t("results.copied", null, "COPIED") : shareLabel;
+          status.textContent = [older, ok ? "" : table.code].filter(Boolean).join(" ");
+          if (status.textContent) status.scrollIntoView?.({ block: "nearest" });
+        });
+      };
+      body.appendChild(shareBtn);
       const importIn = Dom.el("textarea", "sel-chip");
       importIn.rows = 2;
-      importIn.placeholder = I18n.t("paddock.importPlaceholder", null, "Paste a friend's daily result code");
+      importIn.placeholder = I18n.t("paddock.importPlaceholder", null, "Paste a friend's result or table code");
       const importBtn = Dom.el("button", "sel-chip", I18n.t("paddock.import", null, "IMPORT RESULT CODE"));
       importBtn.type = "button";
       importBtn.id = "paddock-import";
@@ -528,6 +726,10 @@ const Paddock = (function () {
       });
       body.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisSeason", null, "THIS SEASON")));
       paddock.standings(league, "season", day).forEach((e, i) => {
+        body.appendChild(standingRow(e, i));
+      });
+      body.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.cup", { season: cupSeasonOf(day) }, "WEEKLY CUP {season}")));
+      paddock.standings(league, "cup", day).forEach((e, i) => {
         body.appendChild(standingRow(e, i));
       });
     }
@@ -583,6 +785,8 @@ const Paddock = (function () {
     decodeLink,
     encodeResult,
     decodeResult,
+    encodeTable,
+    decodeTable,
     decode,
     codeFromInput,
     createLeague,
@@ -592,6 +796,7 @@ const Paddock = (function () {
     standings,
     postedTodayNudge,
     pointsForDay,
+    pointsForWeek,
     memberIdFor,
     paddockUrl,
     Ui,
