@@ -357,7 +357,8 @@ function bootQuali({ mode, fails, warm, paced }) {
   ctx.soundOn = false;
   ctx.closeRaceSheets = () => {};
   ctx.els = { hud: { hidden: false }, lights: { hidden: false } };
-  ctx.quali = { clear() {}, simulate() {}, begin() {}, rows: () => [{ pos: 1 }] };
+  ctx.quali = { clear() {}, simulate() {}, begin() {}, order: () => null, rows: () => [{ pos: 1 }] };
+  Object.assign(ctx, { cars: [], oneOff: {}, drawEngine: () => "", qualifyingStartPosition: () => 0 });   // #16378
   ctx.loadTrack = () => log.push("loadTrack");
   ctx.makeCars = () => log.push("makeCars");
   ctx.garageBuild = { prepare: () => log.push("fitGrid") };
