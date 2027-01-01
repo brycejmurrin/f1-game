@@ -850,6 +850,16 @@
   width: max-content; max-width: 100%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A staged challenge's weather, hour and laps, beside the name: the caption row is the flag's height, so the line
+   costs the outline nothing. Only where the chip hides the same words (#16366); it yields before the name does. */
+#sel-preview-challenge {
+  display: none; flex: 0 99 auto; min-width: 0;
+  font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-3); color: var(--text);
+  padding: calc(var(--gap) * 0.1) calc(var(--gap) * 0.45);
+  border-radius: var(--r-xs); background: var(--plate-strong);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-challenge:not([hidden]) { display: block; }
 #sel-preview-facts {
   position: absolute; left: var(--pad); bottom: calc(var(--pad) * 0.7);
   z-index: 2; pointer-events: none;

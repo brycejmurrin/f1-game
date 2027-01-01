@@ -565,11 +565,10 @@ const leavePracticePick = () => {
 };
 const ttChrome = () => G.timeTrial && !practicePick();
 const dailyCur = () => G.daily?.current();
+/** The challenge staged on this very circuit (Daily, Evening Run or Weekly Cup), else null. */
+const stagedOn = (t) => { const p = ttChrome() ? dailyCur() : null; return p && p.trackId === t.id ? p : null; };
 /** Will this pick race at night? A staged challenge brings its own hour (#16042); "default" keeps the circuit's. */
-const nightPick = (t) => {
-  const p = ttChrome() ? dailyCur() : null;
-  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
-};
+const nightPick = (t) => { const h = stagedOn(t)?.tod; return h && h !== "default" ? h === "night" : !!t.night; };
 // The circuit whose ♥ the player just cleared while it was the selected one. It
 // stays on the strip, and selected, until another is picked or the chip changes:
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
@@ -715,17 +714,17 @@ function setTrackFilter(id, focus, keepDaily = false) {
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
 
-// Practice reuses the TT picker without its Daily chip. Load the chip on the
-// first TT visit without holding the rest of the picker or repainting it.
+// Practice reuses the TT picker without its Daily chip. The first TT visit loads the chip; the picker never waits.
 const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+const paintStaged = (t = Tracks.LIST[G.trackIdx]) => dailyPicker()?.paintCard(document.getElementById("sel-hero-cap"), stagedOn(t));
 let dailyLoad;
 function mountDaily(bar) {
-  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
+  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, (variant) => {
     trackQuery = "";
-    G.daily.select(undefined, "standard", dailyCur()?.weekly ? "weekly" : dailyCur()?.evening ? "evening" : undefined);   // keep a staged variant
+    G.daily.select(undefined, "standard", variant);
     leavePracticePick();
     setTrackFilter("all", false, true);   // NEXT → settings → go
-  });
+  }, paintStaged);
   if (dailyPicker()) { mount(); return; }
   dailyLoad ??= ScriptLoader.create().load(["js/ui/select-daily.js"], [], {
     strict: true, ready: () => !!dailyPicker(),
@@ -1353,6 +1352,7 @@ function updateTrackPreview() {
   const night = nightPick(t);
   els.selPreviewName.textContent = t.name + (night ? " ☾" : "");
   els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
+  paintStaged(t);
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];
