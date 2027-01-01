@@ -2244,14 +2244,14 @@ for (const [how, strip] of [["from last_name", false], ["from a saved script wit
   assert.equal(has("De Vries wins it by 2.0 seconds."), true);
   assert.equal(has("Fastest lap for Zhou."), true);
   // The two readers outside the voice files: the results card's closest-gap line, and the radio card with no Captions.
-  const evalFn = (rel, decl, args) => vm.runInContext("((" + args + ") => " + fnSource(fs.readFileSync(path.join(ROOT, rel), "utf8"), decl) + ")", ctx, { filename: absSrc(rel) });
-  const margin = evalFn("js/ui/results-sheet.js", "function finishMargin(", "correctedFinish, tr")(
+  const SHEET = "js/ui/results-sheet.js", BANNER = "js/race/announce-banner.js", src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const margin = vm.runInContext("((correctedFinish, tr) => " + fnSource(src(SHEET), "function finishMargin(") + ")", ctx, { filename: absSrc(SHEET) })(
     (d) => d.finishT, (_key, vars, text) => text.replace(/\{(\w+)\}/g, (_m, k) => vars[k]));
   const gapTo = (rival) => margin([{ name: "Test Driver", lap: 51, finishT: 100 }, rival], 0, () => null, (c) => c === rival ? { lap: 51, finishT: 102 } : c);
   assert.deepEqual([zho, dev].map(gapTo), ["BEAT ZHOU BY 2.0 s", "BEAT DE VRIES BY 2.0 s"]);
   assert.equal(gapTo({ name: "Lewis Hamilton" }), "BEAT HAMILTON BY 2.0 s", "a car no script names keeps its last word");
   assert.equal(vm.runInContext("typeof Captions", ctx), "undefined");
-  const radioWho = evalFn("js/race/announce-banner.js", "function radioWho(kind)", "deps");
+  const radioWho = vm.runInContext("((deps) => " + fnSource(src(BANNER), "function radioWho(kind)") + ")", ctx, { filename: absSrc(BANNER) });
   assert.deepEqual([zho, dev, { name: "Lewis Hamilton" }, { code: "TST" }, {}, null].map((c) => radioWho({ player: () => c })("race")),
     ["ZHOU · RADIO", "DE VRIES · RADIO", "HAMILTON · RADIO", "TST · RADIO", "RADIO", "RADIO"]);
   const Pace = vm.runInContext("RealRacePace", ctx);
