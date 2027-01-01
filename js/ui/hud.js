@@ -774,7 +774,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   hAttr(els.btnOT, "aria-disabled", otUnavailable ? "true" : "false");
   hAttr(els.btnOT, "data-state", otOff ? otReason : player.otT > 0 ? "active"
     : otReady ? "ready" : otPaused ? "paused" : otHeld ? "held" : player.otEarned ? "earned" : "pending");
-  hToggle(els.btnOT, "dead", otOff);
+  hToggle(els.btnOT, "dead", otOff); hText(els.btnOT, !otOff && !player.retired && G.state === "race" && _ro?.otCue?.text || "OT");   // the gap, for the seconds before the Detection Line
   const xOpen = (player.aeroX || 0) > 0.05;
   const noZones = !(G.aeroZones && G.aeroZones.length);
   const autoAero = G.raceAeroMode === "auto";

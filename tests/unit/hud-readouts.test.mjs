@@ -669,6 +669,18 @@ test("R2-07: the chip behind a car a lap DOWN says -1L, REL's own spelling for i
   assert.equal(els.gapA.textContent.split(" ").pop(), rel.HudRelative.lapText(1), "and for a lap up");
 });
 
+// ── #16379: the OVERTAKE button's gap, and a time penalty counted against the car behind ──
+test("#16379: the OVERTAKE button carries the cue only while Overtake is open, else OT", () => {
+  const { els, sb, G, player, tick } = boot();
+  tick(); assert.equal(els.btnOT.textContent, "OT");
+  sb.HudReadouts.otCue.text = "0.8 \u2713";
+  tick(); assert.equal(els.btnOT.textContent, "0.8 \u2713");
+  G.otEnabled = () => false; tick(); assert.equal(els.btnOT.textContent, "OT", "closed");
+  G.otEnabled = () => true; tick(); assert.equal(els.btnOT.textContent, "0.8 \u2713");
+  player.retired = true; tick(); assert.equal(els.btnOT.textContent, "OT", "retired: no stale mark");
+  player.retired = false; G.state = "cooldown"; tick(); assert.equal(els.btnOT.textContent, "OT", "after the race");
+});
+
 test("R2-06: a delta that ROUNDS to zero never paints -0.000", () => {
   for (const [off, want] of [[0.0003, "+0.000"], [-0.0003, "+0.000"], [0, "+0.000"], [0.0006, "-0.001"], [-0.0006, "+0.001"], [0.5, "-0.500"]]) {
     const { $, player, sb, tick } = boot();
