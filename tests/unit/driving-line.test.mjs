@@ -11,9 +11,11 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 function load() {
   const sandbox = { window: {}, Math, Float32Array, console, M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) } };
@@ -639,3 +641,81 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
     assert.ok(wetSum > slickSum, `full wets lift the rain line: ${slickSum.toFixed(0)} → ${wetSum.toFixed(0)}`);
   } finally { g.close(); }
 });
+
+// #16464 m1: the ribbon had no fog, so it stayed bright down a road that faded out. Each renderer's real draw takes a
+// frame, and its own shader lines are then RUN on what it uploaded: the alpha of a chevron's centre at `pos`.
+const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+/** One whole source file in its own context; `tail` is the value wanted from it. */
+const loadOne = (f, tail) => loadJs(vm.createContext({ Math, Float32Array, window: {} }), f, { tail: `;${tail}` });
+const xyzw = (a) => ({ x: a[0], y: a[1], z: a[2], w: a[3] });
+/** Run a GLSL/WGSL fog block (`from` … `to`) and then the coverage expression with the edge and zone factors at 1. */
+function shaderAlpha(text, { from, to, cover, f, vars }) {
+  const a = text.indexOf(from), block = a < 0 ? "" : text.slice(a, text.indexOf(to, a));
+  const js = (s) => s.replace(/\b(?:float|let) /g, "var ").replace(/vec3<f32>/g, "vec3").replace(/length\((\w+) - aPos\)/g, "dist($1)");
+  const ctx = { ...vars, o: {}, vClear: 1, a: 1, op: 1, exp: Math.exp, max: Math.max, min: Math.min, vec3: (x, y, z) => ({ x, y, z }),
+    dist: (e) => Math.hypot(e.x - vars.aPos.x, e.y - vars.aPos.y, e.z - vars.aPos.z) };
+  const code = `${js(block)}; var in_ = o; ${cover.exec(text)[0].replace("in.", "in_.")}`;
+  return vm.runInNewContext(code, ctx, { filename: absSrc(f) });
+}
+const LINE_ALPHA = {
+  GLX(frame, pos) {
+    const h = bootGlx(), f = "js/render/glx/shaders/glsl-fx.js";
+    h.GLX.begin(h.frame(frame)); h.reset();
+    h.GLX.drawDrivingLine(new Float32Array(28), 4, true, { speed: 40, opacity: 1 });
+    const u = {};
+    for (const [, [loc, ...v]] of h.calls.filter((c) => /^uniform[1-4]f$/.test(c[0]))) if (loc) u[loc.name] = v.length > 1 ? xyzw(v) : v[0];
+    const S = loadOne(f, "window.GLXShaders");
+    return shaderAlpha(S.LINE_VS + S.LINE_FS, { from: "float fd =", to: "gl_Position", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f, vars: { ...u, aPos: xyzw(pos) } });
+  },
+  WGX(frame, pos) {
+    const f = "js/render/webgpu/wgx.js", g = "js/render/webgpu/wgsl-fx.js", T = frame.tune || {}, _lineU = new Float32Array(36);
+    const draw = vm.runInNewContext(`(${fnSource(src(f), "function drawDrivingLine(verts, vertCount, dirty, opts) {")})`, {
+      _fxReady: true, pLine: {}, lineVBO: {}, _lineCap: 1e6, lineUBO: {}, lineFxBG: {}, _lineU, LINE_COLS_F1: new Float32Array(9), device: { queue: { writeBuffer() {} } },
+      litPass: { draw() {} }, _setPipe() {}, _setBG0() {}, _setVB0() {}, frameVPGpu: new Float32Array(16), frameEye: frame.eye,
+      _particleFrame: { fogDensity: frame.fogDensity * (T.fogDensityMul ?? 1), fogHeight: T.fogHeight ?? frame.fogHeight },
+    }, { filename: absSrc(f) });
+    draw(new Float32Array(28), 4, false, { speed: 40, opacity: 1 });
+    const at = (o) => xyzw(_lineU.subarray(o, o + 4)), U = { params2: at(20), colOnPace: at(24), colLift: at(28), colBrake: at(32) };
+    const S = loadOne(g, "WGSLFx");
+    return shaderAlpha(S.LINE, { from: "let eye =", to: "o.clip", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f: g, vars: { U, aPos: xyzw(pos) } });
+  },
+  // The real fx() on a small numeric TSL: a node is a lazy number or vector, so updateFrame's uniforms reach the graph.
+  TLX(frame, pos) {
+    const f = "js/render/three/tsl-fx.js";
+    const val = (x) => (x && x.ev ? x.ev() : x && x.isV ? [x.x, x.y, x.z] : x);
+    const each = (fn, a) => { const v = a.map(val), n = v.find(Array.isArray); return n ? n.map((_, i) => fn(...v.map((q) => (Array.isArray(q) ? q[i] : q)))) : fn(...v); };
+    const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const OPS = { add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, negate: (a) => -a, oneMinus: (a) => 1 - a };
+    const FNS = { exp: Math.exp, max: Math.max, min: Math.min, abs: Math.abs, floor: Math.floor, smoothstep: step, mix: (a, b, t) => a + (b - a) * t };
+    const node = (ev) => new Proxy({ ev }, { get: (t, k, self) => (k in t || typeof k === "symbol" ? t[k]
+      : OPS[k] ? (...a) => node(() => each(OPS[k], [self, ...a])) : "xyz".includes(k) ? node(() => val(self)["xyz".indexOf(k)]) : () => self) });
+    const TSL = new Proxy({
+      Fn: (fn) => () => node(() => val(fn())), uniform: (v) => { const n = node(() => val(n.value)); n.value = v; return n; },
+      attribute: (k) => node(() => ({ lineAcross: 0, lineAlong: 3, lineZone: 1, lineSpeed: 50 })[k]),   // 3 m: a chevron's tip
+      float: (x) => node(() => val(x)), vec3: (x) => node(() => val(x)), varying: (x) => x, length: (x) => node(() => Math.hypot(...val(x))),
+      positionGeometry: node(() => pos), cameraPosition: node(() => frame.eye),
+    }, { get: (t, k) => t[k] || (FNS[k] ? (...a) => node(() => each(FNS[k], a)) : () => node(() => 0)) });
+    class Vector3 { constructor(x, y, z) { this.set(x, y, z); this.isV = true; } set(x, y, z) { Object.assign(this, { x, y, z }); } }
+    const THREE = { Vector3, MeshBasicNodeMaterial: class {} };
+    const fx = loadOne(f, "window.TLXShaders.fx")(THREE, TSL, { chunks: {} });
+    fx.updateFrame(frame);
+    return val(fx.lineMat.opacityNode);
+  },
+};
+const FOG_TUNE = { fogDensityMul: 1.5, fogHeight: 0.05 };
+
+for (const [name, alpha] of Object.entries(LINE_ALPHA)) {
+  test(`#16464: the line fades into fog with the road, and is untouched in clear air (${name})`, () => {
+    const eye = [3, 20, -7];
+    for (const pos of [[3, 19, 1], [60, 19, -7], [200, 45, 90], [-400, 12, 700]]) {
+      const dist = Math.hypot(...pos.map((v, i) => v - eye[i])), up = Math.max(pos[1] - eye[1], 0);
+      assert.ok(Math.abs(alpha({ eye, fogDensity: 0, fogHeight: 0.018 }, pos) - 0.85) < 1e-9, `no fog at ${dist | 0} m changes nothing`);
+      for (const tune of [null, FOG_TUNE]) {
+        const D = 0.006 * (tune ? 1.5 : 1), H = tune ? 0.05 : 0.018;
+        const road = Math.exp(-((dist * D * Math.exp(-up * H)) ** 2));   // LIT_FS: 1 clear … 0 lost in fog
+        const got = alpha({ eye, fogDensity: 0.006, fogHeight: 0.018, tune }, pos) / 0.85;
+        assert.ok(Math.abs(got - road) < 1e-4, `${dist | 0} m, density ${D}, falloff ${H}: ${got} vs the road's ${road}`);
+      }
+    }
+  });
+}

@@ -219,7 +219,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let _decalShCtr = null, _decalBake = null, _decalBakeSc = null;
   const _windScr = [0.819, 0.574, 1.0];   // uWind upload scratch (begin())
   let frameAmbSky = [0.3, 0.32, 0.36], frameAmbGround = [0.2, 0.19, 0.18];   // for decal + particle lighting
-  const _particleFog = { color: [0.5, 0.6, 0.7], density: 0 };   // the lit pass's fog, kept for drawParticles
+  const _particleFog = { color: [0.5, 0.6, 0.7], density: 0, height: 0 };   // the lit pass's fog, kept for drawParticles and drawDrivingLine
   let decalProg = null, decalU = null;   // textured car-decal (logo/sponsor) pass
   let frameTime = 0, frameCloud = 0, frameCloudSpeed = 1;
 
@@ -865,7 +865,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       });
     } else { BLOB = null; }
     if (lineProg) {
-      lineU = locs(lineProg, ["uViewProj", "uPlayerSpeed", "uCornersOnly", "uOnPace", "uLift", "uBrake", "uOpacity", "uStr"]); lineK = { cols: new Float32Array(9).fill(NaN) };
+      lineU = locs(lineProg, ["uViewProj", "uPlayerSpeed", "uCornersOnly", "uOnPace", "uLift", "uBrake", "uOpacity", "uStr", "uEye", "uFog"]); lineK = { cols: new Float32Array(9).fill(NaN) };
       // Static interleaved strip: [x, y, z, across, speed, zone, along] per
       // vertex (DrivingLine.STRIDE = 7), uploaded once per circuit.
       lineVAO = gl.createVertexArray();
@@ -1638,7 +1638,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // upload `undefined * mul = NaN`, which blacks out the whole scene.
     uf1(litU.uFogDensity, _litUf, "fogDensity", (frame.fogDensity != null ? frame.fogDensity : 0) * PostCommon.knob(T, "fogDensityMul"));
     _particleFog.density = (frame.fogDensity != null ? frame.fogDensity : 0) * PostCommon.knob(T, "fogDensityMul");
-    if (frame.fogColor) _particleFog.color = frame.fogColor;
+    _particleFog.height = T && T.fogHeight != null ? T.fogHeight : frame.fogHeight || 0; if (frame.fogColor) _particleFog.color = frame.fogColor;
     // uBlockerMap's UNIT IS ASSIGNED UNCONDITIONALLY, the bind is not. It is the
     // one of three `sampler2D`s in LIT_FS (with uLampBake and uLampBakeIdx)
     // and uShadowMap on unit 0 is a `sampler2DShadow`,
@@ -2311,9 +2311,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (!lineProg) return false;
     if (!(vertCount > 0)) return true;
     useProg(lineProg);
-    gl.uniformMatrix4fv(lineU.uViewProj, false, frameViewProj);
-    lineSet("uPlayerSpeed", (opts && opts.speed) || 0); lineSet("uCornersOnly", opts && opts.cornersOnly ? 1 : 0);
+    gl.uniformMatrix4fv(lineU.uViewProj, false, frameViewProj); lineSet("uPlayerSpeed", (opts && opts.speed) || 0); lineSet("uCornersOnly", opts && opts.cornersOnly ? 1 : 0);
     lineSet("uOpacity", (opts && opts.opacity) || 1); lineSet("uStr", 1.6);   // emissive strength: a constant
+    if (frameEye) gl.uniform3f(lineU.uEye, frameEye[0], frameEye[1], frameEye[2]); gl.uniform2f(lineU.uFog, frameEye ? _particleFog.density : 0, _particleFog.height);   // the road's fog; no eye, no fog
     const lc = (opts && opts.cols) || LINE_COLS_F1, kc = lineK.cols;   // LINE COLOUR: onPace, lift, brake (DrivingLine.PALETTES)
     if (lineCols(lc, kc)) { gl.uniform3fv(lineU.uOnPace, kc, 0, 3); gl.uniform3fv(lineU.uLift, kc, 3, 3); gl.uniform3fv(lineU.uBrake, kc, 6, 3); }
     setBlend(true);

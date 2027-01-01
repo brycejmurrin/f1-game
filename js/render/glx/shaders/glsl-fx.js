@@ -265,16 +265,23 @@ layout(location=2) in float aSpeed;  // the line's speed here (m/s)
 layout(location=3) in float aZone;   // 0 straight … 1 corner / braking
 layout(location=4) in float aAlong;  // metres along the lap (the dash pattern's clock)
 uniform mat4 uViewProj;
+uniform vec3 uEye;
+uniform vec2 uFog;           // the lit pass's fog: x density (fogDensityMul-scaled), y height falloff
+out float vClear;            // 1 in clear air … 0 in full fog
 out float vAcross;
 out float vSpeed;
 out float vZone;
 out float vAlong;
 void main() {
   vAcross = aAcross; vSpeed = aSpeed; vZone = aZone; vAlong = aAlong;
+  // The road's exp² fog (LIT_FS), per vertex: the strip's vertices sit a few metres apart.
+  float fd = length(uEye - aPos) * uFog.x * exp(-max(aPos.y - uEye.y, 0.0) * uFog.y);
+  vClear = exp(-fd * fd);
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
   const LINE_FS = `#version 300 es
 precision mediump float;
+in float vClear;
 in float vAcross;
 in float vSpeed;
 in float vZone;
@@ -313,7 +320,9 @@ void main() {
   // SETTINGS › LINE OPACITY scales the emissive feed and the coverage together,
   // so SUBTLE loses its bloom too. The alpha is clamped because SOLID takes the
   // 0.85 base past 1 and a source alpha over 1 over-blends.
-  outColor = vec4(col * uStr * a * uOpacity, min(a * 0.85 * uOpacity, 1.0));
+  // FOG fades the coverage, not the colour: the fogged road under the ribbon
+  // shows through in its own fog colour (sun glow and tint included).
+  outColor = vec4(col * uStr * a * uOpacity, min(a * 0.85 * uOpacity, 1.0) * vClear);
 }`;
   window.GLXShaders = Object.assign(window.GLXShaders || {}, { SHADOW_VS, SHADOW_FS, MARK_FS, MARK_BATCH_VS, DECAL_VS, DECAL_FS, GLOW_VS, GLOW_FS, PARTICLE_VS, PARTICLE_FS, LINE_VS, LINE_FS });
 })();

@@ -1174,7 +1174,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     const _fxQuadDynOff = [0], _fxDecalDynOff = [0];
     const fxScratch = new Float32Array(56);   // >= DECAL 224 B / 4 (PARTICLE 144 B / 4 = 36) — glow still uses this scratch
     // The particle pass's frame light + fog, captured where the lit frame block is packed.
-    const _particleFrame = { sun: [1, 0.98, 0.9], ambSky: [0.3, 0.32, 0.36], ambGround: [0.2, 0.19, 0.18], fogColor: [0.5, 0.6, 0.7], fogDensity: 0 };
+    const _particleFrame = { sun: [1, 0.98, 0.9], ambSky: [0.3, 0.32, 0.36], ambGround: [0.2, 0.19, 0.18], fogColor: [0.5, 0.6, 0.7], fogDensity: 0, fogHeight: 0 };
     // Camera-facing glow billboard corner template (mirror GLX _glowCorners).
     const _glowCorners = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]];
 
@@ -3298,7 +3298,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // KEY LIGHT scales the particles' sun term, as the decals (_fxWrite) and TLX (tsl-fx updateFrame).
       const _pS = _particleFrame.sun, _pKM = T && T.keyMul != null ? T.keyMul : 1;
       _pS[0] = sc[0]*_pKM; _pS[1] = sc[1]*_pKM; _pS[2] = sc[2]*_pKM;
-      _particleFrame.fogColor = fc; _particleFrame.fogDensity = fogDensity;
+      _particleFrame.fogColor = fc; _particleFrame.fogDensity = fogDensity; _particleFrame.fogHeight = fogHeight;
       d[52]=T && T.keyMul != null ? T.keyMul : 1;
       d[53]=T && T.glowAmp != null ? T.glowAmp : 2.3;
       d[54]=f.wetness != null ? f.wetness : 0;
@@ -5507,10 +5507,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _lineU[18] = 1.6;                     // emissive strength: a constant, no producer sends one
       _lineU[19] = 0;                              // params.w spare (was the 0|1 palette flag)
       _lineU[20] = (opts && opts.opacity) || 1;    // LINE OPACITY (params2.x)
+      // The road's fog (params2.yz); the eye rides the colour vec4s' spare w (floats 27 / 31 / 35).
+      _lineU[21] = frameEye ? _particleFrame.fogDensity : 0; _lineU[22] = _particleFrame.fogHeight;
       // LINE COLOUR (DrivingLine.PALETTES): onPace / lift / brake rgb into the
       // colOnPace / colLift / colBrake vec4s at floats 24 / 28 / 32; F1 GREEN when absent.
       const lc = (opts && opts.cols) || LINE_COLS_F1;
-      for (let k = 0; k < 3; k++) { const o = 24 + k * 4; _lineU[o] = lc[k * 3]; _lineU[o + 1] = lc[k * 3 + 1]; _lineU[o + 2] = lc[k * 3 + 2]; }
+      for (let k = 0; k < 3; k++) { const o = 24 + k * 4; _lineU[o] = lc[k * 3]; _lineU[o + 1] = lc[k * 3 + 1]; _lineU[o + 2] = lc[k * 3 + 2]; _lineU[o + 3] = frameEye ? frameEye[k] : 0; }
       device.queue.writeBuffer(lineUBO, 0, _lineU);
       _setPipe(litPass, pLine);
       _setBG0(litPass, lineFxBG);
