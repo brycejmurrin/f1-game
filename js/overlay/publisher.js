@@ -15,18 +15,20 @@ const OverlayPublisher = (function () {
   function css(rgb) {
     return Array.isArray(rgb) && rgb.length >= 3 ? "rgb(" + rgb.slice(0, 3).map((v) => Math.round(Math.max(0, Math.min(1, +v || 0)) * 255)).join(",") + ")" : "";
   }
-  // Memo per team id, cleared when the table (its identity or length) changes; a hit
-  // re-checks the slot and the three colour channels, so a livery edit in place still shows.
+  // The team's one on-screen colour (Teams.ink, #16624), memoised per team id. The memo is cleared when the table (its
+  // identity or length) changes; a hit re-checks the slot, color and color2 (`ink` is fixed data), so a livery edit in place still shows.
   const memo = new Map();
   let memoTeams = null, memoLen = -1;
+  const same = (a, b) => a && b ? a[0] === b[0] && a[1] === b[1] && a[2] === b[2] : !a && !b;
+  const copy = (c) => c?.slice?.(0, 3);
   function teamColour(teamId, teams) {
     if (!Array.isArray(teams)) return "";
     if (teams !== memoTeams || teams.length !== memoLen) { memo.clear(); memoTeams = teams; memoLen = teams.length; }
-    const m = memo.get(teamId), t = m && m.i >= 0 ? teams[m.i] : null, c = t && t.color;
-    if (m && (m.i < 0 || (t === m.t && t.id === teamId && c === m.c && Array.isArray(c) && c[0] === m.r && c[1] === m.g && c[2] === m.b))) return m.s;
-    const i = teams.findIndex((x) => x && x.id === teamId), hit = i >= 0 ? teams[i] : null, col = hit && hit.color, arr = Array.isArray(col);
-    const str = hit ? css(col) : "";
-    memo.set(teamId, { i, t: hit, c: col, r: arr ? col[0] : NaN, g: arr ? col[1] : NaN, b: arr ? col[2] : NaN, s: str });
+    const m = memo.get(teamId), t = m && m.i >= 0 ? teams[m.i] : null;
+    if (m && (m.i < 0 || (t && t === m.t && t.id === teamId && same(t.color, m.a) && same(t.color2, m.b)))) return m.s;
+    const i = teams.findIndex((x) => x && x.id === teamId), hit = i >= 0 ? teams[i] : null;
+    const str = css(hit?.color) && css(Teams.ink(hit));
+    memo.set(teamId, { i, t: hit, a: copy(hit?.color), b: copy(hit?.color2), s: str });
     return str;
   }
 
