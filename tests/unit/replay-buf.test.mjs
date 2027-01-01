@@ -1742,3 +1742,36 @@ test("an in-place swap of a scrubbed car drops its mapping on the next lookup wi
   assert.equal(walks, 0, "the slot check, not a walk, caught it");
   assert.equal(api.apply(0), false, "the next seek ends the scrub");
 });
+
+test("Instant Replay plays from the queued slider position at both slow speeds and restores the live pose", () => {
+  const { R, els, frames } = replayDockFixture(), field = cars(1), car = field[0];
+  let cuts = 0;
+  const api = R.create({ cars: field, player: car, paused: true, raceT: 4, snapGameCam() { cuts++; } });
+  car.speed = 60;
+  for (let i = 0; i <= 4 * R.HZ; i++) {
+    car.s = car.px = 60 * i / R.HZ;
+    api.onTick(i / R.HZ, field, "race");
+  }
+  assert.ok(api.beginScrub());
+  const play = els["pm-replay-play"], rate = els["pm-replay-rate"];
+  rate.onclick();
+  els["pm-replay-scrub"].oninput({ target: { value: "500" } });
+  play.onclick();
+  assert.equal(car.px, 120, "PLAY commits the pending seek before advancing");
+  const afterSeek = cuts;
+  api.tickScrub(0.2);
+  frames.shift()();
+  assert.equal(car.px, 123, "quarter speed advances 3 m in 0.2 seconds");
+  assert.equal(api.status().scrubT, 2.05);
+  assert.equal(cuts, afterSeek, "no late seek or cut during continuous motion");
+  play.onclick();
+  rate.onclick();
+  api.tickScrub(0.2);
+  assert.equal(car.px, 123, "changing speed cannot resume paused playback");
+  play.onclick();
+  api.tickScrub(0.2);
+  assert.equal(car.px, 129, "half speed advances 6 m from the paused pose");
+  assert.equal(api.endScrub(), true);
+  assert.equal(car.px, 240, "the live car returns on exit");
+  assert.equal(api.isScrubbing(), false);
+});
