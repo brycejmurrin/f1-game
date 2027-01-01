@@ -1318,7 +1318,7 @@ test("the champion is the season.pts leader even when that seat is no longer on 
       { driverId: "ferrari:0", code: "LEC", name: "Leclerc", team: { name: "Ferrari", color: [1, 0, 0] } },
     ],
   };
-  const ctx = vm.createContext({ document: { createElement: mk }, SeasonCal: S, Teams: { LIST: [], POINTS }, GameAudio: {} });
+  const ctx = vm.createContext({ document: { createElement: mk, getElementById: () => null }, SeasonCal: S, Teams: { LIST: [], POINTS }, GameAudio: {} });
   seedLog(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/stewards-report.js"), "utf8") + ";this.StewardsReport = StewardsReport;", ctx, { filename: absSrc("js/race/stewards-report.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/ui/results-coach.js"), "utf8") + ";this.ResultsCoach = ResultsCoach;", ctx, { filename: absSrc("js/ui/results-coach.js") });

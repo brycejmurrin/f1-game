@@ -2696,9 +2696,9 @@ async function startRaceBody() {
   const room = arguments[1], sent = room?.grid?.map((id) => cars.find((c) => c.driverId === id));
   const friendGrid = sent?.length === cars.length && gridFromQuali() && new Set(sent.filter(Boolean)).size === cars.length;
   if (sent && !friendGrid && !room.held) throw new Error("Friend race grid does not match the field");   // held: a custom team is only in its owner's field, so this guest's own sheet rules
-  const order = friendGrid ? sent : gridFromQuali() ? quali.order(cars) : null;
-  if (!isQuali() && gridFromQuali() && !order && !runBackOrder()) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
-  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : runBackOrder() || order || cars, player, !!room);
+  const order = friendGrid ? sent : runBackOrder() || (gridFromQuali() ? quali.order(cars) : null);
+  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(drill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");

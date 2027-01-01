@@ -11,8 +11,12 @@ const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
 const games = [];
 after(() => games.forEach((g) => g.close()));
 async function boot(opts = {}) {
-  let quali;   // the model's instance: game.js keeps it off G
+  let quali, openQuali;   // the model's instance and the sheet's opener: game.js keeps both off G
   const onEval = (rel, ctx) => {
+    if (/race-settings\.js$/.test(rel)) {
+      const { create: make } = ctx.RaceSettings;
+      ctx.RaceSettings = Object.freeze({ ...ctx.RaceSettings, create: (...a) => { openQuali = a.find((x) => x?.openQuali)?.openQuali; return make(...a); } });
+    }
     if (!/quali-model\.js$/.test(rel)) return;
     const { create } = ctx.Quali;
     ctx.Quali = Object.freeze({ ...ctx.Quali, create: (...a) => (quali = create(...a)) });
@@ -32,7 +36,7 @@ async function boot(opts = {}) {
     const order = Array.from(g.G.cars).sort((a, b) => a.finPos - b.finPos).map((c) => c.driverId);
     return { order, out: out.map((c) => c.driverId) };
   };
-  return { ...g, el, grid, started, finish, quali };
+  return { ...g, el, grid, started, finish, quali, openQuali };
 }
 
 for (const rule of ["quali", "rev10", "tier", "random"]) test(`RUN IT BACK grids the finishing order; RESTART keeps it; RACE AGAIN drops it (${rule})`, async () => {
@@ -151,6 +155,16 @@ test("the grid and the sheet agree, RESTART and RACE AGAIN keep it, and the play
     assert.ok(!Array.from(g.G.cars).some((c) => c.newEngine));
   }
   assert.deepEqual(new Set(picks).size, 1, "the same pick whatever the player did: " + picks);
+});
+
+test("a driven qualifying lap the sheet opens on, quickest or slowest, leaves the pick alone", async () => {
+  const g = await shared, seed = await seedWith(g, true), { id } = await sheet(g, seed), me = Array.from(g.G.cars).find((c) => c.isPlayer).driverId;
+  for (const [lap, place] of [[60, 1], [300, g.G.cars.length]]) {
+    g.quali.simulate(lap);
+    await g.openQuali();   // begin() restores the driven order before the draw
+    assert.equal(Array.from(g.quali.results()).findIndex((r) => r.driverId === me) + 1, place, "the sheet opened on the driven lap");
+    assert.equal(Array.from(g.G.cars).find((c) => c.newEngine)?.driverId, id);
+  }
 });
 
 test("no new engine in a short race, another grid rule, a duel, LAST OUT, a daily, a friend race or a championship", async () => {
