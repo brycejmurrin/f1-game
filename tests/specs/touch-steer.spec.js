@@ -26,7 +26,7 @@
 // The other parts are touch-buttons.spec.js and touch-pedals.spec.js; the
 // shared setup is ../helpers/touch-input.js. Keep each part under 10 tests.
 import { test, expect } from "../helpers/fixtures.js";
-import { useTouchCanvas, touchEvt, steer, pump, afterRampGap } from "../helpers/touch-input.js";
+import { useTouchCanvas, touchEvt, steer, pump, afterRampGap, cdpTouch } from "../helpers/touch-input.js";
 
 useTouchCanvas(test);
 
@@ -127,5 +127,32 @@ test.describe("touch steering is an anchored drag, not a screen half", () => {
     expect(await steer(page)).toBe(1);
     await page.evaluate(() => Input.setSteerMode("tilt"));
     expect(await steer(page)).toBe(0);
+  });
+
+  // #16475 m1 / #14935 B2: the cases above dispatch a made-up Event on #game, so
+  // they never ask the browser what sits under the finger. A transparent
+  // full-screen layer over the canvas would steal a real drag and these would
+  // still pass. This case uses CDP touch at 852x393 in a running race.
+  test("a real finger drag on open track steers, and the lift returns to centre", async ({ page, context, loadTrack }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 852, height: 393 });
+    await loadTrack("bahrain", "day", "dry", { headless: true });
+    await page.evaluate(() => Input.setSteerMode("touch"));
+
+    const hit = await page.evaluate(() => {
+      const canvas = document.getElementById("game");
+      const x = 426, y = 180;
+      const el = document.elementFromPoint(x, y);
+      return { x, y, onCanvas: el === canvas, tag: el && (el.id || el.tagName) };
+    });
+    expect(hit.onCanvas, `open track at ${hit.x},${hit.y} hit ${hit.tag}`).toBe(true);
+
+    const range = await page.evaluate(() => Input.debugState().touchRangePx);
+    const cdp = await context.newCDPSession(page);
+    await cdpTouch(cdp, "touchStart", [{ x: hit.x, y: hit.y }]);
+    await cdpTouch(cdp, "touchMove", [{ x: hit.x + range * 0.8, y: hit.y }]);
+    expect(await steer(page)).toBeGreaterThan(0);
+    await cdpTouch(cdp, "touchEnd", []);
+    expect(await pump(page)).toBe(0);
   });
 });
