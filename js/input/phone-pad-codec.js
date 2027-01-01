@@ -240,20 +240,13 @@ const PhonePadCodec = (function () {
   }
 
   // The URL the QR carries. The code is a FRAGMENT: it never reaches a server log.
-  function relayUrl(value) {
-    try {
-      const u = new URL(value), local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-      if (u.username || u.password || u.search || u.hash || !(u.protocol === "https:" || (u.protocol === "http:" && local))) return null;
-      return u.href.replace(/\/+$/, "");
-    } catch (_) { return null; }
-  }
   function padUrl(code, base, relay) {
     let root = base;
     if (!root) {
       try { root = location.origin + location.pathname; } catch (e) { root = ""; }
     }
     root = String(root).replace(/[^/]*$/, "");      // …/index.html → …/
-    const endpoint = relay ? relayUrl(relay) : null;
+    const endpoint = relay ? NetBytes.relayUrl(relay) : null;
     if (relay && !endpoint) throw new Error("Invalid private pairing relay URL");
     return root + "controller.html#pad=" + encodeURIComponent(code) + (endpoint ? "&relay=" + encodeURIComponent(endpoint) : "");
   }
@@ -273,7 +266,7 @@ const PhonePadCodec = (function () {
     if (!code) return null;
     try {
       const m = frag(href).match(/(?:^#|&)relay=([^&]*)/);
-      const relay = m ? relayUrl(decodeURIComponent(m[1])) : null;
+      const relay = m ? NetBytes.relayUrl(decodeURIComponent(m[1])) : null;
       return { code, relay, invalid: !!m && !relay };
     } catch (_) { return { code, relay: null, invalid: true }; }
   }
