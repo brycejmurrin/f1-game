@@ -295,6 +295,16 @@ const DataResults = (function () {
       else if (pos === 3) tr.classList.add("dh-lr-p3");
     }
 
+    // A disqualified car reads DSQ in place of any position the feed kept,
+    // and the column widens so the word clears the driver chip.
+    function posText(r) {
+      return r.dsq ? "DSQ" : r.pos !== null ? r.pos : "—";
+    }
+
+    function dsqPosWidth(rows) {
+      return rows.some(function (r) { return r.dsq; }) ? "calc(var(--fs-3) * 2.2 + var(--gap))" : null;
+    }
+
     // A null position is "not classified" (retired, withdrawn). Those sort
     // to the bottom in the order OpenF1 sent them, which is furthest-first.
     function byPos(rows) {
@@ -308,7 +318,7 @@ const DataResults = (function () {
 
     function flatTable(meta, rows, byNum) {
       const kind = kindOf(meta);
-      const cols = [["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
+      const cols = [["POS", "pos", null, dsqPosWidth(rows)], ["DRIVER", "driver"], ["TEAM", "team"],
                     ["LAPS", "grid"]];
       cols.push(kind === "practice" ? ["BEST", "time"] : ["TIME", "time"]);
       cols.push(["GAP", "time"]);
@@ -319,8 +329,8 @@ const DataResults = (function () {
       const tbody = el("tbody");
       byPos(rows).forEach(function (r) {
         const tr = el("tr");
-        podium(tr, r.pos);
-        tr.appendChild(el("td", "dh-td-pos", r.pos !== null ? r.pos : "—"));
+        if (!r.dsq) podium(tr, r.pos);
+        tr.appendChild(el("td", "dh-td-pos", posText(r)));
         driverCells(tr, r, byNum);
         tr.appendChild(el("td", "dh-td-grid", r.laps !== null ? r.laps : "—"));
         const status = statusOf(r);
@@ -345,8 +355,7 @@ const DataResults = (function () {
     function qualiTable(meta, rows, byNum) {
       const t = el("table", "dh-table");
       // POS is sized for two digits; "DSQ" there runs under the driver chip on a wide screen, so make room for it.
-      const posWidth = rows.some(function (r) { return r.dsq; }) ? "calc(var(--fs-3) * 2.2 + var(--gap))" : null;
-      t.appendChild(tableHead([["POS", "pos", null, posWidth], ["DRIVER", "driver"], ["TEAM", "team"],
+      t.appendChild(tableHead([["POS", "pos", null, dsqPosWidth(rows)], ["DRIVER", "driver"], ["TEAM", "team"],
                           [qLabel(meta, 0), null, "right"], [qLabel(meta, 1), null, "right"], [qLabel(meta, 2), null, "right"]]));
       const tbody = el("tbody");
       let prev = null;
@@ -371,7 +380,7 @@ const DataResults = (function () {
         prev = dp;
         const tr = el("tr");
         if (!r.dsq) podium(tr, r.pos);
-        tr.appendChild(el("td", "dh-td-pos", r.dsq ? "DSQ" : r.pos !== null ? r.pos : "—"));
+        tr.appendChild(el("td", "dh-td-pos", posText(r)));
         driverCells(tr, r, byNum);
         for (let i = 0; i < 3; i++) {
           tr.appendChild(el("td", "dh-td-time", fmtLap(qSlot(r, i)) || "—"));
