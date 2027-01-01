@@ -51,6 +51,28 @@ test("FULL is the circuit's own distance and differs between circuits", () => {
   assert.ok(full("silverstone") < full("monaco"), `silverstone ${full("silverstone")} < monaco ${full("monaco")}`);
 });
 
+test("TIME OF DAY names what DEFAULT resolves to on the picked circuit, and still stores \"default\" (#16156)", () => {
+  const doc = g.sandbox.document, row = doc.getElementById("rs-time"), sel = doc.createElement("select");
+  row.appendChild(sel);   // the inert DOM indexes the shell's ids without nesting them
+  const was = g.G.raceTimeOfDay, at = g.G.trackIdx, tt = g.G.timeTrial;
+  try {
+    g.G.raceTimeOfDay = "default";
+    assert.ok(tracks().LIST.some((t) => t.night) && tracks().LIST.some((t) => !t.night));
+    // The picker runs ahead of the built world, so the label must follow the pick.
+    tracks().LIST.forEach((t, i) => {
+      g.G.trackIdx = i; g.made.RaceSettings.buildRaceSettings();
+      assert.equal(sel.children[0].textContent, t.night ? "DEFAULT (NIGHT)" : "DEFAULT (DAY)", t.id);
+      assert.equal(sel.children[0].value, "default", t.id);
+    });
+    assert.deepEqual([...sel.children].slice(1, 5).map((o) => o.textContent), ["DAWN", "DAY", "DUSK", "NIGHT"]);
+    assert.equal(sel.value, "default");
+    assert.equal(g.G.raceTimeOfDay, "default");
+    const ids = () => { g.made.RaceSettings.buildRaceSettings(); return sel.children.map((o) => o.value); };
+    assert.equal(g.G.flow, "gp"); assert.equal(ids().at(-1), "sunset", "a solo GP keeps SUNSET → NIGHT");
+    g.G.timeTrial = true; assert.equal(ids().includes("sunset"), false, "a time trial has none");
+  } finally { row.removeChild(sel); g.G.raceTimeOfDay = was; g.G.trackIdx = at; g.G.timeTrial = tt; }
+});
+
 test("a lap count on the ladder survives a circuit change", () => {
   g.G.timeTrial = false; g.G.seasonMode = false;
   g.G.raceLaps = 25;
@@ -151,7 +173,7 @@ function sheet(o = {}, stepperCapabilities = null, reuse = null) {
   const dom = makeDom();
   const screens = screensStub((id) => dom.document.getElementById(id));
   if (reuse) Object.assign(reuse.ctx, { document: dom.document, Screens: screens });
-  const ctx = reuse ? reuse.ctx : vm.createContext({ document: dom.document, Screens: screens, Log: { info() {}, warn() {} }, queueMicrotask });
+  const ctx = reuse ? reuse.ctx : vm.createContext({ document: dom.document, Screens: screens, Log: { info() {}, warn() {} }, queueMicrotask, I18n: { t: (_k, _v, d) => d } });
   if (o.beforeCreate) { o.beforeCreate(ctx, dom); delete o.beforeCreate; }
   const dynamicRows = ["rs-aipace", "rs-damage", "rs-wind"];
   if (reuse) { /* loaded once already */ } else if (stepperCapabilities) {

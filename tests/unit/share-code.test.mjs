@@ -297,6 +297,32 @@ test("lastSession round-trips and continueHint prefers career then daily then se
   assert.equal(hintS.kind, "session");
 });
 
+test("CONTINUE names the saved time-trial lap, and a save from before #16327 still loads", () => {
+  const { ShareCode, store, bag } = harness({ career: null });
+  const hint = () => ShareCode.continueHint({ store, daily: null });
+  ShareCode.recordSession(store, { trackId: "monza", session: "tt", trackName: "Monza", time: 94.2 });
+  assert.equal(ShareCode.lastSession(store).time, 94.2);
+  assert.equal(hint().sub, "MONZA · 1:34.2");
+  assert.equal(hint().detail, "MONZA · 1:34.2, start this time trial");
+  ShareCode.recordSession(store, { trackId: "monza", session: "tt", trackName: "Monza", time: 59.96 });
+  assert.equal(hint().sub, "MONZA · 1:00.0", "rounding carries into the minute");
+  // Written by an older build: no time, so the old label and the picker.
+  bag.set("lastSession", { trackId: "monza", session: "tt", flow: "gp", trackName: "Monza", at: 1 });
+  assert.equal(ShareCode.lastSession(store).time, null);
+  assert.equal(ShareCode.lastSession(store).trackId, "monza");
+  assert.equal(hint().sub, "MONZA · TIME TRIAL");
+  for (const time of [0, -3, Infinity, NaN, "94", null]) {
+    ShareCode.recordSession(store, { trackId: "monza", session: "tt", time });
+    assert.equal(ShareCode.lastSession(store).time, null, String(time));
+  }
+  ShareCode.recordSession(store, { trackId: "monza", session: "race", time: 94.2 });
+  assert.equal(ShareCode.lastSession(store).time, null, "a race has no lap to beat");
+  // Career still takes the button first.
+  const c = harness({ career: { year: 2026, season: { round: 2 }, team: "mercedes", flavour: "driver" } });
+  c.ShareCode.recordSession(c.store, { trackId: "monza", session: "tt", time: 94.2 });
+  assert.equal(c.ShareCode.continueHint({ store: c.store, daily: null }).kind, "career");
+});
+
 // #2160: the career CONTINUE subtitle named Tracks.SEASON (the build's calendar), so a
 // save stamped with another calendar showed a different circuit and round count from
 // the career hub, which reads Career.calendar().

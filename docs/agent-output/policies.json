@@ -1076,6 +1076,11 @@
       "presentation": "native",
       "preserve": "One line per PR (#<n> head sha, draft, labels, non-plain config paths only) then one = unowned-check tally; read-only gh api REST; exit 3 when a PR cannot be read"
     },
+    "tools/ci/unit-entry.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "The entry file tooling-fast hands node --test for each unit file (APEX_UNIT_FILE); TAP on stdout, never a command"
+    },
     "tools/ci/vendor-doctor.mjs": {
       "action": "keep-native",
       "presentation": "native",

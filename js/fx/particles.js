@@ -118,6 +118,8 @@ const Particles = (function () {
     _curtainFloats = 0; _curtainPrevN = 0;
     _dirty = _rainDirty = true; _flareDirty = false; _lastPa = _lastPb = _lastPr = 0;
     _rainFed = false; _lastRainLive = false; _rainAcc = 0;
+    _rainEyeOk = false;
+    _camVel[0] = _camVel[1] = _camVel[2] = 0;
     _prime = false;   // startRace clear must not leave a pending idle prime
   }
   function count() { return _n; }
@@ -376,6 +378,8 @@ const Particles = (function () {
     if (!_n || !(dt > 0)) return;
     if (dt > 0.1) dt = 0.1;      // tab-back / hitch: don't teleport particles
     _dirty = true;
+    const driftX = Math.max(-0.65, Math.min(0.65, _windX)) * 8;
+    const driftZ = Math.max(-0.65, Math.min(0.65, _windZ)) * 8;
     for (let i = 0; i < _n; ) {
       _age[i] += dt;
       if (_age[i] >= _life[i]) {
@@ -395,6 +399,11 @@ const Particles = (function () {
       }
       const d = Math.exp(-_drg[i] * dt);
       _vx[i] *= d; _vz[i] *= d;
+      // Drag slowly entrains older spray in the streak field's wind. Limit drift at extreme tuner settings.
+      if (_spr[i] && _rainFed && _rainAmount > 0) {
+        _vx[i] += driftX * (1 - d);
+        _vz[i] += driftZ * (1 - d);
+      }
       _vy[i] = (_vy[i] - _grv[i] * dt) * d;
       if (_flut[i]) {
         const w = _age[i] * 7.2;

@@ -1067,4 +1067,35 @@ test("#16161: no box call for a stop on or past a lapped car's own last lap", ()
   // One dry compound run and the rule on: the stop is still owed, and still called.
   assert.deepEqual(calls({ lap: 47, stop: 48, rule: true }), ["BOX NEXT LAP"]);
   assert.deepEqual(calls({ lap: 48, stop: 48, rule: true }), ["BOX BOX BOX"]);
+  // #16243 m3: planned past that last lap, the owed stop is called for it: the race has no later one.
+  assert.deepEqual(calls({ lap: 46, stop: 49, rule: true }), []);
+  assert.deepEqual(calls({ lap: 47, stop: 49, rule: true }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 48, stop: 49, rule: true }), ["BOX BOX BOX"]);
+});
+
+// #16243 m4: before the leader's flag only the count knows this is the last lap.
+test("#16243: no undercut or tread call on a lapped car's own last lap", () => {
+  const T0 = 5386;
+  const { E: E2, T: T2 } = load({ extra: ["js/race/sporting-regs.js"] });
+  const said = ({ down, rule = false, weather = "dry" }) => {
+    const out = [];
+    const tyres = T2.create({ lapsTarget: 50, track: { total: T0, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceWeather: weather });
+    tyres.setLevel("real");
+    const c = carOn(tyres, { life: 0.7, lap: 45, prog: 47.2 * T0 });   // carOn: lap 48
+    const leader = { code: "VER", lap: 48 + down, prog: (47.5 + down) * T0, lastLap: 90, speed: 60 };
+    const rival = { code: "LEC", lap: 48, prog: c.prog - 120, lastLap: 90, speed: 60, pitStops: 0, pitState: "none" };
+    const G = { tyres, raceWeather: weather, lapsTarget: 50, track: { total: T0, def: {} }, cars: [leader, c, rival], ranked: [leader, c, rival],
+      cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0, announce: (msg) => { out.push(msg); return true; },
+      pits: { estimate: () => ({ lossS: 18, marginS: null }), lastCue: () => null, twoCompoundApplies: () => rule } };
+    const eng = E2.create(G);
+    eng.update(c, 0.1);
+    rival.pitStops = 1; rival.pitState = "box";
+    for (let i = 0; i < 20; i++) eng.update(c, 1);
+    return out.filter((m) => /UNDERCUT|BOX FOR/.test(m)).map((m) => m.split(" — ")[0]).slice(0, 1);
+  };
+  assert.deepEqual(said({ down: 0 }), ["LEC HAS BOXED"], "two laps to run: the call stands");
+  assert.deepEqual(said({ down: 2 }), [], "the leader finishes on this lap");
+  assert.deepEqual(said({ down: 2, rule: true }), ["LEC HAS BOXED"], "a stop still owed may as well answer it");
+  assert.deepEqual(said({ down: 0, weather: "rain" }), ["RAIN"]);
+  assert.deepEqual(said({ down: 2, weather: "rain" }), [], "no tyre change with the flag in sight");
 });

@@ -279,8 +279,15 @@ const NetPlay = (function () {
       r.car.netInput = null;
       scrubForHandBack(r.car);
     }
+    // The friend is not coming back: the line the AI crossed for them (RaceControl.settleLine) is their finish, or the
+    // car races on a lap past every finisher and is classified first (#16385 m1). Their own time for it, heard before
+    // the link died and still waiting for a pose, is the better one.
+    function fileStandIn(c) {
+      const f = c._nStandIn; c._nStandIn = null;
+      if (f && !c.finished && !c.retired) Object.assign(c, f, c._nFin > 0 && c._nFinLap === f.lap && { finishT: c._nFin });
+    }
     function goWire(r) {
-      r.stale = false;
+      r.stale = false; r.car._nStandIn = null;   // back: only their own crossing counts
       const gap = r._gapRaceS, tot = (deps.track && deps.track.total) || 0;
       if (role === "host" && !r.hostAi && gap > 0 && tot > 0 && Number.isFinite(raceTime())) {
         r.car._nGapLaps = Math.floor(gap * SPEED_LIMIT / tot); r.car._nGapUntil = raceTime() + GAP_WINDOW_S;
@@ -712,12 +719,13 @@ const NetPlay = (function () {
     }
     function onPeerBye(d, id, s) {   // EV.BYE
       lastReason = "bye";
-      // A clean leave is one rival, not the session — same as onClose.
+      // A clean leave is one rival, not the session — same as onClose. The
+      // host's LAST friend too: it races on alone, as after a lost link.
       // Close the leaver's session NOW rather than waiting for the
       // ICE-level close to land: that wait left the departed rival's
       // car a frozen human slot for seconds. onClose owns the
       // hand-back + cleanup, so this stays a single path.
-      if (role === "host" && sessions.size > 1) {
+      if (role === "host") {
         closeWhy.set(id, "bye");
         try { s.close(); } catch (e) { /* already gone */ }
         closeWhy.delete(id);
@@ -838,12 +846,13 @@ const NetPlay = (function () {
         // The HOST's AI drives that car now and publishes it with the
         // rest of the field: pose it from the wire, never re-simulate it.
         const r = remotes.get(d.wire);
+        fileStandIn(r.car);
         deps.setCarRole(r.car, false, false);
         r.car._nHuman = false; r.car._nFallback = false;
         remotes.delete(d.wire);
         r.hostAi = true; r.stale = false;
         aiRemotes.set(d.wire, r);
-        if (deps.announce) deps.announce("RIVAL DISCONNECTED", 2);
+        if (deps.announce) deps.announce(goneText(d.why), 2);
       } else handBackToAI(d.why || "peer_closed", d.wire);
     }
     function onPeerCaution(d, id, s) {   // EV.CAUTION
@@ -907,6 +916,8 @@ const NetPlay = (function () {
     });
 
 
+    // A friend who quit is not a fault: say which it was.
+    const goneText = (why) => (why === "bye" ? "RIVAL LEFT THE RACE" : "RIVAL DISCONNECTED");
     function handBackToAI(reason, id) {
       if (id == null) {
         // Whole session over: the host's AI poses stop coming, the local AI
@@ -916,6 +927,7 @@ const NetPlay = (function () {
       }
       const gone = id == null ? remoteList() : [remotes.get(id)].filter(Boolean);
       for (const r of gone) {
+        fileStandIn(r.car);
         r.car._nHuman = false; r.car._nFallback = false;
         deps.setCarRole(r.car, false, false);
         r.car.netInput = null;
@@ -925,7 +937,7 @@ const NetPlay = (function () {
       if (reason && gone.length && deps.announce) {
         deps.announce(role === "guest" && id == null
           ? "HOST LEFT — RIVALS NOW AI"
-          : "RIVAL DISCONNECTED", 2);
+          : goneText(reason), 2);
       }
     }
 
@@ -987,7 +999,7 @@ const NetPlay = (function () {
         peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
-        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null;   // gateLap / pending-fin / owner-penalty state, per race
+        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null; car._nStandIn = null;   // gateLap / pending-fin / owner-penalty / stand-in state, per race
         car._nSil = null; car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
@@ -1054,7 +1066,7 @@ const NetPlay = (function () {
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
       startSync.reset();
-      startSync.waitHost = role === "guest" && opts.awaitHost === true;
+      startSync.waitHost = role === "guest";   // every guest, qualifying or not (#16385 m2): the host's MODEL, or its dead link, ends it
       deps.netNow = null;
       active = true;
       broadcast(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch });
@@ -1086,6 +1098,7 @@ const NetPlay = (function () {
     // Comfortably past the host's own ARM_WAIT_MS ceiling, so this only ever
     // fires when that ceiling itself failed to produce a START.
     const HOLD_MAX_MS = ARM_WAIT_MS + 10000;
+    const LATE_MAX_MS = 600000;   // how long past a START may be: a race already running, not an absurd number
     const ARMED_RESEND_MS = 1000;
     const closeWhy = new Map();   // peer id -> why, for a close WE start on its behalf (close() itself reports "local")
 
@@ -1094,7 +1107,7 @@ const NetPlay = (function () {
     const startSync = {
       since: 0, saidAt: 0,          // host: when the ARMED wait began / last said who it waits for
       holdUntil: 0,                 // both roles: when we count down alone
-      waitHost: false,              // guest: the host is still on the qualifying sheet, so holdUntil has not begun (#16043 N2)
+      waitHost: false,              // guest: the host is still qualifying or loading, so holdUntil has not begun (#16043 N2, #16385 m2)
       deadline: 0,                  // host: when to stop waiting for ARMED
       armedSentAt: -Infinity,       // guest: when ARMED last went out (re-sent until START lands)
       // Guest: a START has been ACCEPTED this race. Keying the re-send below on
@@ -1145,9 +1158,10 @@ const NetPlay = (function () {
       if (session && !session.synced()) { startSync.held = { at: peerAt, hold }; return; }
       startSync.held = null;
       const at = session ? session.peerToLocal(peerAt) : peerAt;
-      // Generous both ways: the host's own lead is a countdown plus SETTLE_MS,
-      // and a late ARMED is told a moment already up to ARM_WAIT_MS past.
-      if (!Number.isFinite(at) || Math.abs(at - nowMs()) > HOLD_MAX_MS) return;
+      // Ahead, the host's own lead is a countdown plus SETTLE_MS. Behind, a guest very late to the grid is told
+      // the moment the host's race began, and must take it or its race clock is its own (#16385 m2).
+      const lead = at - nowMs();
+      if (!(lead <= HOLD_MAX_MS && lead >= -LATE_MAX_MS)) return;
       deps.netStart = { at, hold, now: nowMs };
       startSync.seen = true;
     }
@@ -1272,9 +1286,11 @@ const NetPlay = (function () {
       return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
     }
     // endRace, before classify: adopt each remote owner's ledger; a penalty only grows (#10267).
+    // A race that ends while a friend is silent files the stand-in's crossing too: nobody can come back now.
     function adoptOwnerPenalties(cars) {
       if (!active) return;
       for (const c of cars) {
+        fileStandIn(c);
         const o = ownerPenalty(c);
         if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
       }
@@ -1393,8 +1409,8 @@ const NetPlay = (function () {
       if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;
       deps.netNow = now;
-      // A guest that left the qualifying sheet first waits for as long as the host's link lives: the backstop
-      // would start it alone while the host was still driving its lap (#16043 N2).
+      // A guest on the grid first waits for as long as the host's link lives: the backstop would start it alone
+      // while the host was still driving its qualifying lap (#16043 N2) or loading the circuit (#16385 m2).
       if (!startSync.holdUntil && !startSync.waitHost) startSync.holdUntil = now + HOLD_MAX_MS;
       // pump() can deliver the close that ends a session — onClose removes it
       // from the map and may call stop() — so iterate a SNAPSHOT and re-check
@@ -1438,6 +1454,7 @@ const NetPlay = (function () {
       // Pose remotes FIRST. Host relay encodes r.car; if that write runs after
       // the snapshot, guests receive last tick's parked pose (or the grid
       // spawn) while this tick's interp sample sits unused.
+      let lost = false;   // a human rival heard before went quiet on this tick (goWire re-arms it: one word per silence)
       for (const map of _poseMaps) for (const r of map.values()) {
         // SILENCE: past STALE_MS the local AI drives the car (owns() is false
         // for it) instead of it standing on the line; a newer pose brings it back.
@@ -1449,7 +1466,7 @@ const NetPlay = (function () {
         // would hold finishDelay to the 360 s/lap cap. Past the same bound as the start's own backstop
         // it is the local AI's, and a packet still brings it back.
         const quiet = now - r.heardAt > (r.hostAi || r.everHeard ? STALE_MS : HOLD_MAX_MS);
-        if (quiet !== r.stale) { if (quiet) goLocal(r); else goWire(r); }
+        if (quiet !== r.stale) { if (quiet) { goLocal(r); if (!r.hostAi && r.everHeard) lost = true; } else goWire(r); }
         if (r.stale) continue;
         // A retired car stays where retireCar / the LAP event parked it. Posing
         // from a leftover aged packet (or a host that still relays — #4270) would
@@ -1473,6 +1490,8 @@ const NetPlay = (function () {
           c._nOk = false;
         }
       }
+      // After the loop: a guest whose host goes quiet loses every rival on one tick, and hears it once.
+      if (lost && deps.announce) deps.announce("RIVAL SIGNAL LOST", 2);
 
       // Compare scalars before the cadence gate; history is copied only when
       // sending. A fitted set, pending choice or flag verdict is a phase too.

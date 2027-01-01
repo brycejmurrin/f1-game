@@ -44,7 +44,7 @@ window.ScrollFade = (function () {
     // scrolls when the door column outgrows a short / high-scale window.
     "#overlay", "#menu-buttons",
     // The circuit picker's flag strip and its toolbar: sideways scrollers.
-    "#sel-tracks", "#sel-track-filter",
+    "#sel-tracks", "#sel-track-filter", "#sel-preview-info",
     ".dh-tabs", ".dh-pick-years", ".dh-split-L", "#pm-settings-index", ".lt-tabs", ".cs-tab-row",
     // Compact stacked garage flattens .cs-tab-row (display: contents); the
     // sideways scroller is #cs-tabs itself. Without this id the strip had no

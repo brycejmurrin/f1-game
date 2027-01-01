@@ -112,6 +112,34 @@ test("REWIND mid-lap: the rest of the lap earns no medal and saves nothing; a fu
   assert.deepEqual([r.value, r.lapS, r.medal, r.clean], [at(plan).kmh, at(plan).lapS, "gold", true]);
 });
 
+test("RETRY within the first 10 m clears the charge guide ledger (#16220 U4)", async () => {
+  const r = await chargeDrill({ planBefore: ["save", "deploy", "manual"] });
+  try {
+    assert.ok(r.retry());
+    const guide = r.host.guide();
+    const G = r.G, p = G.player, doc = r.g.sandbox.document;
+    r.EnergyPlan.setPlan(["deploy", "deploy", "deploy"]);
+    let clock = 0;
+    r.g.sandbox.performance.now = () => (clock += 150);
+    assert.ok(driveUntil(r, () => p.prog > 30, 30), "a short run inside the first 10 m after a rewind");
+    p.deploying = true;
+    p._secIdx = 0;
+    const eBefore = p.energy;
+    for (let i = 0; i < 6; i++) { p.energy = eBefore - 0.02 * (i + 1); G.raceT += 0.05; guide.draw(); }
+    const readout = () => doc.getElementById("learn-charge-guide").children[1].children[1];
+    const afterLap = readout().textContent;
+    assert.ok(afterLap && afterLap.includes("deploy -"), "the live ledger recorded deployment before RETRY: " + afterLap);
+    const beforeT = G.raceT;
+    assert.ok(r.retry());
+    assert.ok(G.raceT < beforeT, "raceT rewound on RETRY");
+    clock = 10_000;
+    guide.draw();
+    const fresh = readout().textContent;
+    const zeroStrip = "S1 · deploy +0.00 · brake +0.00 · coast +0.00 · part +0.00 MJ";
+    assert.equal(fresh, zeroStrip, "ledger reset on raceT rewind, not only on prog drop");
+  } finally { r.close(); }
+});
+
 test("a plan chip on the live card cycles the sector's policy: MANUAL -> DEPLOY -> SAVE -> MANUAL", () => {
   const doc = run.g.sandbox.document, chip = doc.getElementById("learn-charge-s2");
   assert.ok(chip, "the card's S2 chip");

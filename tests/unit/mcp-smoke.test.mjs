@@ -370,7 +370,7 @@ test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-stri
   fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
   fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), "// stub\n");
   fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
-  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "{}");
+  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), '{"ok":true}');
   const base = Math.floor(Date.now() / 1000);
   fs.utimesSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), base, base + 60);
   fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
@@ -381,6 +381,40 @@ test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-stri
   const r = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "skip-test", fixture], { encoding: "utf8", timeout: 5000 });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(/^mcp-smoke: skipped/m.test(r.stdout), true);
+});
+
+test("ensure-mcp-ready re-runs mcp-smoke when cached json has ok:false or a launch input is newer (#16250)", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-fail-cache-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(fixture, "tools/mcp"), { recursive: true });
+  fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
+  fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), `
+    import fs from "node:fs";
+    fs.writeFileSync(new URL("../../artifacts/logs/mcp-smoke.json", import.meta.url), JSON.stringify({ ok: true, ran: true }));
+    console.log("mcp-smoke ok");
+  `);
+  fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, ".mcp.json"), "{}\n");
+  const stamp = path.join(fixture, "artifacts/logs/mcp-smoke.json");
+  fs.writeFileSync(stamp, '{"ok":false}');
+  const base = Math.floor(Date.now() / 1000);
+  fs.utimesSync(stamp, base, base + 60);
+  fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, ".mcp.json"), base, base);
+  const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
+  const runAt = source.indexOf("run_mcp_smoke() {");
+  const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+  const failRun = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "fail-cache-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(failRun.status, 0, failRun.stderr + failRun.stdout);
+  assert.deepEqual(JSON.parse(fs.readFileSync(stamp, "utf8")), { ok: true, ran: true }, "ok:false cache must not skip");
+  // Touching a tracked launch input newer than a passing cache invalidates it too.
+  fs.writeFileSync(stamp, '{"ok":true}');
+  fs.utimesSync(stamp, base, base + 60);
+  fs.utimesSync(path.join(fixture, ".mcp.json"), base, base + 120);
+  const inputRun = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "input-mtime-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(inputRun.status, 0, inputRun.stderr + inputRun.stdout);
+  assert.deepEqual(JSON.parse(fs.readFileSync(stamp, "utf8")), { ok: true, ran: true }, "newer .mcp.json must invalidate cache");
 });
 
 test("bootstrap preserves machine-readable smoke evidence separately from console output", () => {
@@ -789,6 +823,55 @@ test("a node entry that fails to load still gets the npm install hint", () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /ERR_MODULE_NOT_FOUND/);
   assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
+});
+
+test("apex-tools-mcp.sh resolves symlinks when launched from another directory", () => {
+  const dir = mkTmpDir("apex-sym-");
+  const link = path.join(dir, "apex-tools-mcp.sh");
+  fs.symlinkSync(SH, link);
+  const r = spawnSync("bash", [link, "help"], {
+    cwd: dir, encoding: "utf8", timeout: 30_000, env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+// stderr goes to a FILE: with a pipe, spawnSync itself waits for the filter to close it and hides an early exit.
+test("apex-tools-mcp.sh exits only after the whole stderr is forwarded, and removes its temp dir", () => {
+  const root = mkTmpDir("apex-err-");
+  const bin = path.join(root, "bin"), tmp = path.join(root, "tmp");
+  for (const d of [bin, tmp, path.join(root, "tools/mcp")]) fs.mkdirSync(d, { recursive: true });
+  for (const f of ["apex-tools-mcp.sh", "mcp-preflight.sh"]) {
+    fs.copyFileSync(path.join(ROOT, "tools/mcp", f), path.join(root, "tools/mcp", f));
+  }
+  fs.mkdirSync(path.join(root, "node_modules/sharp"), { recursive: true });
+  fs.writeFileSync(path.join(root, "node_modules/.package-lock.json"), "{}");
+  fs.writeFileSync(path.join(root, "tools/mcp/apex-tools-mcp.mjs"),
+    'console.log("out"); for (let i = 0; i < 50; i++) console.error(`line ${i}`); process.exitCode = 7;\n');
+  const shim = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const launch = () => {
+    const errFile = path.join(root, "stderr.txt");
+    const fd = fs.openSync(errFile, "w");
+    try {
+      const r = spawnSync("bash", [path.join(root, "tools/mcp/apex-tools-mcp.sh")], {
+        encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", fd],
+        env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, APEX_MCP_PREFLIGHT_SECS: "0" },
+      });
+      return { ...r, err: fs.readFileSync(errFile, "utf8") };
+    } finally { fs.closeSync(fd); }
+  };
+  const realAwk = execFileSync("sh", ["-c", "command -v awk"], { encoding: "utf8" }).trim();
+  shim("awk", `sleep 1\nexec "${realAwk}" "$@"`);
+  const ok = launch();
+  assert.equal(ok.status, 7, ok.err);
+  assert.equal(ok.stdout, "out\n");
+  assert.equal(ok.err, Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join(""));
+  assert.deepEqual(fs.readdirSync(tmp), [], "temp dir left after a normal exit");
+
+  shim("mkfifo", "exit 1");
+  const failed = launch();
+  assert.notEqual(failed.status, 0);
+  assert.equal(failed.stdout, "", "node must not start without its stderr pipe");
+  assert.deepEqual(fs.readdirSync(tmp), [], "temp dir left after a failed mkfifo");
 });
 
 // SKIP-OK: the test uses Linux ps to identify the wrapper's direct child.

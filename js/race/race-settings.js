@@ -17,6 +17,11 @@ const RaceSettings = (function () {
   // fixed ids). It stages "dusk" plus the stored opt-in apex26.sunsetArc that Atmosphere reads; sunset-progress.test pins
   // "sunset" / "sunsetArc" to SunsetProgress.TIME_ID / STORE_KEY (a lazy global).
   const RS_TIME_SOLO = RS_TIME.concat([["sunset", "SUNSET → NIGHT"]]);
+  // DEFAULT names the time it resolves to on this circuit (#16156); the stored id stays "default".
+  function timeOpts(def, solo) {
+    const label = def?.night ? I18n.t("raceSettings.time.defaultNight", null, "DEFAULT (NIGHT)") : I18n.t("raceSettings.time.defaultDay", null, "DEFAULT (DAY)");
+    return (solo ? RS_TIME_SOLO : RS_TIME).map((o) => (o[0] === "default" ? ["default", label] : o));
+  }
   const RS_DIFF = [["easy", "EASY"], ["normal", "NORMAL"], ["hard", "HARD"]];
   // AI PACE (js/physics/ai-band.js): SCRIPTED = fixed car/driver pace (default);
   // CATCH-UP = legacy gap-to-player rubber band. Opt-in so fair racing ships.
@@ -309,7 +314,7 @@ const RaceSettings = (function () {
       $("rs-mixed").hidden = tt;
       SettingRow.paint("rs-mixed", G.raceChangeable ? "mixed" : "stable", RS_CONDITIONS);
       paintForecast(tt);
-      SettingRow.paint("rs-time", rsTime(), soloGp() ? RS_TIME_SOLO : RS_TIME);
+      SettingRow.paint("rs-time", rsTime(), timeOpts(Tracks.LIST[trackIdx], soloGp()));
       SettingRow.disable("rs-time", !!daily);
       $("rs-diff").hidden = tt;
       SettingRow.paint("rs-diff", G.difficulty, RS_DIFF);
@@ -354,8 +359,6 @@ const RaceSettings = (function () {
       paintPlan(tt, raceLaps);
       const matched = paintPresetState(full);
       paintPocket();
-      paintFolds();
-      paintHelpDisclosures();
       // Title after preset match: FULL WEEKEND + START QUALIFYING → header
       // names the weekend (CTA already says START QUALIFYING above).
       const rsTitle = $("dlg-racesettings");
@@ -366,6 +369,8 @@ const RaceSettings = (function () {
           netRoom, practice, timeTrial: tt, matched, qualifies,
         });
       }
+      paintFolds();
+      paintHelpDisclosures();
       const summary = $("rs-summary");
       if (summary) {
         const track = Tracks.LIST[trackIdx];
@@ -410,7 +415,12 @@ const RaceSettings = (function () {
       const vals = priority.map((id) => rows.find((r) => r.id === id))
         .filter(Boolean).map((r) => {
           const label = r.querySelector(".tune-label");
-          return (label ? label.textContent.trim() + ": " : "") + foldValue(r);
+          const dep = label?.querySelector?.("[data-dep-reason]");
+          let labelText = label ? label.textContent.trim() : "";
+          if (dep && dep.textContent && labelText.endsWith(dep.textContent.trim())) {
+            labelText = labelText.slice(0, -dep.textContent.trim().length).trim();
+          }
+          return (labelText ? labelText + ": " : "") + foldValue(r);
         }).filter(Boolean).slice(0, 2);
       // ONE STRING, like every other summary in the shell ("HUD · ON · STANDARD",
       // "FEEL · NORMAL"). Not a name span plus a value span: the component is

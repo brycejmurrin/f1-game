@@ -523,6 +523,10 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   paint();
   assert.ok(writes.length > painted, "a real career change still repaints");
   assert.equal(nodes["mb-career-sub"].textContent, "YOU · FERRARI · 2027 R3  ·  2 SAVED");
+  careerRow.flavour = "myteam";
+  careerRow.team = "myteam";
+  paint();
+  assert.equal(nodes["mb-career-sub"].textContent, "MY TEAM · 2027 R3  ·  2 SAVED");
 });
 
 test("Daily history populates the Saves and Data blueprint, keeps classes separate and tolerates damaged saves", () => {
@@ -622,6 +626,49 @@ test("CONTINUE with a career hint resumes through openCareer, not the daily pick
   nodes["mb-continue"]._apexContinue = { kind: "daily" };
   nodes["mb-continue"].onclick();
   assert.deepEqual(routes, ["career", "picker:daily"]);
+});
+
+test("CONTINUE with a saved time-trial lap starts that time trial in one tap; without a time it opens the picker (#16327)", () => {
+  const log = [], timers = [], hidden = { v: false };
+  const btn = { id: "mb-continue", hidden: false, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute: () => null,
+    closest: () => (hidden.v ? {} : null) };
+  const sub = { textContent: "", previousSibling: { nodeType: 3, nodeValue: "CONTINUE " } };
+  const ctx = vm.createContext({ Log: { info() {} }, setTimeout: (fn) => { timers.push(fn); }, Career: { data: () => null },
+    Tracks: { SEASON: [], LIST: [{ id: "bahrain" }, { id: "monza" }] }, SeasonCal: { hasProgress: () => false, rounds: () => 24 } });
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  vm.runInContext("TitleMenu.create", ctx)({
+    $: (id) => ({ "mb-continue": btn, "mb-continue-sub": sub })[id] || null, store: { raw: () => null },
+    daily: { plan: () => ({ trackName: "Monza", weather: "dry" }), liveStreak: () => 0, stop() {} },
+    openCareerSlots() {}, openCareer() {},
+    openTimeTrialPicker(o) { log.push((o.kind === "session" ? "tt:" : o.kind + ":") + o.track); }, startRace() { log.push("start"); },
+    buildSelect() { log.push("select"); },
+  })["refresh"]();
+  const tap = (session) => { log.length = 0; btn._apexContinue = { kind: "session", session }; try { btn.onclick(); } catch (e) { log.push("threw " + e.message); } };
+  hidden.v = true;   // a phone swaps the screen at once: the start stays in the tap
+  tap({ trackId: "monza", session: "tt", time: 94.2 });
+  assert.deepEqual(log, ["tt:monza", "start"]);
+  hidden.v = false;   // a view transition: no start until the title is hidden (#14360)
+  tap({ trackId: "monza", session: "tt", time: 94.2 });
+  assert.deepEqual(log, ["tt:monza"]);
+  timers.shift()();
+  assert.deepEqual(log, ["tt:monza"]);
+  hidden.v = true; timers.shift()();
+  assert.deepEqual(log, ["tt:monza", "start"]);
+  assert.equal(timers.length, 0);
+  tap({ trackId: "monza", session: "tt", time: null });
+  assert.deepEqual(log.filter((x) => x === "start"), [], "a save with no time stages only: " + log);
+  tap({ trackId: "gone", session: "tt", time: 90 });
+  assert.deepEqual(log.filter((x) => x === "start"), [], "a circuit this build lacks starts nothing: " + log);
+});
+
+test("a one-tap time trial stages its four dry laps first; a Daily or a shared lap keeps the sheet's own staging (#16327)", () => {
+  const src = gameSource().match(/openTimeTrialPicker: (\(request\) => .*),$/m)[1];
+  const log = [];
+  const open = vm.runInNewContext("(" + src + ")", { openTimeTrial: (daily, r) => log.push("open:" + daily + ":" + r.track), raceSettings: { stageDraft: () => log.push("stage") } }, { filename: absSrc(GAME_REL) });
+  open({ kind: "session", track: "monza" });
+  assert.deepEqual(log, ["open:false:monza", "stage"], "the circuit first: the draft is keyed by it");
+  log.length = 0; open({ kind: "daily" }); open({ kind: "lap", track: "spa" });
+  assert.deepEqual(log, ["open:true:undefined", "open:false:spa"]);
 });
 
 // #9046: the home-door rules are ranges over every landscape phone window, never one exact size.

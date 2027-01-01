@@ -3398,12 +3398,12 @@ test("#5739 row 3: PlatformSession pauses a running SOLO race under the ALLOW ca
     netPlay: { active: () => false },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
   const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
-    ensureNet: () => Promise.resolve(true), setPaused: (p, why) => { pauses.push([p, why]); G.paused = p; },
+    ensureNet: () => Promise.resolve(true), starting: false, setPaused: (p, why) => { pauses.push([p, why]); G.paused = p; },
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) { const h = { options, cancel() {} }; hosts.push(h); return h; } },
   });
   loadPairingUI(context);
   vm.runInContext(read("js/ui/platform-session.js"), context, { filename: absSrc("js/ui/platform-session.js") });
-  vm.runInContext("PlatformSession.create(G, { ensureNet, setPaused }).wirePhone();", context);
+  vm.runInContext("PlatformSession.create(G, { ensureNet, setPaused, netStarting: () => starting }).wirePhone();", context);
   G.$("pm-phonepad").onclick(); await settle();
   assert.equal(hosts.length, 1);
   const asking = hosts[0].options.asking;
@@ -3416,6 +3416,8 @@ test("#5739 row 3: PlatformSession pauses a running SOLO race under the ALLOW ca
   G.paused = false; G.state = "menu"; asking();
   G.state = "race"; G.netPlay.active = () => true; asking();
   assert.equal(pauses.length, 2, "a menu or a VS FRIEND race is never paused");
+  G.netPlay.active = () => false; context.starting = true; asking();
+  assert.equal(pauses.length, 2, "nor a friend race still building, before NetPlay starts (#16304)");
 });
 
 test("#5739 row 4: a pad that SUSPENDS (page going away) is re-hosted on the same code; a plain close is still final", async () => {
@@ -3768,10 +3770,11 @@ test("the phone's surface follows the game's screen from the first frame it is a
 
 test("PlatformSession: the desktop's title door PHONE CONTROLLER opens Settings › CONTROLS and starts the pairing once", async () => {
   const elements = new Map(), hosts = [], pages = [];
+  let enter = null;
   const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode(i) { this.camMode = i; },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
   const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
-    openSettingsPage: (p) => pages.push(p),
+    openSettingsPage: (p) => pages.push(p), setTimeout, SettingsNav: { onEnter: (fn) => { enter = fn; } },
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) { const h = { cancelled: 0, options, cancel() { h.cancelled++; } }; hosts.push(h); return h; } },
   });
   loadPairingUI(context);
@@ -3779,14 +3782,22 @@ test("PlatformSession: the desktop's title door PHONE CONTROLLER opens Settings 
   vm.runInContext("PlatformSession.create(G, { ensureNet: () => Promise.resolve(true), openSettingsPage }).wirePhone();", context);
   const door = G.$("mb-steerphone");
   assert.equal(typeof door.onclick, "function", "the title door is wired");
+  let scrolls = 0;
+  const task = () => new Promise((r) => setTimeout(r));
+  G.$("pm-phonepad").scrollIntoView = () => { scrolls++; };
   door.onclick(); await settle();
+  enter("home"); await task();
+  assert.equal(scrolls, 0, "no scroll while the CONTROLS page is still loading");
+  enter("controls"); await task();
+  assert.equal(scrolls, 1, "it scrolls the pairing button into view once the page has entered");
+  enter("controls"); await task();
+  assert.equal(scrolls, 1, "a later visit to CONTROLS keeps its own scroll");
   assert.deepEqual(pages, ["controls"], "it opens the CONTROLS page");
   assert.equal(hosts.length, 1, "and starts the pairing: the code and QR are up");
   assert.equal(G.$("pm-phonepad").textContent, "STOP PAIRING");
   door.onclick(); await settle();
   assert.equal(hosts.length, 1, "a second click shows the running pairing, it does not restart it");
   assert.equal(hosts[0].cancelled, 0);
-
 });
 
 test("host(): decision B — the first phone on a code this screen just minted steers with no ALLOW; an old code still asks", async () => {

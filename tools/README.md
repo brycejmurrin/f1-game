@@ -217,6 +217,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/train-size.mjs** | Merge-train sizing: per-car red risk, risk-budget packing, stacked trains with rebuild-above-red, eject+continue. | dispatcher |
 | **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | — |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
+| **ci/unit-entry.mjs** | Entry file tooling-fast runs each unit file through, so a file that throws while loading fails by name. | — |
 | **ci/unowned-check.mjs** | One line per PR: head sha, draft, labels, and non-plain config paths. Read-only. | fleet |
 | **ci/vendor-doctor.mjs** | Vendor doctor, reads only: per vendor (Claude, Cursor, Codex, Grok) CLI, sign-in, key state and the next fix. | — |
 | **ci/verification-receipt.mjs** | Source-bound evidence for ordinary local verification; never a landing permission. | — |
@@ -950,7 +951,7 @@ No header comment in JSON, so the "read by" column is derived from which tools a
 | **gen/blender/crew-actions.json** | `gen/blender/crew-choreo.py`, `tests/unit/garage-crew-choreo.test.mjs` |
 | **gen/voice-corpus.json** | `gen/voice-corpus.mjs`, `gen/voicepack.mjs`, `tests/unit/voice-pack.test.mjs` |
 | **lighting/look-survey-n10.json** | `lighting/look-survey-n10.mjs`, `tests/unit/cdmcp-measure.test.mjs` |
-| **mcp/apex-tools-mcp.json** | `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
+| **mcp/apex-tools-mcp.json** | `env/ensure-mcp-ready.sh`, `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
 | **mcp/browserstack.mcp.json** | `mcp/browserstack-mcp.sh`, `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
 | **mcp/js-debugger-mcp.json** | `tests/unit/js-debugger-transport.test.mjs` |
 | **perf/baselines/hot-bench.json** | `perf/hot-bench.mjs`, `tests/unit/perf-hot-bench.test.mjs` |

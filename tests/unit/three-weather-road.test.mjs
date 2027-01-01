@@ -1,4 +1,5 @@
 // CPU uniforms and Three.js node builders. Rendered contrast needs an actual camera.
+import { tlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -69,8 +70,9 @@ test("directional air follows the shower, dust washes out, and road fill clears 
   const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1] };
   const weatherStyle = { windX: 0, windZ: 0, offsetX: 0, offsetZ: 0, mist: 1, shaft: 0, mistBase: 0,
     tintR: 1.2, tintG: 1, tintB: 0.8, dust: 0.5, humidity: 0.75, front: 0.5, night: 0,
-    curtainX: 0, curtainZ: -1, curtain: 0.25, bearingX: 1, bearingZ: 0 };
+    curtainX: 0, curtainZ: -1, curtain: 0.25, bearingX: 1, bearingZ: 0, side: 0.4 };
   lit.updateFrame({ ...frame, weatherStyle });
+  assert.deepEqual(lit.uniforms.sideLight.value.toArray(), [0.4, 0]);
   assert.deepEqual(hazeFlow.value.toArray(), [0.25, -0.25, 0.75, 0.5]);
   assert.deepEqual(aerosol.value.toArray(), [1.2, 1, 0.8, 0]);
   assert.deepEqual(nightSpill.value.toArray(), [0, 0]);
@@ -91,6 +93,7 @@ test("directional air follows the shower, dust washes out, and road fill clears 
   lit.updateFrame(frame);
   assert.deepEqual(aerosol.value.toArray(), [1, 1, 1, 0]);
   assert.deepEqual(nightSpill.value.toArray(), [0, 0]);
+  assert.deepEqual(lit.uniforms.sideLight.value.toArray(), [0, 0]);
   assert.deepEqual(hazeFlow.value.toArray(), [0, 0, 0, 0]);
 });
 
@@ -193,4 +196,109 @@ test("ground bounce is independent of zenith light and clears for the next unsty
   }
   lit.updateFrame(frame);
   for (const v of [u.skyZenith, u.skyHorizon, u.ambSky, u.ambGround]) assert.deepEqual(v.value.toArray(), neutral);
+});
+
+test("wet sky reflection uses road metres and forgets the tunnel on a track change", () => {
+  const shader = makeLit();
+  const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1], wetness: 1 };
+  shader.updateFrame({ ...frame, weatherStyle: { boreStart: 1500, boreEnd: 1750, windX: 0, windZ: 0, offsetX: 0, offsetZ: 0 } });
+  assert.deepEqual(shader.uniforms.bore.value.toArray(), [1500, 1750]);
+  shader.updateFrame(frame);
+  assert.deepEqual(shader.uniforms.bore.value.toArray(), [0, 0]);
+});
+
+// Verify camera-relative sky and ground light at selected corners without changing night brightness.
+// Space apexes apart on a straight to isolate each camera envelope.
+for (const [id, bright, shaded] of [
+  ["spa", [4], [2]], ["suzuka", [3, 5], [4, 6]], ["zandvoort", [3, 14], []],
+  ["monza", [], [6, 7]], ["silverstone", [13], [11]],
+]) test(`${id} corner light follows the camera and preserves neutral luminance`, () => {
+  const turns = Array.from({ length: 14 }, (_, i) => (i + 1) / 16);
+  const track = { def: { id, turns }, n: 16, total: 8000, px: Array.from({ length: 16 }, (_, i) => i * 500), pz: Array(16).fill(0) };
+  const G = { track, camEye: [0, 2, 0], frameSky: { cloud: 0.8 }, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  function at(turn, distance) {
+    G.camEye[0] = track.px[turn];
+    G.camEye[2] = distance;
+    return { ...weatherStyle() };
+  }
+  for (const turn of [...bright, ...shaded]) {
+    for (const sky of [{}, { stratus: 1 }, { firstLight: 1 }, { lastLight: 1 }]) {
+      G.frameSky = { cloud: 0.8, ...sky };
+      const far = at(turn, 400), near = at(turn, 70), apex = at(turn, 0);
+      for (const k of ["side", "shaft"]) {
+        const sign = bright.includes(turn) ? 1 : -1;
+        assert.ok(sign * (apex[k] - near[k]) > 0 && sign * (near[k] - far[k]) > 0);
+      }
+      for (const lobe of ["high", "low", "earth"]) {
+        const [r, g, b] = ["R", "G", "B"].map(c => apex[lobe + c]);
+        assert.ok([r, g, b].every(c => c >= 0.5 && c <= 1.5));
+        assert.ok(Math.abs(0.2126 * r + 0.7152 * g + 0.0722 * b - 1) < 1e-12);
+        assert.notEqual(r, far[lobe + "R"]);
+      }
+      assert.deepEqual(at(turn, 400), far);
+    }
+    G.frameSky = { cloud: 0.8, stars: 1 };
+    assert.deepEqual(at(turn, 0), at(turn, 400));
+  }
+});
+
+test("Monaco returns wet-night light to the road and clears it on weather and track changes", () => {
+  const G = { track: { def: { id: "monaco" } }, frameSky: { stars: 1 }, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const dry = weatherStyle().roadFill;
+  G.frameSky.dampAir = 1;
+  assert.ok(weatherStyle().roadFill > dry);
+  G.frameSky.dampAir = 0;
+  assert.equal(weatherStyle().roadFill, dry);
+  G.track = { def: { id: "singapore" } };
+  const street = weatherStyle().roadFill;
+  G.frameSky.dampAir = 1;
+  assert.equal(weatherStyle().roadFill, street);
+});
+
+test("Paul Ricard fills gaps between lamps only under the selected night skies", () => {
+  const G = { track: { def: { id: "paul_ricard" } }, frameSky: {}, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const road = (sky) => {
+    G.frameSky = sky;
+    return weatherStyle().roadFill;
+  };
+  const dry = road({ stars: 1 });
+  const wet = road({ stars: 1, dampAir: 1 });
+  const overcast = road({ stars: 1, stratus: 1 });
+  const fog = road({ stars: 1, fogBank: 1 });
+  assert.ok(wet > overcast && overcast > fog && fog > dry);
+  assert.equal(road({ dampAir: 1, stratus: 1, fogBank: 1 }), road({}));
+  assert.equal(road({ stars: 1 }), dry);
+});
+
+test("Brands Hatch dawn return fades with clear sky and resets on a circuit change", () => {
+  const G = { track: { def: { id: "brands_hatch" } }, frameSky: {}, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const road = (sky) => {
+    G.frameSky = sky;
+    return weatherStyle().roadFill;
+  };
+  const clear = road({ firstLight: 1 });
+  const wet = road({ firstLight: 1, dampAir: 1 });
+  assert.ok(clear > wet);
+  assert.ok(Math.abs(road({ firstLight: 1, dampAir: 0.5 }) - (clear + wet) / 2) < 1e-8);
+  assert.equal(road({ firstLight: 1, rainBand: 0.5, stratus: 0.5 }), wet);
+  assert.equal(road({ firstLight: 1, rainBand: 1, stormFront: 1 }), wet);
+  assert.equal(road({}), 0);
+  G.track = { def: { id: "spa" } };
+  assert.equal(road({ firstLight: 1 }), wet);
+});
+
+test("Baku returns extra pavement light in night fog and releases it when fog clears", () => {
+  const G = { track: { def: { id: "baku" } }, frameSky: { stars: 1 }, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const dry = weatherStyle().roadFill;
+  G.frameSky.fogBank = 1;
+  assert.ok(Math.abs(weatherStyle().roadFill - dry - 0.018) < 1e-8);
+  G.frameSky = { fogBank: 1 };
+  assert.equal(weatherStyle().roadFill, 0);
+  G.frameSky = { stars: 1 };
+  assert.equal(weatherStyle().roadFill, dry);
 });

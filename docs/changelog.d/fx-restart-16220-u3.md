@@ -1,0 +1,1 @@
+Fixed: A race restart no longer spikes rain streaks from leftover camera motion, and a lap-zero restart with the same car clears visor grime again (#16220).

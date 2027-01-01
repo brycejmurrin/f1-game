@@ -144,6 +144,12 @@ var RaceEngineer = (function () {
 
     function lapBucket(n) { return n == null ? "" : n >= 3 ? "far" : String(n); }
 
+    /** The car still has to run a second dry compound. */
+    function owesSecond(c) {
+      const pits = G.pits;
+      return !!(pits && pits.twoCompoundApplies && pits.twoCompoundApplies() && SportingRegs.compoundShort(c.tyreLog));
+    }
+
     /** Clear a car's engineer state. Called from gridUp with the rest. */
     function reset(c) { if (c) c._eng = null; if (c && c.local && typeof Forecast !== "undefined") Forecast.publish(null); }
 
@@ -151,7 +157,7 @@ var RaceEngineer = (function () {
     const WET = ["wet", "rain", "storm"];   // the arc stages that bring RAIN ("RAIN IN n LAPS"): snow has no rainfall and no arc draws it (#15137)
     const TREAD_WORD = ["SLICKS", "INTERS", "WETS"];   // TyreModel.treadFor's 0 / 1 / 2
     // How long after the road turns inter-wet "RAIN IS HERE" is still news, and the forecast's re-read clock.
-    const HERE_S = 45, FC_S = 0.5;
+    const HERE_S = 45, HERE_EARLY_S = 0.25, FC_S = 0.5;
     const NO_FC = Object.freeze({});
     // The lap estimate before the car has a lap of its own: Monza measured ~130 s on 5793 m in the VM (~45 m/s).
     const FALLBACK_MPS = 45;
@@ -330,10 +336,12 @@ var RaceEngineer = (function () {
       // …nor to one on the LAST lap (a qualifying lap is lapsTarget 1): a stop
       // there costs a place for nothing, and "BOX FOR WETS" with the flag in
       // sight is the one call that must not be obeyed.
-      // A lapped car's last lap starts when the leader takes the flag, a lap
-      // before its own counter says so.
+      // A lapped car's last lap ends at its first crossing after the leader's
+      // flag, a lap or more before its own counter says so (#16150): from the
+      // start of that lap only a car owing its second compound has a stop (#16243).
+      const laps2go = AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total);
       const finalLap = (lapsTarget > 0 && (c.lap || 0) >= lapsTarget) || (!!cars && anyFlagged(cars));
-      const noStop = armed || finalLap;
+      const noStop = armed || finalLap, noBox = noStop || (lapsTarget > 0 && laps2go <= 1 && !owesSecond(c));
       if (armed) b.undercut = null;   // our own stop answers the undercut: never "BOX NOW" on the out-lap
       // "Rain in N laps" needs a lap estimate and the arc is in SECONDS. The
       // driver's own last lap is the only honest converter: a fixed guess would
@@ -361,7 +369,8 @@ var RaceEngineer = (function () {
       // UNDERCUT — a rival BEHIND, inside pit loss plus two seconds, whose stop
       // count rose since the last tick (remembered per rival in the bag).
       const plan = c.pitPlan, done = c.pitStops || 0;
-      const nextAt = plan ? plan.lapsAt[done] : null;
+      // A stop on or past the car's own last lap is never made (#16161, as PitStrategy.planInfo), unless it owes its second compound.
+      const planned = plan ? plan.lapsAt[done] : null, nextAt = lapsTarget > 0 ? AiPitWall.stopLap(planned, laps2go, c, owesSecond) : planned;
       const nextCls = plan ? plan.seq[done + 1] : null;
       // The letter the crew will FIT (PitLane.nextCode), not the plan's own: the
       // call said "BOX BOX BOX — H" while AUTO bolted on an M.
@@ -379,12 +388,8 @@ var RaceEngineer = (function () {
       const v = Math.max(1, c.speed || 1), lap = c.lap || 0;
       // the gap's divisor: the HUD's floor (0.26 x vTop), so a car at a standstill reads the same gap
       const vg = Math.max(c.speed || 0, (G.vTop?.() ?? 80) * .26);
-      // toFlag: a lapped car's count ends at the leader's flag (#16150); on the grid (lap 0) it is the race, not one more.
-      const toFlag = Math.min(lapsTarget || 0, AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total));
-      // A stop on or past that last lap is never made (#16161, as PitStrategy.planInfo), unless the car owes its second compound.
-      const pastFlag = nextAt != null && lapsTarget > 0 && Math.max(0, nextAt - Math.max(1, lap)) + 1 >= toFlag
-        && !(pits && pits.twoCompoundApplies && pits.twoCompoundApplies() && SportingRegs.compoundShort(c.tyreLog));
-      const lapsToStop = !noStop && nextAt != null && !pastFlag ? nextAt - lap : null;
+      const toFlag = Math.min(lapsTarget || 0, laps2go);   // on the grid (lap 0) it is the race, not one more
+      const lapsToStop = !noStop && nextAt != null ? nextAt - lap : null;
       const lossM = pit && pit.lossS != null ? pit.lossS * (lapS > 0 && G.track ? G.track.total / lapS : v) : 0;
       let ahead = null, aheadGap = Infinity, threat = null, threatGap = Infinity, rejoin = lapsToStop === 1 && lossM > 0 ? "" : null, rejoinProg = Infinity;
       // THE THREAT is HudStrategy.behindThreat, the STRATEGY panel's COVER rule (#14135 P6): one predicate,
@@ -418,7 +423,7 @@ var RaceEngineer = (function () {
         }
         if (prev !== now) b.stops.set(o, now);
       }
-      if (b.undercut && !noStop) rivalBoxed = b.undercut.code;
+      if (b.undercut && !noBox) rivalBoxed = b.undercut.code;
       // Every field written, in the literal's old order (callFor reads them all).
       out.wear = wear; out.step = step;
       out.lap = c.lap || 0;
@@ -442,7 +447,7 @@ var RaceEngineer = (function () {
       out.outLap = (c.lap || 0) - (c.tyreLap0 || 0) <= OUTLAP_LAPS;
       // Nothing about stopping is worth saying to a driver who has already
       // called one — the banner said BOX THIS LAP when they pressed it.
-      out.wrongTread = !noStop && (c.tyre.tread || 0) !== wantTread;
+      out.wrongTread = !noBox && (c.tyre.tread || 0) !== wantTread;
       out.oneCompound = !noStop && !!(pits && pits.compoundDue && pits.compoundDue(c));
       // The discount itself is PitStrategy.cheapStop, the panel's and the pit cue's rule (#14993).
       // The estimate includes lane travel and stationary service time — it is
@@ -453,9 +458,9 @@ var RaceEngineer = (function () {
       // does not need, however cheap.
       const stopDue = lapsToStop != null
         || (out.setLaps != null && lapsTarget > 0 && out.setLaps + 0.5 < toFlag);
-      out.cheapStop = !noStop && stopDue && b.cheap;
+      out.cheapStop = !noBox && stopDue && b.cheap;
       out.wet = wantTread > 0;
-      out.noStop = noStop; out.finalLap = finalLap;
+      out.noStop = noBox; out.finalLap = finalLap;
       const byKind = (fc && b.fcKinds) || NO_FC;   // built once per forecast read (forecastFor), not per step
       out.fc = byKind;
       out.wantTread = wantTread;
@@ -475,11 +480,11 @@ var RaceEngineer = (function () {
       // "IT'S DRYING" waits for a change that has started: a late one (arc.t < 0) is only a forecast.
       out.dryInLaps = !noStop && tread >= 1 && arc && !(arc.t < 0) && !byKind.easing && byKind.drying ? latchLaps(b, "drying", byKind.drying, lapF) : null;
       // "Here" is the road's own verdict (treadFor wants rubber for water now), inside HERE_S of the arc's onset —
-      // not `arc.t >= wetIn`, which a bisected wetIn can miss by a hair on the very step it turns.
+      // less HERE_EARLY_S: a bisected wetIn can miss the turn by a hair. wantTread alone looks ahead (#16221).
       out.rainWhere = arc && arc.cell && fc ? b.where || null : null;
       out.gust = typeof Wind !== "undefined" ? Wind.gustCall() : null;
       out.gustKmh = out.gust != null ? Wind.state().kmh : null;
-      out.hereAt = arc && wantTread > 0 && Number.isFinite(arc.wetIn) && arc.wetIn > 0 && arc.t - arc.wetIn <= HERE_S
+      out.hereAt = arc && wantTread > 0 && Number.isFinite(arc.wetIn) && arc.wetIn > 0 && arc.t - arc.wetIn >= -HERE_EARLY_S && arc.t - arc.wetIn <= HERE_S
         ? Math.round(arc.wetIn) : null;
       return out;
     }

@@ -16,11 +16,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // Cursor's .mdc rules) is prose, and hook/git-hook trees are never prose, even
 // a README in them — when unsure, the diff selects MORE.
 const NEVER_DOCS = [/^\.claude\/hooks\//, /^\.claude\/settings[^/]*\.json$/, /^\.githooks\//,
-  /^\.cursor\/hooks/, /^\.codex\/hooks/];
-const AGENT_PROSE = /^\.(claude|cursor|codex)\/.*\.(md|mdc)$/;
+  /^\.cursor\/hooks/, /^\.codex\/hooks/, /^\.agents\/hooks/, /^\.agents\/(environment|mcp_config)\.json$/];
+const AGENT_PROSE = /^\.(claude|cursor|codex|agents)\/.*\.(md|mdc)$/;
 const isDocs = (f) => {
   if (NEVER_DOCS.some((re) => re.test(f))) return false;
-  if (/^\.(claude|cursor|codex)\//.test(f)) return AGENT_PROSE.test(f);
+  if (/^\.(claude|cursor|codex|agents)\//.test(f)) return AGENT_PROSE.test(f);
   return /^docs\//.test(f) || /\.md$/.test(f);
 };
 const isCss = (f) => /^css\//.test(f);

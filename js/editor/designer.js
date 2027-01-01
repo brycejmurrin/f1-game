@@ -151,7 +151,7 @@ const TrackDesigner = (function () {
    *  loop's zones, bridges, authored props and turn marks are arc fractions of a
    *  road that is gone, so they would land at arbitrary places on this one. */
   function freshLoop(d, pts, seed) {
-    const next = Object.assign({}, d, { pts, heights: flatHeights(pts), hwZones: [], bankZones: [], elevations: [], bridges: [], turns: [], originId: undefined });
+    const next = Object.assign({}, d, { pts, heights: flatHeights(pts), hwZones: [], bankZones: [], elevations: [], bridges: [], turns: [], originId: undefined, asLoaded: undefined });
     // A new loop is a new design for restore(): UNDO back across it brings the
     // old design's library link (originId) back instead of keeping this one's (G425).
     next.lin = ++lineage;
@@ -211,6 +211,8 @@ const TrackDesigner = (function () {
 
   // ── state transitions ─────────────────────────────────────────────────────
   function snapshot() { return JSON.stringify(design); }
+  /** What savedSnap compares: the preview works out turns and lengthM itself, so they are no edit (#16388 P2). */
+  const content = () => JSON.stringify(Object.assign({}, design, { turns: undefined, lengthM: undefined }));
   function pushUndo(snap) { undo.push(snap); if (undo.length > UNDO_CAP) undo.shift(); redo.length = 0; }
   const REMAP = /^(insert|delete|stamp:)/, MOVE = /^(move|nudge)(-span)?$/;
   /** Replace the design (geometry edits go through here so UNDO sees them). A
@@ -231,6 +233,14 @@ const TrackDesigner = (function () {
     afterChange(kind);
     // First real edit dismisses the coach so SHAPE / mode chips stay usable.
     if (ui.coach && kind && kind !== "blank" && kind !== "undo" && kind !== "redo") dismissCoach(false);
+  }
+  /** A generated or traced loop takes the whole design's place (RANDOMISE, TRACK OF THE DAY, USE, START FROM): the
+   *  one UNDO entry ends with the page, so unsaved work goes to the previous-draft slot too. The new loop is marked
+   *  untouched, so pressing again never pushes that work out (#16388 P4). */
+  function replaceLoop(next, kind) {
+    if (unsaved()) keepPrev();
+    commit(next, kind);
+    design.asLoaded = print();
   }
   function afterChange(kind) {
     if (sel >= design.pts.length) sel = -1;
@@ -272,7 +282,7 @@ const TrackDesigner = (function () {
     if (!design || !custom || !design.pts.length) return true;
     const was = draftRefused;
     draftStale = custom.setDraft(design) === false;
-    draftRefused = draftStale && snapshot() !== savedSnap;
+    draftRefused = draftStale && content() !== savedSnap;
     if (draftRefused !== was) paintDraftWarn();
     if (draftRefused && !was && openFlag) message("Draft NOT saved — storage refused it. It lasts this visit only", true);
     return !draftRefused;
@@ -396,7 +406,7 @@ const TrackDesigner = (function () {
       return false;
     }
     sel = -1; span = -1;
-    commit(freshLoop(design, r.pts, r.seed), "randomise");   // a new circuit, as DRAW
+    replaceLoop(freshLoop(design, r.pts, r.seed), "randomise");   // a new circuit, as DRAW
     if (cv) cv.fit();
     message("Randomised — seed " + r.seed);
     return true;
@@ -686,15 +696,29 @@ const TrackDesigner = (function () {
     if (built && design) message(toolHint(), false, true);
     return mode;
   }
-  /** Unsaved work about to be replaced → one UNDO away, and kept under
-   *  apex26.customTrackDraftPrev so the new design's autosave cannot clobber
-   *  it. True when something was kept; prevRefused when only UNDO holds it. */
-  function stash() {
-    if (!design || !design.pts || !design.pts.length) return false;
-    const snap = snapshot();
-    if (snap === savedSnap) return false;
-    pushUndo(snap);
-    prevRefused = !!(custom && custom.setDraftPrev) && custom.setDraftPrev(JSON.parse(snap)) === false;
+  /** The design as the player would know it: its shape, look and label. `asLoaded` holds this print of a design
+   *  that arrived whole (a link, an import, a generated loop), so a later visit still knows nobody edited it. It
+   *  rides the draft as originId does; sanitize drops it, so it never reaches a saved circuit or a share code. */
+  function print() {
+    const it = custom && custom.sanitize && custom.sanitize(design, { draft: true });
+    return it ? Hash32.fnv1a(custom.canonical(it) + "|" + it.name + "|" + (it.country || "")) : null;
+  }
+  /** A copy for every reader outside this screen: the mark is the draft's, not the circuit's. */
+  const circuit = () => { const d = design ? copy(design) : null; if (d) delete d.asLoaded; return d; };
+  const untouched = () => design.asLoaded != null && design.asLoaded === print();
+  const unsaved = () => !!(design && design.pts && design.pts.length) && content() !== savedSnap;
+  /** Copy the design to the ONE previous-draft slot (apex26.customTrackDraftPrev), so the next design's autosave
+   *  cannot clobber it. A design nobody edited never takes the place of one already there (#16388 P1). */
+  function keepPrev(force) {
+    if (!custom || !custom.setDraftPrev || (!force && untouched() && draftItem(true))) return;
+    prevRefused = custom.setDraftPrev(JSON.parse(snapshot())) === false;
+  }
+  /** Unsaved work about to be replaced → one UNDO away and in the slot. True
+   *  when something was kept; prevRefused when only UNDO holds it. */
+  function stash(force) {
+    if (!unsaved()) return false;
+    pushUndo(snapshot());
+    keepPrev(force);
     return true;
   }
   /** Replace the design. `origin`: the MY CIRCUITS id it was opened from, which
@@ -703,14 +727,16 @@ const TrackDesigner = (function () {
   function load(item, label, origin) {
     dismissLabel();
     ++replacementGeneration;
-    const kept = stash();
-    if (!kept) { undo.length = 0; redo.length = 0; }
+    const back = label === "draft" || label === "recover";   // the player's own design coming back: it keeps its mark
+    const kept = stash(label === "recover");                   // RECOVER swaps the two, whatever they are
+    if (!kept && !prevRefused) { undo.length = 0; redo.length = 0; }   // refused: UNDO is the only copy of the work
     invalidateShares();
     design = copy(item);
     design.lin = ++lineage;
     for (const k of ["hwZones", "bankZones", "elevations", "bridges", "turns"]) if (!Array.isArray(design[k])) design[k] = [];
     ensureHeights(design);   // old saves without heights → flat zeros
     if (origin) design.originId = origin; else delete design.originId;
+    if (!back) design.asLoaded = print();
     sel = -1; span = -1; nudge = null;
     if (prof) prof.reset();   // drop the previous circuit's drag / live height
     clearCandidates();
@@ -721,7 +747,7 @@ const TrackDesigner = (function () {
     const saved = origin && custom && custom.get(origin);
     const current = saved && custom.sanitize(design);
     savedSnap = saved && current && custom.canonical(saved) === custom.canonical(current)
-      && saved.name === current.name && (saved.country || "") === (current.country || "") ? snapshot() : null;
+      && saved.name === current.name && (saved.country || "") === (current.country || "") ? content() : null;
     if (cv) cv.fit();
     return kept;
   }
@@ -732,6 +758,7 @@ const TrackDesigner = (function () {
     const it = d && custom.sanitize(d, { draft: true });
     if (!it || !it.pts.length) return null;
     if (typeof d.originId === "string") it.originId = d.originId;
+    if (Number.isFinite(d.asLoaded)) it.asLoaded = d.asLoaded;
     return it;
   }
 
@@ -836,7 +863,7 @@ const TrackDesigner = (function () {
     design.id = r.id; design.originId = r.id;
     // The draft may already be on disk: a reload must edit this saved id,
     // rather than add a duplicate through the old, now-replaced library link.
-    savedSnap = r.durable ? snapshot() : null;
+    savedSnap = r.durable ? content() : null;
     saveDraft();
     message(!r.durable ? "Saved — but storage is full, so it may not survive a reload"
       : draftStale ? STALE_TEXT
@@ -1441,7 +1468,7 @@ const TrackDesigner = (function () {
     if (!design || !design.pts.length) return null;
     if (previewT || !verdict) runPreview();
     if (!draft && (!verdict || !verdict.ok)) { setMode("test"); message("Fix the red issues before exporting", true); return null; }
-    const d = copy(design);
+    const d = circuit();
     const code = await TrackCodec.encode(d);
     if (!code) return null;
     delete d.originId;   // this player's library link, not the circuit
@@ -1759,7 +1786,7 @@ const TrackDesigner = (function () {
       const raceB = btn("RACE", "sel-chip", () => raceId(it.id, "gp"));
       raceB.setAttribute("aria-label", "Race " + it.name);
       const armed = confirmDel === it.id;
-      const delB = btn(armed ? "DELETE?" : "DELETE", "sel-chip", () => {
+      const delB = btn(armed ? "DELETE?" : "DELETE", armed ? "sel-chip armed" : "sel-chip", () => {
         if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
         confirmDel = null; const removed = custom.remove(it.id);
         if (design && design.id === it.id) delete design.id;
@@ -1910,7 +1937,7 @@ const TrackDesigner = (function () {
   function state() {
     return {
       open: openFlag, tool, mode, sel, span, selectionMode, spanArm: !!spanArm, pending: !!previewT, propKind, view: cv ? cv.view() : null,
-      design: design ? copy(design) : null,
+      design: circuit(),
       ok: !!(verdict && verdict.ok), red: verdict ? verdict.red : null, amber: verdict ? verdict.amber : null,
       issues: verdict ? verdict.issues.map((i) => i.code + ":" + i.level) : [],
       stats: verdict && verdict.stats ? copy(verdict.stats) : null,
@@ -2060,7 +2087,7 @@ const TrackDesigner = (function () {
     try { f = I.fromCircuit(def); } catch (e) { Log.warn("track", "start from " + def.id + " failed: " + (e && e.message || e)); f = null; }
     if (!f || f.pts.length < CustomTracks.LIMITS.ptsMin) { message("Could not trace " + def.name, true); return false; }
     sel = -1; span = -1;
-    commit(Object.assign(freshLoop(design, f.pts, (Date.now() % 4294967296) >>> 0), { baseHW: f.baseHW, name: CustomTracks.sanitizeName(def.name + " REMIX") }), "seed:" + def.id);
+    replaceLoop(Object.assign(freshLoop(design, f.pts, (Date.now() % 4294967296) >>> 0), { baseHW: f.baseHW, name: CustomTracks.sanitizeName(def.name + " REMIX") }), "seed:" + def.id);
     if (ui.name) ui.name.value = design.name;
     if (cv) cv.fit();
     if (ui.from) { ui.from.hidden = true; ui.fromBtn.setAttribute("aria-expanded", "false"); }
@@ -2489,7 +2516,7 @@ const TrackDesigner = (function () {
     const c = cands[i];
     if (!c || candBusy || !design) return false;
     sel = -1; span = -1;
-    commit(freshLoop(design, c.pts.map((p) => [p[0], p[1]]), c.seed >>> 0), "randomise");
+    replaceLoop(freshLoop(design, c.pts.map((p) => [p[0], p[1]]), c.seed >>> 0), "randomise");
     if (cv) cv.fit();
     message("Design " + (i + 1) + " loaded — seed " + (c.seed >>> 0) + ", UNDO to go back");
     return true;
@@ -2570,7 +2597,7 @@ const TrackDesigner = (function () {
   const shareCards = DesignerShareCard.create({
     shareSession: () => shareSession,
     verdict: () => verdict,
-    design: () => design,
+    design: circuit,
     previewT: () => previewT,
     runPreview,
     setMode,

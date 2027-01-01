@@ -41,7 +41,7 @@ const PhonePairingUI = (function () {
     return PhonePad.padUrl("", Native.shareBase()).replace(/#.*$/, "") + new URL(url).hash;
   }
 
-  function create(G, setPaused, loading) {
+  function create(G, setPaused, loading, inNet) {
     const $ = G.$, btn = $("pm-phonepad"), box = $("pm-phonepad-box"), status = $("pm-phonepad-status");
     let /** @type {ReturnType<typeof PhonePad.host> | null} */ phonePad = null;
     let recoveryOwner = null;
@@ -98,8 +98,8 @@ const PhonePairingUI = (function () {
             G.setCamMode(helmetCam, { owner: cameraOwner, persist: false });
           }
         },
-        // ALLOW / REJECT covers the pedals: pause a running solo race under it (a net race never pauses).
-        asking: () => { if ((G.state === "race" || G.state === "count") && !G.paused && !G.netPlay.active()) setPaused(true, "phone-confirm"); },
+        // ALLOW / REJECT covers the pedals: pause a running solo race under it (a net race never pauses, nor one still building).
+        asking: () => { if ((G.state === "race" || G.state === "count") && !G.paused && !inNet()) setPaused(true, "phone-confirm"); },
         // The phone's wire died: PhonePad hosts the same code again and the phone re-dials it (lost() follows only if it gives up).
         relinking: () => { G.announce("PHONE LINK LOST — RECONNECTING", 3, "warn"); },
         recovery: (r) => {

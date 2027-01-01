@@ -317,12 +317,17 @@ const NetWire = (function () {
     if (!role || r.from === "any") return true;
     return role === "host" ? r.from === "guest" : r.from === "host";
   }
+  // A row's value, or null. Number() throws on a hostile {"valueOf":1,"toString":1}: that is an invalid payload too.
+  function decodeRow(r, d) {
+    try {
+      const v = r.decode(d);
+      return v === undefined ? null : v;
+    } catch (e) { return null; }
+  }
   // Decode a value for type t, or null. Unknown types are null.
   function decode(t, d) {
     const r = row(t);
-    if (!r) return null;
-    const v = r.decode(d);
-    return v === undefined ? null : v;
+    return r ? decodeRow(r, d) : null;
   }
   // The full ingress check on one raw frame (string or bytes length `bytes`).
   // Returns {t, d} or {drop: reason}. Order: size, parse, type, rate, decode, role.
@@ -337,8 +342,8 @@ const NetWire = (function () {
     if (!r) return { drop: "undeclared" };
     if (bytes > r.maxBytes) return { drop: "oversize" };
     if (admit && !admit(msg.t, r)) return { drop: "rate" };
-    const v = r.decode(msg.d);
-    if (v === null || v === undefined) return { drop: "invalid" };
+    const v = decodeRow(r, msg.d);
+    if (v === null) return { drop: "invalid" };
     if (!roleOk(r, role)) return { drop: "role" };
     return { t: msg.t, d: v };
   }

@@ -138,7 +138,7 @@ const SceneryNature = (function () {
       const base = dist < 2.2
         ? py[k] + bankOffsetAt(track, k, o)
         : (() => { const ty = terrainYAt(cx, cz);
-                   return ty != null ? ty : groundYAt(k, dist) + bankOffsetAt(track, k, o); })();
+                   return ty != null ? ty : groundYAt(k, dist, side) + bankOffsetAt(track, k, o); })();
       // `k` is the RESOLVED node — on a shifted/reversed circuit the wrapper
       // remapped the caller's index, so a circuit pairing this anchor with an
       // unwrapped node query (groundYAt) must read the node from here.
@@ -689,6 +689,9 @@ const SceneryNature = (function () {
       if (SceneryGuards.refuseOnRoad(ctx, "palm", a.c[0], a.c[2], 4, () => `palm SUPPRESSED at k=${k} side=${side}: dist=${dist}`)) {
         return;
       }
+      // Under street lighting the crown shades its own hub and upper trunk.
+      // Outward fronds face away from the trackside light.
+      const shade = ctx.NIGHT && def?.street;
       const frCol = frond || [0.18, 0.40, 0.16];
       const frDark = [frCol[0] * 0.8, frCol[1] * 0.82, frCol[2] * 0.78];
       // Prepare the actual primitives before emission. A single canopy square
@@ -703,10 +706,10 @@ const SceneryNature = (function () {
           const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
           const L = Math.hypot(d[0], d[1], d[2]) || seg, rad = 0.34 - t * 0.06;
           parts.push({ type: "cyl", c: p0, size: [rad * 2, L, rad * 2],
-            b: [a.r, [d[0] / L, d[1] / L, d[2] / L], a.t], col: [0.45 - t * 0.03, 0.36, 0.22] });
+            b: [a.r, [d[0] / L, d[1] / L, d[2] / L], a.t], col: shade && t === 2 ? [0.22, 0.18, 0.12] : [0.45 - t * 0.03, 0.36, 0.22] });
         }
         const base = joint(3), top = vadd(base, a.u, -0.35);
-        parts.push({ type: "box", c: top, size: [1.7, 1.2, 1.7], b, col: frDark });
+        parts.push({ type: "box", c: top, size: [1.7, 1.2, 1.7], b, col: shade ? frDark.map(v => v * 0.48) : frDark });
         for (let i = 0; i < 9; i++) {
           const ang = (i / 9 + hash(k + i * 1.7 + dist * 0.37) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
           const fr = [dir[0] * a.r[0] + dir[2] * a.t[0], 0, dir[0] * a.r[2] + dir[2] * a.t[2]];
@@ -729,8 +732,10 @@ const SceneryNature = (function () {
             });
             if (clear) break;
           }
+          const blade = i % 2 ? frCol : frDark;
           parts.push({ type: "prism", c: vadd(vadd(top, fd, len / 2 + 0.2), a.u, 0.15),
-            size: [1.9, 0.5, len], b: [tg, fup[1] < 0 ? [-fup[0], -fup[1], -fup[2]] : fup, fd], col: i % 2 ? frCol : frDark });
+            size: [1.9, 0.5, len], b: [tg, fup[1] < 0 ? [-fup[0], -fup[1], -fup[2]] : fup, fd],
+            col: shade ? blade.map(v => v * (0.71 - 0.29 * side * dir[0])) : blade });
         }
         for (let i = 0; i < 3; i++) {
           const ang = i / 3 * 6.2832;

@@ -163,6 +163,8 @@
 #sel-inner[data-shape="tall"] #sel-track-search {
   flex: 1 0 100%; min-width: 0; width: 100%;
 }
+/* Wide/desktop sheets wrap when the Daily + Steward chips exceed --sheet-w; compact phone keeps nowrap pan-x. */
+#sel-inner:not([data-density="compact"]) #sel-track-filter { flex-wrap: wrap; }
 
 /* THE STRIP. One .track-row per circuit — a flag over a name — in a single
    row that pans sideways; snap so a flick settles on whole tiles. Group
@@ -488,15 +490,26 @@
     overflow-y: auto; overscroll-behavior-y: contain;
     padding-right: calc(var(--gap) * 0.4);
     color-scheme: dark;
-    scrollbar-width: thin;
+    /* Native bar hidden: ScrollFade paints the one thumb (#16191). Colour
+       declarations stay — tests/unit/ui-improve-pass.test.mjs pins them. */
+    scrollbar-width: none;
     --scroll-thumb: var(--plate-line);
     scrollbar-color: var(--scroll-thumb) transparent;
   }
-  #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar { width: 8px; }
+  #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar { width: 0; height: 0; }
   #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar-track { background: transparent; }
   #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar-thumb {
     background: var(--scroll-thumb); border-radius: var(--r-md);
   }
+  /* The fade thumb is a flex item in this column (gap: --gap * 0.6). Its
+     height is already cancelled by .sf-scroll::before; cancel the extra gap. */
+  #sel-inner:not([data-shape="tall"]) #sel-preview-info.sf-scroll::before {
+    margin-bottom: calc(-1 * var(--sf-h) - var(--gap) * 0.6);
+    margin-right: calc(var(--gap) / 6 - var(--gap) * 0.75);
+  }
+  /* A lane for the 6px thumb, only while it shows: 9px at the full --gap.
+     Wider, and the thumb's negative margin reads as sideways overflow (sf-r). */
+  #sel-inner:not([data-shape="tall"]) #sel-preview-info.sf-scroll { padding-right: calc(var(--gap) * 0.75); }
   /* The door spans its column so that ArrowDown from a flag tile above the
      numbers lands on it (MenuNav scores a candidate whose box spans your
      position as directly below); tiles above the still land on the map
@@ -895,6 +908,7 @@
 #sel-preview-rec:empty { display: none; }
 #sel-preview-elev {
   display: block; width: 100%;
+  flex: 0 0 auto;
   height: calc(var(--chip-h) * 0.9);
   border-radius: var(--r-sm);
   background: var(--plate);

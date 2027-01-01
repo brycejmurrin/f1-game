@@ -2892,6 +2892,216 @@ test("emit skips the player rebuild while the panel is hidden and renders once o
   assert.equal(builds, 1, "showing the panel renders exactly once");
 });
 
+test("a shorter Retry-After never replaces a longer Spotify hold (#16311)", async (t) => {
+  const busy = (seconds) => new Response(null, { status: 429, headers: { "Retry-After": String(seconds) } });
+  const devices = () => jsonResponse({ devices: [{ id: "phone", is_active: true, name: "Phone", supports_volume: true }] });
+  const playlists = () => jsonResponse({ items: [] });
+  const needHold = (SpotifyMusic, label) => {
+    assert.ok(SpotifyMusic._test.holdSeconds() >= 59,
+      label + ": hold is " + SpotifyMusic._test.holdSeconds() + " s, expected at least 59");
+  };
+  const applyLongThenShort = async (SpotifyMusic, longFirst, shortSecond, label) => {
+    await longFirst();
+    await settle();
+    assert.ok(SpotifyMusic._test.holdSeconds() >= 59, label + " (60 s)");
+    await shortSecond();
+    await settle();
+    needHold(SpotifyMusic, label + " (after 5 s)");
+  };
+
+  await t.test("parallel device refresh and now-playing poll", async () => {
+    const gates = [];
+    const gate = () => new Promise(resolve => { gates.push(resolve); });
+    let held = false;
+    const { SpotifyMusic, element } = load(async (url, opts) => {
+      if (!held) {
+        if (url.includes("/playlists")) return playlists();
+        if (url.endsWith("/devices")) return devices();
+        if (url.endsWith("/player") && !opts.method) return new Response(null, { status: 204 });
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/devices")) return gate();
+      if (url.endsWith("/player") && !opts.method) return gate();
+      return new Response(null, { status: 204 });
+    }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+    await SpotifyMusic._test.connect();
+    await settle();
+    held = true;
+    element("sp-refresh2").click();
+    await settle();
+    assert.equal(gates.length, 2);
+    gates[0](busy(60));
+    gates[1](busy(5));
+    await settle();
+    needHold(SpotifyMusic, "parallel refresh");
+  });
+
+  await t.test("search fetchPage", async () => {
+    let searches = 0;
+    const { SpotifyMusic } = load(async url => {
+      if (url.includes("/search?")) return Promise.resolve(++searches === 1 ? busy(60) : busy(5));
+      if (url.includes("/playlists")) return playlists();
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")]] });
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => SpotifyMusic._test.searchPlaylists("pace"),
+      () => SpotifyMusic._test.searchPlaylists("quali"),
+      "search");
+  });
+
+  await t.test("requestPlay", async () => {
+    let plays = 0;
+    const { SpotifyMusic } = load(async url => {
+      if (url.includes("/player/play")) return Promise.resolve(++plays === 1 ? busy(60) : busy(5));
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:grid"]] });
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => SpotifyMusic._test.play(),
+      () => SpotifyMusic._test.play(),
+      "requestPlay");
+  });
+
+  await t.test("liked-songs load", async () => {
+    let likes = 0;
+    const { SpotifyMusic } = load(async url => {
+      if (url.includes("/me/tracks?")) return Promise.resolve(++likes === 1 ? busy(60) : busy(5));
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "liked"]],
+      globals: { GameAudio: { setMusicBackend() {} } } });
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => SpotifyMusic._test.play(),
+      () => SpotifyMusic._test.play(),
+      "liked songs");
+  });
+
+  await t.test("loadDevices", async () => {
+    let calls = 0;
+    const { SpotifyMusic } = load(async url => {
+      if (url.endsWith("/devices")) return Promise.resolve(++calls === 1 ? busy(60) : busy(5));
+      if (url.includes("/playlists")) return playlists();
+      return new Response(null, { status: 204 });
+    }, { disk: [[TOKEN_KEY, liveToken("live")]] });
+    await SpotifyMusic._test.connect();
+    await settle();
+    await applyLongThenShort(SpotifyMusic,
+      () => SpotifyMusic._test.devices(),
+      () => SpotifyMusic._test.devices(),
+      "loadDevices");
+  });
+
+  await t.test("movePlayback", async () => {
+    let moves = 0;
+    const { SpotifyMusic, element } = load(async (url, opts) => {
+      if (url.endsWith("/devices")) return jsonResponse({ devices: [
+        { id: "phone", name: "Phone", is_active: true },
+        { id: "speaker", name: "Speaker", is_active: false },
+      ] });
+      if (opts.method === "PUT" && /\/player$/.test(new URL(url).pathname)) {
+        return Promise.resolve(++moves === 1 ? busy(60) : busy(5));
+      }
+      return new Response(null, { status: 204 });
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]], dom: "player" });
+    element("sp-device2");
+    await SpotifyMusic._test.connect();
+    await settle();
+    const pick = element("sp-device2");
+    await applyLongThenShort(SpotifyMusic,
+      () => { pick.value = "speaker"; return pick.change({ target: pick }); },
+      () => { pick.value = "phone"; return pick.change({ target: pick }); },
+      "movePlayback");
+  });
+
+  await t.test("now-playing poll", async () => {
+    let polls = 0;
+    const intervals = [];
+    const { SpotifyMusic } = load(async (url, opts) => {
+      if (url.endsWith("/player") && !opts.method) {
+        return Promise.resolve(++polls === 1 ? busy(60) : busy(5));
+      }
+      if (url.includes("/playlists")) return playlists();
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")]], intervals });
+    await SpotifyMusic._test.connect();
+    await settle();
+    await applyLongThenShort(SpotifyMusic,
+      () => intervals[0](),
+      () => intervals[0](),
+      "poll");
+  });
+
+  await t.test("remoteCommand", async () => {
+    let repeats = 0;
+    const rows = {};
+    const SettingRow = { wire(id, row) { rows[id] = row; }, paint() {}, disable() {} };
+    const { SpotifyMusic } = load(async (url, opts) => {
+      if (url.endsWith("/devices")) return devices();
+      if (url.includes("/repeat") && opts.method === "PUT") {
+        return Promise.resolve(++repeats === 1 ? busy(60) : busy(5));
+      }
+      return new Response(null, { status: 204 });
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]], dom: "player", globals: { SettingRow } });
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => rows["sp-repeat"].write("context"),
+      () => rows["sp-repeat"].write("off"),
+      "remoteCommand");
+  });
+
+  await t.test("volume PUT", async () => {
+    let volCalls = 0;
+    const { SpotifyMusic, flush } = load(async url => {
+      if (url.includes("/volume")) return Promise.resolve(++volCalls === 1 ? busy(60) : busy(5));
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]] });
+    await SpotifyMusic._test.connect();
+    await settle();
+    await applyLongThenShort(SpotifyMusic,
+      () => { SpotifyMusic._test.setDeviceVolume(20); flush(); },
+      () => { SpotifyMusic._test.setDeviceVolume(30); flush(); },
+      "volume");
+  });
+
+  await t.test("playlist browse", async () => {
+    let pages = 0;
+    const { SpotifyMusic, element } = load(async url => {
+      if (url.includes("/playlists/grid/items")) return Promise.resolve(++pages === 1 ? busy(60) : busy(5));
+      if (url.includes("/playlists")) return playlists();
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+    element("sp-track-panel");
+    element("sp-tracks");
+    element("sp-tracks-name");
+    element("sp-tracks-status");
+    element("sp-tracks-prev");
+    element("sp-tracks-next");
+    element("sp-pane");
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => SpotifyMusic._test.browsePlaylist("spotify:playlist:grid", "Grid"),
+      () => SpotifyMusic._test.browsePlaylist("spotify:playlist:grid", "Grid", 20),
+      "browse");
+  });
+
+  await t.test("queue read", async () => {
+    let reads = 0;
+    const { SpotifyMusic, element } = load(async url => {
+      if (url.endsWith("/queue")) return Promise.resolve(++reads === 1 ? busy(60) : busy(5));
+      return devices();
+    }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+    element("sp-queue-items");
+    element("sp-queue-status");
+    element("sp-queue-refresh");
+    await SpotifyMusic._test.connect();
+    await applyLongThenShort(SpotifyMusic,
+      () => element("sp-queue-refresh").click(),
+      () => element("sp-queue-refresh").click(),
+      "queue");
+  });
+});
+
 test("Liked Songs says the library is empty only when Spotify answered with an empty one (#15720)", async () => {
   const cases = [
     ["offline", () => { throw new Error("offline"); }, "Couldn’t load Liked Songs. Try again."],

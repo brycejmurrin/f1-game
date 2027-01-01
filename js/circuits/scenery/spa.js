@@ -33,13 +33,13 @@
       const ranges = [
         // near forested wall — wMin/wVar sized so max(w)*0.62 < extra-8 (guard won't fire)
         { extra: 280, wMin: 160, hMin: 38, hVar: 30, wVar: 80, count: 32, phase: 0.0,
-          opts: { seg: 7, rough: 0.14, forest: [0.10, 0.28, 0.14], rock: [0.12, 0.29, 0.16], snowline: 2 } },
+          opts: { seg: 7, rough: 0.14, forest: [0.06, 0.18, 0.13], rock: [0.10, 0.26, 0.16], snowline: 2 } },
         // mid forested wall — offset to fill the seams of the near ring
-        { extra: 290, wMin: 340, hMin: 58, hVar: 46, wVar: 150, count: 26, phase: 0.5,
-          opts: { seg: 7, rough: 0.17, forest: [0.13, 0.31, 0.18], rock: [0.16, 0.32, 0.20], snowline: 2 } },
+        { extra: 290, wMin: 340, hMin: 73, hVar: 46, wVar: 150, count: 26, phase: 0.5,
+          opts: { seg: 6, rough: 0.17, forest: [0.12, 0.26, 0.21], rock: [0.19, 0.34, 0.25], snowline: 2 } },
         // far hazed range — paler damp grey-green (no snow)
-        { extra: 450, wMin: 380, hMin: 82, hVar: 58, wVar: 150, count: 22, phase: 0.0,
-          opts: { seg: 7, rough: 0.20, forest: [0.20, 0.35, 0.25], rock: [0.23, 0.37, 0.28], snowline: 2 } },
+        { extra: 450, wMin: 380, hMin: 122, hVar: 58, wVar: 150, count: 22, phase: 0.0,
+          opts: { seg: 7, rough: 0.20, forest: [0.22, 0.33, 0.34], rock: [0.30, 0.42, 0.41], snowline: 2 } },
       ];
       for (const rg of ranges) {
         const ring = rad + rg.extra;
@@ -48,7 +48,9 @@
           // jitter the radius inward/outward so the wall has depth but never opens a gap
           const rr = ring - rg.wMin * 0.18 + hash(i * 5 + rg.extra) * rg.wMin * 0.30;
           mountain(cx + Math.cos(a) * rr, cz + Math.sin(a) * rr, pyMin,
-                   rg.wMin + h * rg.wVar, rg.hMin + h * rg.hVar, Object.assign({ seed: i * 13 + rg.extra }, rg.opts));
+                   rg.wMin + h * rg.wVar, rg.hMin + h * rg.hVar, Object.assign({
+                     profile: "massif", crest: 0.34 + h * 0.56, seed: i * 13 + rg.extra,
+                   }, rg.opts));
         }
       }
 
@@ -737,7 +739,7 @@
         // whole skirts. Their softer wooded colors still match the backdrop.
         mountain(a.c[0], a.c[2], a.c[1] - 2, 142 + hash(seed + 1) * 34,
                  42 + hash(seed + 2) * 18, { seg: 7, seed,
-                   rough: 0.16, forest: [0.12, 0.29, 0.15],
+                   profile: "massif", crest: 0.68, rough: 0.16, forest: [0.07, 0.21, 0.13],
                    rock: [0.14, 0.30, 0.17], snowline: 2 });
       }
 
@@ -791,8 +793,14 @@
               const r2 = hash(k * 31.7 + side * 2.3 + seed * 3.7);
               if (r1 < 0.08) return;                        // natural clearing
               const dist = gap + (r2 - 0.5) * stepM * 0.8;  // stagger off the rank line
-              plantPine(k, side, dist, hMin + r1 * (hMax - hMin),
-                        [0.07 + r2 * 0.05, 0.22 + r1 * 0.09, 0.10 + r2 * 0.05]);
+              // Align neighbouring ranks in groves of mature dark spruce and
+              // lower yellow-green regrowth. Keep each rank's height envelope.
+              const grove = 0.5 + 0.5 * Math.sin(k / n * Math.PI * 84 + side * 2);
+              // Keep the original crown clearances through the Gold-3 stand
+              // and Eau Rouge structures (racing 0.126, authored ~0.168).
+              const growth = k / n < 0.22 ? r1 : 0.65 * r1 + 0.35 * grove;
+              plantPine(k, side, dist, hMin + growth * (hMax - hMin),
+                        [0.18 - grove * 0.13, 0.30 + r2 * 0.06 - grove * 0.13, 0.10 + r2 * 0.04]);
             });
           }
         };

@@ -396,7 +396,7 @@ const PlayerForces = (function () {
       // announced no later than before.
       const hot = sat > 1.15 && asking;
       c.uslipDwell = hot ? Math.min((c.uslipDwell || 0) + 1, 3) : 0;
-      if (c.uslipDwell >= 2 && (c.uslipHapT = (c.uslipHapT || 0) - dt) <= 0) {
+      if (!hapticsPaused() && c.uslipDwell >= 2 && (c.uslipHapT = (c.uslipHapT || 0) - dt) <= 0) {
         const bite = clamp((sat - 1.15) / 0.85, 0, 1);   // 0 at onset, 1 well past
         // Safari throws from vibrate() outside a user gesture and some engines
         // throw on an out-of-range pattern. A cue the driver may not even feel

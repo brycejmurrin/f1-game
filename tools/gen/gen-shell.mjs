@@ -417,11 +417,11 @@ export function main(argv = process.argv.slice(2), { generate: render = generate
   const out = render();
   if (check) {
     const drift = stale(out, root);
-    if (rosterTracked()) {
+    if (rosterTracked(root)) {
       process.stdout.write(`${ROSTER_TARGET}: tracked by git, but it is a build product (BUILT_PATHS, gitignored). Untrack it: git rm --cached ${ROSTER_TARGET}\n`);
       return 1;
     }
-    const was = ensureFile(path.join(ROOT, ROSTER_TARGET), rosterGenerate());
+    const was = ensureFile(path.join(root, ROSTER_TARGET), out[ROSTER_TARGET] ?? rosterGenerate({ root }));
     if (was !== "fresh") process.stdout.write(`${ROSTER_TARGET}: was ${was}; rebuilt (a build product, not committed)\n`);
     if (!drift.length) { process.stdout.write("gen-shell: every block up to date\n"); return 0; }
     for (const d of drift) process.stdout.write(`${d.rel}: STALE — run \`node tools/gen/gen-shell.mjs\`\n${d.diff}\n`);

@@ -339,6 +339,14 @@ const TitleMenu = (function () {
     });
   }
 
+  // On desktop a view transition shows the picker a few frames late, and it would then open over a race that had
+  // already started (#14360): start once the title (around `btn`) is hidden, or after ~1 s. Phones swap at once.
+  const SWAP_MS = 16, SWAP_TRIES = 60;
+  function startAfterSwap(G, btn, tries) {
+    if (tries > 0 && btn.closest && !btn.closest("[hidden]")) { setTimeout(() => startAfterSwap(G, btn, tries - 1), SWAP_MS); return; }
+    G.startRace();   // startRace reports its own failure
+  }
+
   // SO CLOSE (#15054): the first Time Trial picker loads the near-missed medals; from then on the module follows the picker.
   function watchTimeTrial(G, pickCircuit) {
     const select = G.els && G.els.select;
@@ -394,9 +402,10 @@ const TitleMenu = (function () {
           else {
             const team = Teams.LIST.find((t) => t.id === c.team);
             const who = c.flavour === "myteam" ? "MY TEAM" : (c.driver ? c.driver.code : "YOU");
+            const teamName = String(team ? team.name : c.team).toUpperCase();
+            const head = c.flavour === "myteam" && (teamName === "MY TEAM" || teamName === "MYTEAM") ? "MY TEAM" : who + " · " + teamName;
             const used = usedSaveCount(G.store, c);
-            setSub(sub, who + " · " + String(team ? team.name : c.team).toUpperCase()
-              + " · " + c.year + " R" + Math.min(c.season.round + 1, cal.length)
+            setSub(sub, head + " · " + c.year + " R" + Math.min(c.season.round + 1, cal.length)
               + (used > 1 ? "  ·  " + used + " SAVED" : ""));
           }
           setAttr(btn, "aria-label", "Career modes — " + sub.textContent);
@@ -484,7 +493,13 @@ const TitleMenu = (function () {
       if (!hint || hint.kind === "career") { G.openCareer(); return; }
       if (hint.kind === "daily") { G.openTimeTrialPicker({ kind: "daily" }); return; }
       if (hint.kind === "session" && hint.session) {
-        // Stage the circuit picker only — never startRace (share-code / lastSession contract).
+        // A time trial with a saved lap starts on this tap (#16327): the player's own, never a link's (a link only stages).
+        if (hint.session.time && Tracks.LIST.some((t) => t.id === hint.session.trackId)) {
+          G.openTimeTrialPicker({ kind: "session", track: hint.session.trackId });
+          startAfterSwap(G, continueBtn, SWAP_TRIES);
+          return;
+        }
+        // Any other session stages the circuit picker only.
         if (G.daily && G.daily.stop) G.daily.stop();
         const idx = Tracks.LIST.findIndex((t) => t.id === hint.session.trackId);
         if (idx < 0) return;
