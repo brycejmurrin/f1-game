@@ -774,7 +774,7 @@ test("Three rain updates a paused field in place for local colour, cloud growth 
   const slant = a => Math.abs((a[2] - a[52]) / (a[3] - a[53]));
   style.front = 1;
   const squall = step(style);
-  assert.ok(slant(squall) > slant(bank));
+  assert.ok(slant(squall) >= slant(bank) * 1.2, `a squall slants the rain: ${slant(bank)} -> ${slant(squall)}`);
   assert.equal(squall.length, base.length);
   lt.windDir = 90;
   assert.ok(slant(step(style)) < 1e-5);

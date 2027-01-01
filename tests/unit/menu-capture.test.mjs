@@ -631,7 +631,7 @@ test("camera tuner rows: the fold opens for Presets, shuts for Comfort, and a co
       getBoundingClientRect: () => ({ left: 0, width: 300, height: 60, top }) });
     const rows = { "#ct-presets": row(), "#ct-comfort-head": row() }, slider = {};
     const inFold = (el) => el === rows["#ct-presets"];
-    const makeFold = (open) => ({ open, contains: inFold, querySelector: () => ({ click() { fold.open = !fold.open; } }) });
+    const makeFold = (open) => ({ open, contains: inFold, querySelector: () => ({ getClientRects: () => [1], click() { fold.open = !fold.open; } }) });
     const FOLD = "#camtune details.ew-tools";
     let wanted;
     globalThis.document = {
@@ -656,6 +656,25 @@ test("camera tuner rows: the fold opens for Presets, shuts for Comfort, and a co
     fold = null;
     assert.equal(tunerRowFramed("#ct-comfort-head"), true, "no fold at all");
     assert.equal(tunerRowFramed("#gone"), false);
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("camera tuner rows: a wide window's always-open fold, its label hidden, is left open (#16288)", () => {
+  const had = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  try {
+    globalThis.innerHeight = 834;
+    const row = { getClientRects: () => [1], scrollIntoView() {}, contains(x) { return x === this; },
+      getBoundingClientRect: () => ({ left: 0, width: 300, height: 60, top: 40 }) };
+    let presses = 0;
+    const fold = { open: true, contains: () => false,
+      querySelector: () => ({ getClientRects: () => [], click() { presses++; fold.open = !fold.open; } }) };
+    globalThis.document = {
+      querySelector: (sel) => ({ "#ct-comfort-head": row, "#camtune details.ew-tools": fold })[sel] || null,
+      elementFromPoint: () => row,
+    };
+    assert.equal(tunerRowFramed("#ct-comfort-head"), true, "framed on the first look");
+    assert.equal(fold.open, true, "the drawer stays open");
+    assert.equal(presses, 0, "a label no player can see is never pressed");
   } finally { Object.assign(globalThis, had); }
 });
 
