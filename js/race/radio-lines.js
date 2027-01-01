@@ -94,6 +94,11 @@ var RadioLines = (function () {
     "eng.rivalPit": ["{name} HAS PITTED. PUSH NOW", "{name} IN THE PITS. CLEAR AIR, GO",
       "THAT'S {name} IN THE PITS. PUSH", "{name} IN THE PITS. GO NOW",
       "PUSH NOW. {name} HAS PITTED"],
+    // VS FRIEND: the friend's stop and their trip off the road, wherever they are. Recorded words only.
+    "eng.friendPit": ["{name} HAS PITTED", "{name} IS IN THE PITS"],
+    "eng.friendOff": ["{name} IS OFF THE TRACK", "{name} IS OFF. LOST TIME THERE"],
+    // The last round of a championship: {pos} is the lowest place that wins the title.
+    "eng.title": ["P{pos} IS ENOUGH TO BE CHAMPION", "TO BE CHAMPION, P{pos} IS ENOUGH"],
     "eng.tyres": ["MANAGE THE TYRES, {left} TO GO", "SAVE THE TYRES. P{pos}",
       "PLAN THE STOP, P{pos}", "{ahead} IS QUICKER. MANAGE THE TYRES", "LIFT AND COAST, P{pos}"],
     // A visible AI mistake near the player — push window. Phrasing stays inside
