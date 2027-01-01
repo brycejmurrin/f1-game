@@ -163,6 +163,43 @@ test("a time-trial lap with a counted cut sets no record and no ghost", async ()
   g.close();
 });
 
+// #16327: the words come from the code that voided the lap, so each cause is driven for real here
+// (the pit lane's is in tt-pit-lane-vm.test.mjs; the RETRY button's own rules are in lap-retry-vm.test.mjs).
+test("what voids a time-trial lap says its own reason, and RETRY puts the car back", async () => {
+  const g = await createGame({ storage: { trackId: "monza" } });
+  try {
+    const { G } = g, was = G.cars;
+    assert.ok(g.apex.tt("monza", "day"));
+    assert.ok(await g.settle(() => G.cars !== was && G.state === "count", 4000));
+    g.pumpFrame(g.sandbox.performance.now() + 50);   // the drop-in: LapRetry's snapshot
+    const lr = G.flyingStart.retry, banner = g.sandbox.document.getElementById("announce-text");
+    let clock = g.sandbox.performance.now() + 50;
+    const readUntil = (t) => { for (let i = 0; i < 160 && !banner.textContent.startsWith(t); i++) { clock += 50; g.pumpFrame(clock); } return banner.textContent; };
+    assert.ok(lr.hasSnapshot());
+    const onRoad = () => g.apex.jump(0.5, 60, 0, { keepLap: true });
+    const causes = {
+      "OFF TRACK": () => cutOffTrack(g, 200),
+      "RESCUED": () => { onRoad(); G.rescuePlayer(G.player); },
+      "CRASH": () => {   // Rapier is not in Node: its bodies are stubbed, the takeover is the real one
+        runInContext(`Object.assign(DebrisWorld, { active: () => true, rapierReady: () => true, worldGen: () => 1, promoteCarDynamic: () => true,
+          demoteCarKinematic() {}, carBodyPose: () => null })`, g.ctx);
+        onRoad(); g.apex.incident({ launch: true }); g.apex.step(1 / 60, 1);
+      },
+    };
+    for (const [word, spoil] of Object.entries(causes)) {
+      g.apex.go();
+      G.player.lap = 1;
+      assert.equal(lr.cause(), null, word + ": clean before");
+      spoil();
+      assert.equal(G.player.incidentInvalidLap, true, word);
+      assert.equal(lr.cause(), word);
+      assert.equal(readUntil(word), word + ": LAP WON'T COUNT", "said once the card before it has had its three seconds");
+      assert.ok(lr.retry(), word);
+      assert.equal(G.player.lap, 0, word + ": back at the drop-in");
+    }
+  } finally { g.close(); }
+});
+
 test("a brief excursion under the cut threshold still sets a record", async () => {
   const g = await timeTrial();
   const { G } = g;
