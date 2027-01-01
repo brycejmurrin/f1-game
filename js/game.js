@@ -4217,7 +4217,7 @@ function loadingInfo(q) {
     track: t, laps: drills?.laps() || (qual ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // makeCars' lapsTarget (a sprint leg is shorter); a qualifying card keeps raceLaps; openQuali() passes `q`: it builds the card before it sets `session`, a spent classification still held
     gp: real ? real.title : SeasonCal.gpName(t),   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
-    weather: raceWeather, tod: raceTimeOfDay, sunset: raceTimeOfDay === "dusk" && !real && !garageBuild.friend && !netPlay.active() && !qual && raceSettings?.rsTime() === "sunset",   // the card's word, where SunsetProgress.applies(); tod lights it
+    weather: raceWeather, tod: raceTimeOfDay, sunset: raceTimeOfDay === "dusk" && !realRace.isActive() && !garageBuild.friend && !netPlay.active() && !qual && raceSettings?.rsTime() === "sunset",   // as SunsetProgress.applies(); tod lights the card
     // WHAT SESSION THIS IS, for the announcer (js/audio/announcer.js). It read
     // the same paragraph before a qualifying hour, a duel with a legend and a
     // Grand Prix, because none of this reached it.
