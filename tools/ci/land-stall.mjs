@@ -39,7 +39,7 @@
  *                                       each with the minutes since the first such refusal on its head, for one
  *                                       Board / Needs line (#9184 row 6b).
  *   CONFIG-WAIT #<n> <age>: … → <who>   a parked land PR that still needs a `config-ok` or `ratchet-raise` label, with
- *                                       the files and who adds it: Bryce, or the orchestrator (#16210, real case #16245).
+ *                                       the files and who adds it: Bryce, or for a raise the orchestrator (#16210, real case #16245).
  *   CONFIG-VOID #<n> <age>: … → <act>   a land PR whose gate refuses `config` after it once carried config-ok (a sync
  *                                       voided it) and no session works it (ownerWorking): config-carry.mjs's verdict and
  *                                       who acts (orchestrator: carry routine; Bryce: tap (protected); owner or
@@ -285,9 +285,8 @@ export function labelWaits(pr, get, { root = ROOT, absorb = localAbsorb(root), o
     const push = labeled && kind ? configPushState({ pr: n, head, headRef, labelAt: last.created_at, request, base: DEPLOY, pkgGeneratedAt }) : null;
     const v = configVerdict(config, labels, ev.rows, owner, push);
     const prot = config.filter(isProtectedConfigPath);
-    // An agent may not remove config-ok, so a stale one still on the PR is Bryce's to re-tap (config-carry stateNext).
-    const bryce = prot.length || labeled || ownerVeto(ev.rows, CONFIG_LABEL, owner);
-    if (!v.ok && !v.pending && (prot.length || kind || !labeled)) waits.push({ label: CONFIG_LABEL, who: bryce ? "Bryce" : "orchestrator", stale: labeled, files: prot.length ? prot : config });
+    // Bryce on every path: merge-gate counts an agent's label on routine ones, but issue-labels.mjs adds it for no session.
+    if (!v.ok && !v.pending && (prot.length || kind || !labeled)) waits.push({ label: CONFIG_LABEL, who: "Bryce", stale: labeled, files: prot.length ? prot : config });
   }
   if (ratchets.length) {
     const v = raiseRow({ pr: n, head, headRef, base: DEPLOY, changed: all, labels, events: ev.rows, owner, request, root });

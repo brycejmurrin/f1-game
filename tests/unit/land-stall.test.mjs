@@ -323,10 +323,9 @@ test("CONFIG-WAIT names a parked land PR that needs a label, and who adds it (#1
   assert.deepEqual(waitLines({ files: ["tests/unit/pick-tests.test.mjs", "tools/check/ratchets.mjs", "tools/ci/pick-tests.mjs"] }),
     ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/check/ratchets.mjs) → Bryce: tap config-ok"]);
   const routine = ["js/ui/hud.js", "tools/ci/pick-tests.mjs"];
-  assert.deepEqual(waitLines({ files: routine }), ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/ci/pick-tests.mjs) → orchestrator: read the diff, add config-ok"]);
-  assert.deepEqual(waitLines({ files: routine, events: [labelEvent("unlabeled", "config-ok", 30)] }), ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/ci/pick-tests.mjs) → Bryce: tap config-ok"], "he took it off himself");
+  assert.deepEqual(waitLines({ files: routine }), ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/ci/pick-tests.mjs) → Bryce: tap config-ok"], "a routine path too");
   const ok = { labels: ["land", "config-ok"] };
-  // A label older than the push, whose config diff cannot be matched to the one he saw: no agent may take it off.
+  // A label older than the push, whose config diff cannot be matched to the one he saw: stale, so a re-add.
   const stale = parkedGet({ files: routine, ...ok, events: [labelEvent("labeled", "config-ok", 60, true)], pushed: 30 });
   const blob = (sha) => ({ json: { merge_base_commit: { sha: "b".repeat(40) }, files: [{ filename: "tools/ci/pick-tests.mjs", status: "modified", sha, patch: `@@ -1 +1 @@\n-a\n+${sha}` }] } });
   const old = "c".repeat(40), runs = [[SHA, 30], [old, 200]].map(([head_sha, m]) => ({ head_sha, created_at: ago(m), pull_requests: [{ number: 1 }] }));

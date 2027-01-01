@@ -164,7 +164,7 @@ test("launchVerdict: quiet drafts take no in-flight slot and are named (#16210)"
 
 test("admitOf: a land PR waiting on Bryce's tap leaves admit unchanged and is named; any other wait keeps its slot (#16210)", () => {
   const land = (labelWaits) => ({ number: 400, land: true, labelWaits });
-  const wait = (who) => [{ label: "config-ok", who, files: ["x"] }];
+  const wait = (who) => [{ label: who === "Bryce" ? "config-ok" : "ratchet-raise", who, files: ["x"] }];
   const admit = (...more) => admitOf({ board: [...sixLanding, ...more], merged: merges(24), now: NOW });
   assert.equal(admit().admit, 2);
   assert.deepEqual(admit(land(wait("Bryce"))), { admit: 2, rate: 4, landQ: 6, activeDrafts: 0, skipped: [], waiting: [400] });
@@ -173,7 +173,7 @@ test("admitOf: a land PR waiting on Bryce's tap leaves admit unchanged and is na
   assert.deepEqual(text, "Launch 2 batch workers (admit 2 = round(2 h × 4/h) − 6 landing − 0 active drafts, 1 land PR waiting on Bryce not counted: #400; 0 in flight, 12 unclaimed batches)");
 });
 
-test("main reads a parked land PR's labels, files and events, and leaves out the one Bryce must tap (#16210, #16245)", async () => {
+test("main reads a parked land PR's labels, files and events, and leaves out those Bryce must tap (#16210, #16245)", async () => {
   const dir = await tmp(), asked = [];
   const parked = { state: "waiting", rows: [], description: "= merge-gate waiting — a train is in flight; this PR boards the next train" };
   const row = (number, o) => ({ number, title: `l${number}`, land: true, sha: `${number}`.repeat(40), branch: `claude/${number}`, merge: parked, trainCar: null, ...o });
@@ -191,7 +191,7 @@ test("main reads a parked land PR's labels, files and events, and leaves out the
   };
   const lines = [];
   assert.equal(main(["--dir", dir], { gh, now: NOW, log: (l) => lines.push(l), warn: () => {} }), 0);
-  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 6 landing, 0 active drafts, 2 land PRs waiting on Bryce not counted: #1 #6)"]);
+  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 5 landing, 0 active drafts, 3 land PRs waiting on Bryce not counted: #1 #2 #6)"]);
   assert.deepEqual([...new Set(asked)].sort(), ["1", "2", "3", "6", "8"], "a train's car, a passed gate and a held PR are not read");
 });
 

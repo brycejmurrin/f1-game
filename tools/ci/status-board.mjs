@@ -310,7 +310,7 @@ export function quietDraft(r, { sessions = [], now = Date.now() } = {}) {
   return ownerLiveness({ owner, until: r.leaseUntil, headAt: r.headAt, comments: r.comments, sessionStatus }, now).verdict === "gone";
 }
 /** Does this `land` PR wait on Bryce's own tap (land-stall labelWaits, set by collect as `r.labelWaits`)? An unread row
- *  is no proof, and a label the orchestrator adds itself is no such wait: both still count. Pure. */
+ *  is no proof, and a ratchet-raise, which the orchestrator adds, is no such wait: both still count. Pure. */
 export const waitsOnBryce = (r) => (r?.labelWaits || []).some((w) => w.who === "Bryce");
 /** `, 2 quiet drafts skipped: #1 #2`, then `, 1 land PR waiting on Bryce not counted: #3`; "" with none. Pure. */
 const skippedNote = ({ skipped = [], waiting = [] }) => [[skipped, "quiet draft", "skipped"], [waiting, "land PR", "waiting on Bryce not counted"]]
