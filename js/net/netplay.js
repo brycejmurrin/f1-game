@@ -712,12 +712,13 @@ const NetPlay = (function () {
     }
     function onPeerBye(d, id, s) {   // EV.BYE
       lastReason = "bye";
-      // A clean leave is one rival, not the session — same as onClose.
+      // A clean leave is one rival, not the session — same as onClose. The
+      // host's LAST friend too: it races on alone, as after a lost link.
       // Close the leaver's session NOW rather than waiting for the
       // ICE-level close to land: that wait left the departed rival's
       // car a frozen human slot for seconds. onClose owns the
       // hand-back + cleanup, so this stays a single path.
-      if (role === "host" && sessions.size > 1) {
+      if (role === "host") {
         closeWhy.set(id, "bye");
         try { s.close(); } catch (e) { /* already gone */ }
         closeWhy.delete(id);
@@ -843,7 +844,7 @@ const NetPlay = (function () {
         remotes.delete(d.wire);
         r.hostAi = true; r.stale = false;
         aiRemotes.set(d.wire, r);
-        if (deps.announce) deps.announce("RIVAL DISCONNECTED", 2);
+        if (deps.announce) deps.announce(goneText(d.why), 2);
       } else handBackToAI(d.why || "peer_closed", d.wire);
     }
     function onPeerCaution(d, id, s) {   // EV.CAUTION
@@ -907,6 +908,8 @@ const NetPlay = (function () {
     });
 
 
+    // A friend who quit is not a fault: say which it was.
+    const goneText = (why) => (why === "bye" ? "RIVAL LEFT THE RACE" : "RIVAL DISCONNECTED");
     function handBackToAI(reason, id) {
       if (id == null) {
         // Whole session over: the host's AI poses stop coming, the local AI
@@ -925,7 +928,7 @@ const NetPlay = (function () {
       if (reason && gone.length && deps.announce) {
         deps.announce(role === "guest" && id == null
           ? "HOST LEFT — RIVALS NOW AI"
-          : "RIVAL DISCONNECTED", 2);
+          : goneText(reason), 2);
       }
     }
 
@@ -1438,6 +1441,7 @@ const NetPlay = (function () {
       // Pose remotes FIRST. Host relay encodes r.car; if that write runs after
       // the snapshot, guests receive last tick's parked pose (or the grid
       // spawn) while this tick's interp sample sits unused.
+      let lost = false;   // a human rival heard before went quiet on this tick (goWire re-arms it: one word per silence)
       for (const map of _poseMaps) for (const r of map.values()) {
         // SILENCE: past STALE_MS the local AI drives the car (owns() is false
         // for it) instead of it standing on the line; a newer pose brings it back.
@@ -1449,7 +1453,7 @@ const NetPlay = (function () {
         // would hold finishDelay to the 360 s/lap cap. Past the same bound as the start's own backstop
         // it is the local AI's, and a packet still brings it back.
         const quiet = now - r.heardAt > (r.hostAi || r.everHeard ? STALE_MS : HOLD_MAX_MS);
-        if (quiet !== r.stale) { if (quiet) goLocal(r); else goWire(r); }
+        if (quiet !== r.stale) { if (quiet) { goLocal(r); if (!r.hostAi && r.everHeard) lost = true; } else goWire(r); }
         if (r.stale) continue;
         // A retired car stays where retireCar / the LAP event parked it. Posing
         // from a leftover aged packet (or a host that still relays — #4270) would
@@ -1473,6 +1477,8 @@ const NetPlay = (function () {
           c._nOk = false;
         }
       }
+      // After the loop: a guest whose host goes quiet loses every rival on one tick, and hears it once.
+      if (lost && deps.announce) deps.announce("RIVAL SIGNAL LOST", 2);
 
       // Compare scalars before the cadence gate; history is copied only when
       // sending. A fitted set, pending choice or flag verdict is a phase too.

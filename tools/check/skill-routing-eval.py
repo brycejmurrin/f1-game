@@ -153,16 +153,27 @@ def parse_alias(specs):
     return out
 
 
+def _is_manual_only(skill_md: Path) -> bool:
+    if not skill_md.exists(): return False
+    txt = skill_md.read_text()
+    if not txt.startswith("---"): return False
+    fm = txt.split("---", 2)[1]
+    return any(line.strip() == "disable-model-invocation: true" for line in fm.splitlines())
+
+
 def load_prompts(path):
     """phone.json -> [{source, query, expect}]: a `fire` prompt expects its own skill, a `near` row its neighbour."""
     data = json.loads(Path(path).read_text())
     skills = data.get("skills", data)
+    skills_dir = Path(__file__).resolve().parents[2] / ".claude" / "skills"
+    manual = {name for name in skills if _is_manual_only(skills_dir / name / "SKILL.md")}
     items = []
     for name, row in skills.items():
-        if not isinstance(row, dict): continue
+        if not isinstance(row, dict) or name in manual: continue
         for q in row.get("fire", []):
             items.append({"source": name, "query": q, "expect": name})
         for n in row.get("near", []):
+            if n["expect"] in manual: continue
             items.append({"source": name, "query": n["q"], "expect": n["expect"]})
     return items
 

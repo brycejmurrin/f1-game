@@ -389,6 +389,16 @@ test("the automatic UI flags (designerCoached, camComfortPref) are registered, t
   assert.throws(() => R.noteWrite("apex26.designerCoachedTypo"), /unregistered save key/);
 });
 
+test("errorReports (the shell's Sentry off switch) is registered, typed, and device-local (#16218)", () => {
+  const R = loadRegistry();
+  R.strict = true;
+  assert.doesNotThrow(() => R.noteWrite("apex26.errorReports", "raw"));
+  assert.equal(R.resolve("errorReports").lane, "raw");
+  assert.equal(R.family("errorReports").section, "device");
+  assert.ok(R.validateKey("errorReports", "on") && R.validateKey("errorReports", "off") && !R.validateKey("errorReports", "maybe"));
+  assert.ok(!R.settingsSpec.some((row) => row.k === "errorReports"), "one device's choice never travels in a settings backup");
+});
+
 /** The lane a write site implies: store.rawSet writes raw text, store.set/write JSON-encodes,
  *  a bare localStorage.setItem is raw unless its value is a JSON.stringify(...) call. */
 function impliedLane(site) {
