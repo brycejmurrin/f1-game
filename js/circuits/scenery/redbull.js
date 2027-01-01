@@ -194,9 +194,49 @@
         }, (stage) => {
           addBox(stage, vadd(a.c, a.u, 3.2), [11, 8, 70], [0.92, 0.93, 0.95], [a.r, a.u, a.t]);
           addBox(stage, vadd(a.c, a.u, 11), [14, 0.7, 66], [0.86, 0.88, 0.92], [a.r, a.u, a.t]);
-          for (let i = -2; i <= 2; i++)
-            addCyl(stage, vadd(a.c, a.t, i * 14), 0.3, 11, [0.70, 0.72, 0.76], 5, [a.r, a.u, a.t]);
-          addBox(stage, vadd(vadd(a.c, a.r, 6.5), a.u, 10.4), [0.25, 0.18, 64], [1.0, 0.96, 0.80], [a.r, a.u, a.t]);
+          // A closed upper gallery carries the canopy. Its floor and ceiling
+          // already belong to the concrete plinth and roof. No internal posts.
+          const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
+          const panel = (x, low, high, left, right, tint, inside = 0) =>
+            TrackGeom.emit(stage, [at(x, low, left), at(x, high, left),
+              at(x, high, right), at(x, low, right)], tint, at(inside, low, 0));
+          const glass = [0.23, 0.38, 0.52];
+          stage._mat = MAT.GLASS;
+          panel(-5.59, 3.46, 6.43, -33, 33, [0.13, 0.23, 0.35]);
+          for (const end of [-1, 1]) {
+            panel(end * 4.72, 7.16, 10.70, -31.6, 31.6, glass);
+            const z = end * 31.6;
+            TrackGeom.emit(stage, [at(-4.72, 7.16, z), at(4.72, 7.16, z),
+              at(4.72, 10.7, z), at(-4.72, 10.7, z)], glass, a.c);
+          }
+          stage._mat = MAT.METAL;
+          addBox(stage, at(-5.92, 7.09, 0), [2.26, 0.38, 65], RAIL, [a.r, a.u, a.t]);
+          panel(-7.13, 6.93, 7.24, -32.3, 32.3, rbRed);
+          panel(-7.08, 10.69, 11.28, -32.9, 32.9, rbNavy);
+          panel(7.08, 10.69, 10.88, -32, 32, [1.0, 0.96, 0.80]);
+          // Baked mullions and two-sided flat-bar balcony guards. The strip
+          // behind a window is solid, the upper rail can be seen from both sides.
+          for (let j = -4; j <= 4; j++) {
+            const z = j * 7.82;
+            panel(-5.68, 3.28, 6.97, z - 0.22, z + 0.22, RAIL);
+            panel(-4.81, 7.20, 10.69, z - 0.17, z + 0.17, RAIL);
+          }
+          for (const inside of [0, -8]) {
+            panel(-6.89, 8.11, 8.25, -31.7, 31.7, MESH, inside);
+            for (let j = -2; j <= 2; j++) {
+              const z = j * 15.65;
+              panel(-6.89, 7.24, 8.11, z - 0.11, z + 0.11, MESH, inside);
+            }
+          }
+          stage._mat = 0;
+          // Flared upper bays carry the existing broad canopy down to the gallery.
+          stage._mat = MAT.METAL;
+          for (const z of [-30.8, -15.65, 0, 15.65, 30.8]) {
+            const bracket = [at(-4.76, 8.13, z), at(-6.95, 10.66, z), at(-6.01, 10.66, z), at(-4.76, 9.12, z)];
+            for (const sign of [-1, 1]) TrackGeom.emit(stage, bracket, RAIL, at(-5, 9, z + sign));
+          }
+          panel(-7.14, 10.74, 11.25, -7.74, 7.74, rbRed);
+          stage._mat = 0;
         }, { required: true });
       }
       motorhome(K(0), 1, 48, 18, 9, 22, { wall: [0.88, 0.90, 0.93], window: [0.20, 0.30, 0.42] });
@@ -291,19 +331,50 @@
           size: [30, 28, 28],
           basis: [a.r, a.u, a.t],
         }, (stage) => {
-          // Arch posts: center at h/2 = 12 above ground, height 24 → base sits at ground.
-          addBox(stage, vadd(vadd(a.c, a.r, -11), a.u, 12), [3, 24, 3], white, [a.r, a.u, a.t]);
-          addBox(stage, vadd(vadd(a.c, a.r, 11), a.u, 12), [3, 24, 3], white, [a.r, a.u, a.t]);
-          addBox(stage, vadd(a.c, a.u, 24), [26, 3, 4.5], white, [a.r, a.u, a.t]);
-          addBox(stage, vadd(a.c, a.u, 1.5), [12, 3, 7], [0.55, 0.56, 0.58], [a.r, a.u, a.t]);
-          addBox(stage, vadd(a.c, a.u, 6.25), [13, 6.5, 5], dark, [a.r, a.u, a.t]);
-          addBox(stage, vadd(vadd(a.c, a.t, 7), a.u, 9.0), [4.5, 5, 3.5], dark, [a.r, a.u, a.t]);
-          addPrism(stage, vadd(vadd(vadd(a.c, a.t, 9.5), a.u, 11.5), a.r, -1.4), [1, 2.6, 0.6], white, [a.t, a.u, a.r]);
-          addPrism(stage, vadd(vadd(vadd(a.c, a.t, 9.5), a.u, 11.5), a.r, 1.4), [1, 2.6, 0.6], white, [a.t, a.u, a.r]);
-          for (const o of [-4, 4]) for (const f of [-3.5, 4.5])
-            addBox(stage, vadd(vadd(vadd(a.c, a.r, o), a.t, f), a.u, 2.5), [1.4, 5, 1.4], dark, [a.r, a.u, a.t]);
-          addBox(stage, vadd(vadd(a.c, a.t, -4.5), a.u, 3.2), [0.4, 0.3, 0.3], [1.0, 0.88, 0.40], [a.r, a.u, a.t]);
-        }, { required: true });
+          const xyz = (r, h, t) => vadd(vadd(vadd(a.c, a.r, r), a.u, h), a.t, t);
+
+          // Spielberg's sculpture seen from the climb. The white arc is a hollow
+          // band with an exposed inside edge. The bull is a single tapered shell.
+          const rib = (j, radius, t) => {
+            const angle = j * Math.PI / 7;
+            return xyz(Math.cos(angle) * radius, Math.sin(angle) * radius * 1.76, t);
+          };
+          const sheet = (vertices, color, ref) => TrackGeom.emit(stage, vertices, color, ref);
+          stage._mat = MAT.METAL;
+          for (let j = 0; j < 7; j++) {
+            const inside = rib(j + 0.5, 13.7, 0);
+            for (const t of [-1.12, 1.12])
+              sheet([rib(j, 12.9, t), rib(j, 14.6, t), rib(j + 1, 14.6, t), rib(j + 1, 12.9, t)], white, inside);
+            for (const r of [12.9, 14.6])
+              sheet([rib(j, r, -1.12), rib(j, r, 1.12), rib(j + 1, r, 1.12), rib(j + 1, r, -1.12)], white, inside);
+          }
+          const station = (t, w, lo, hi) => [xyz(-w, lo, t), xyz(w, lo, t), xyz(w, hi, t), xyz(-w, hi, t)];
+          const ribs = [station(-7, 2, 5.7, 9.4), station(2, 3.4, 5.2, 12.3),
+            station(6, 1.9, 8.6, 11.3), station(9.3, 1.1, 7.2, 9.6)];
+          for (let i = 0; i < 3; i++) {
+            const a0 = ribs[i], a1 = ribs[i + 1];
+            for (let j = 0; j < 4; j++) {
+              const k = (j + 1) % 4;
+              sheet([a0[j], a0[k], a1[k], a1[j]], j === 2 ? [0.29, 0.25, 0.22] : dark, xyz(0, 9, i ? 6 : 0));
+            }
+          }
+          sheet(ribs[0], dark, xyz(0, 9, 0));
+          sheet(ribs[3], dark, xyz(0, 9, 0));
+          for (const side of [-1, 1]) {
+            // Swept horns and four splayed, triangular legs, seated in the plinth.
+            const horn = [xyz(side, 10.08, 7), xyz(1.6 * side, 10, 8), xyz(1.8 * side, 9.86, 6.5)];
+            for (let j = 0; j < 3; j++)
+              sheet([horn[j], horn[(j + 1) % 3], xyz(3.93 * side, 13.8, 8.4)], white, xyz(1.48 * side, 10.05, 7.1));
+            for (const t of [-4.8, 2.65]) {
+              const top = [xyz(0.86 * side, 6.48, t - 0.7), xyz(2.62 * side, 6.48, t), xyz(1.02 * side, 6.48, t + 1.25)];
+              const toe = xyz(2.34 * side, 1.28, t * 1.21);
+              for (let j = 0; j < 3; j++)
+                sheet([top[j], top[(j + 1) % 3], toe], dark, xyz(1.56 * side, 6.27, t));
+            }
+          }
+          addBox(stage, xyz(0, 0.8, -0.6), [8.5, 1.6, 12], [0.55, 0.56, 0.58], [a.r, a.u, a.t]);
+          stage._mat = 0;
+          }, { required: true });
       }
 
       tower(K(0.01), 1, 30, 6.5, 40, { col: rbNavy, seg: 6, cap: true, capCol: rbRed, mast: 6 });
@@ -351,19 +422,58 @@
               const tierLen = len - t * 1.2;
               const shellCol = t % 2 ? [0.42, 0.43, 0.48] : [0.38, 0.39, 0.44];
               addBox(stage, vadd(ai.c, ai.u, h * 0.5), [3.2, h, tierLen], shellCol, bi);
-              // Track-facing seat strip: stand is on +1, so track is toward -r.
-              addBox(stage, vadd(vadd(ai.c, ai.r, -(3.2 * 0.5 + 0.5)), ai.u, h * 0.55),
-                [0.9, h * 0.62, tierLen * 0.92], t % 2 ? rbRed : rbNavy, bi);
+              // Wrap each tier face and its leading edge. Use its own local
+              // frame on the bank so a strip cannot sink into the next step.
+              const pt = (r, y, z) => vadd(vadd(vadd(ai.c, ai.r, r), ai.u, y), ai.t, z);
+              const tint = t % 2 ? rbRed : rbNavy;
+              const half = tierLen * 0.46;
+              TrackGeom.emit(stage, [pt(-1.68, h - 0.82, -half), pt(-1.68, h, -half),
+                pt(-1.68, h, half), pt(-1.68, h - 0.82, half)], tint, ai.c);
+              TrackGeom.emit(stage, [pt(-1.68, h + 0.05, -half), pt(-0.9, h + 0.05, -half),
+                pt(-0.9, h + 0.05, half), pt(-1.68, h + 0.05, half)], tint, ai.c);
+              const tread = [0.88, 0.87, 0.81];
+              TrackGeom.emit(stage, [pt(-1.74, h + 0.14, -1.2), pt(1.05, h + 0.14, -1.2),
+                pt(1.05, h + 0.14, 1.2), pt(-1.74, h + 0.14, 1.2)], tread, ai.c);
+              TrackGeom.emit(stage, [pt(-1.76, h - 1.21, -1.2), pt(-1.76, h + 0.14, -1.2),
+                pt(-1.76, h + 0.14, 1.2), pt(-1.76, h - 1.21, 1.2)], [0.72, 0.73, 0.69], ai.c);
             }
             const aB = anchor(K(sLauda), 1, 44);
             addBox(stage, vadd(aB.c, aB.u, 6), [2.0, 12, len - 4], [0.40, 0.41, 0.46],
               [aB.r, aB.u, aB.t]);
             // Brand fascia only — Steiermark has no roof canopy.
             const aT = anchor(K(sLauda), 1, 36);
-            addBox(stage, vadd(aT.c, aT.u, 10.6), [6.0, 0.65, len - 8], rbNavy,
+            addBox(stage, vadd(aT.c, aT.u, 12.83), [5.4, 1.12, len - 3], rbNavy,
               [aT.r, aT.u, aT.t]);
-            addBox(stage, vadd(aT.c, aT.u, 11.2), [4.5, 0.4, len - 14], rbRed,
+            const rail = (x, y, z, size, col) => addBox(stage,
+              vadd(vadd(vadd(aT.c, aT.r, x), aT.u, y), aT.t, z), size, col, [aT.r, aT.u, aT.t]);
+            const steel = [0.74, 0.75, 0.77];
+            for (const z of [-12.8, 12.8]) rail(1.68, 9.05, z, [0.49, 6.86, 0.49], steel);
+            // Two-sided steel straps at the aisle and ends. Keep the
+            // bars on the first step instead of projecting onto the bank.
+            const bar = (y, z) => vadd(vadd(vadd(aT.c, aT.r, -7.48), aT.u, y), aT.t, z);
+            for (const side of [-1, 1]) {
+              const near = side * 1.33, far = side * 16.28;
+              for (const dir of [-1, 1]) {
+                const ref = vadd(aT.c, aT.r, -7.48 + dir);
+                TrackGeom.emit(stage, [bar(4.0, near), bar(4.18, near), bar(4.18, far), bar(4.0, far)], steel, ref);
+                for (const z of [1.46, 8.80, 16.15])
+                  TrackGeom.emit(stage, [bar(2.38, side * z - 0.13), bar(4.0, side * z - 0.13),
+                    bar(4.0, side * z + 0.13), bar(2.38, side * z + 0.13)], steel, ref);
+              }
+            }
+            // Join the trim to the fascia, keeping the stand open above.
+            addBox(stage, vadd(aT.c, aT.u, 13.59), [5.3, 0.46, len - 9], rbRed,
               [aT.r, aT.u, aT.t]);
+            const xyz = (r, h, t) => vadd(vadd(vadd(aT.c, aT.r, r), aT.u, h), aT.t, t);
+            const face = (r, bottom, top, l, u, color, ref = 0) =>
+              TrackGeom.emit(stage, [xyz(r, bottom, l), xyz(r, top, l), xyz(r, top, u), xyz(r, bottom, u)],
+                color, xyz(ref, bottom, l));
+
+            // Carry the red-white-red motif on the upper edge above the trees.
+            for (const z of [-11, -6, 6, 11]) {
+              const color = Math.abs(z) === 11 ? rbRed : RAIL;
+              face(-2.78, 12.31, 13.35, z - 2.48, z + 2.48, color);
+            }
           }, { required: true });
         }
       }
