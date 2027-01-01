@@ -49,7 +49,7 @@ test("the state object names every field reset() clears, and only those", () => 
   const RC = load();
   assert.deepEqual(Object.keys(RC.blankState()).sort(), [
     "capHoldLevel", "capHoldT", "caution", "flagAgeT", "flagPeak", "held", "heldCause", "holdOwned",
-    "lowGripNoted", "otHoldLap", "queryT", "replayOwned", "restartWanted", "scriptCause", "scriptHeld",
+    "lowGripNoted", "otHoldLap", "queryT", "raced", "replayOwned", "restartWanted", "scriptCause", "scriptHeld",
     "sent", "stopOwned", "stopPic", "stopQueryT", "stormAtStart", "stormLastT", "stormSince", "wxHeld", "wxR"]);
   assert.notEqual(RC.blankState(), RC.blankState(), "a fresh object each call");
   assert.notEqual(RC.blankState().caution, RC.blankState().caution);

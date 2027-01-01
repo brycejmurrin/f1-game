@@ -138,6 +138,12 @@
       "line": "assert.deepEqual(wild.frameSky.zenith, bare.frameSky.zenith, \"the authored zenith must still win\");",
       "removed": true,
       "reason": "Bryce's request in #16156; orchestrator decision on PR #16370. DEFAULT now takes the circuit's explicit DAY path, where a pack key that carries a sky overrides the base sky; the parity test in atmosphere-inputs-vm.test.mjs replaces it"
+    },
+    {
+      "file": "tests/unit/drill-charge-vm.test.mjs",
+      "line": "assert.ok(driveUntil(r, () => p.prog > 25, 30), \"a short run inside the first 10 m after a rewind\");",
+      "to": 25,
+      "reason": "#16220 U5: not a tolerance but the point where the drive stops before RETRY. At 30 m the car had gone over 10 m, so the old prog-drop check alone reset the ledger and the test passed without #16282's raceT fix. At 25 m the test fails with that fix taken out (measured on PR #16549), so the smaller value is the stricter test. The stop was set by the orchestrator in the unit"
     }
   ]
 }

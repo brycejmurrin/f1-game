@@ -45,9 +45,9 @@ const CarFx = (function () {
   // on power within HAZE_RANGE. One anchor, so the post shaders are unchanged,
   // and a new car takes it only once the old plume has faded (no jump).
   // Visual only: reads car state, writes none (no physics path reads this).
-  function heatHaze(vStd) {
+  function heatHaze(vStd, raceT) {
     const world = [0, 0, 0], out = { u: 0, v: 0, str: 0 };
-    let anchor = null, str = 0, marked = false;
+    let anchor = null, str = 0, marked = false, lastT = 0;
     // The plume this car would raise: 0 off power, 0.45 x revs on it, 1 x revs deploying.
     function heat(c) {
       if (!c || !c.wasOnThrottle || c.retired || !(vStd(c.speed || 0) > HAZE_V)) return 0;
@@ -58,6 +58,9 @@ const CarFx = (function () {
     // `onboard`: the eye rides the player's car; `total`: the lap's arc length.
     function pick(cars, player, onboard, total, dt) {
       marked = false;
+      const t = raceT();
+      if (t < lastT) { anchor = null; str = 0; }   // the race clock went back (new race, RETRY, rewind): the old plume is gone (#16220)
+      lastT = t;
       let want = player || null;
       if (onboard && player) {
         want = null;
@@ -106,7 +109,7 @@ const CarFx = (function () {
     const timers = new WeakMap();   // car → { t } stamp cadence (SkidMarks.stampFor)
     const stats = { sparks: 0, marks: 0 };
     const vStd = G.pace.vStd;   // PaceMath's v · VMAX / vTop(), through the façade (#7129)
-    const haze = heatHaze(vStd);   // game.js: pick() before the car loop, mark() per car, at() before present
+    const haze = heatHaze(vStd, () => G.raceT);   // game.js: pick() before the car loop, mark() per car, at() before present
 
     // Embers from the plank: `g` is the car's grounded basis (column-major:
     // right 0-2, up 4-6, forward 8-10, origin 12-14 on the road).

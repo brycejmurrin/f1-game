@@ -57,7 +57,7 @@ function load({ mobile = false, vTop = VMAX, particlesStub = null, autoShed = 0,
   const skids = ctx.SkidMarks.create();
   const G = { vTop: () => vTop, pace: { vStd: (v) => v * VMAX / vTop } };   // G.pace.vStd: PaceMath's v · VMAX / vTop()
   const fx = ctx.CarFx.create(G, { skids, Particles: particlesStub || P });
-  return { ctx, P, skids, fx, draws, SkidMarks: ctx.SkidMarks, CarFx: ctx.CarFx };
+  return { ctx, G, P, skids, fx, draws, SkidMarks: ctx.SkidMarks, CarFx: ctx.CarFx };
 }
 
 /** A grounded basis at (x, 0, z) facing +z (column-major: R, U, F, origin). */
@@ -382,6 +382,23 @@ test("haze: one anchor — a new car takes it only once the old plume has faded,
   assert.ok(sw > 5, `A keeps the plume while it fades (switch at frame ${sw})`);
   assert.ok(trace[sw - 1][1] < 0.02, "the switch waits for the fade");
   assert.ok(trace[59][1] > 0.3, `then B's plume eases in: ${trace[59][1]}`);
+});
+
+test("haze: a restart (race time goes back) drops the last race's anchor and plume at once (#16220)", () => {
+  const { fx, G } = load();
+  const haze = fx.haze, me = onPower(1000), old = onPower(1020);
+  G.raceT = 90;
+  run(haze, [me, old], me, true, 1);
+  assert.equal(haze.state().anchor, old);
+  assert.ok(haze.state().str > 0.3);
+  G.raceT = 0;   // restart: the field is back on the grid, off power
+  const grid = [me, onPower(1008, { speed: 0, rpm: 5000 })];
+  haze.pick(grid, me, true, LAP, DT);
+  assert.equal(haze.state().anchor, null, "not the last race's car");
+  assert.equal(haze.state().str, 0, "and no plume fading off it");
+  G.raceT = 1;
+  run(haze, [me, old], me, true, 1);
+  assert.ok(haze.state().str > 0.3, "the new race raises its own");
 });
 
 test("haze: the on-power gate is a share of the car's envelope (vStd), like the other emitters", () => {

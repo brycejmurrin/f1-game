@@ -121,7 +121,7 @@ test("RETRY within the first 10 m clears the charge guide ledger (#16220 U4)", a
     r.EnergyPlan.setPlan(["deploy", "deploy", "deploy"]);
     let clock = 0;
     r.g.sandbox.performance.now = () => (clock += 150);
-    assert.ok(driveUntil(r, () => p.prog > 30, 30), "a short run inside the first 10 m after a rewind");
+    assert.ok(driveUntil(r, () => p.prog > 25, 30), "a short run inside the first 10 m after a rewind");
     p.deploying = true;
     p._secIdx = 0;
     const eBefore = p.energy;

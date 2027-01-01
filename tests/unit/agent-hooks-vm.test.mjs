@@ -769,6 +769,24 @@ test("race() leaves a career in the saved free-play seat on the requested circui
   } finally { game.close(); }
 });
 
+test("tt() leaves a career in the saved free-play seat on the requested circuit (#16220)", async () => {
+  const game = await createGame({ storage: { trackId: "monza" }, carMeshes: false });
+  try {
+    const { apex, G } = game;
+    const teams = game.sandbox.Teams.LIST;
+    G.store.set("team", teams.findIndex(t => t.id === "mclaren"));
+    G.store.set("driver", 0);
+    apex.career({ teamId: "haas", seat: 1, seed: 7 });
+    assert.equal(teams[G.teamIdx].id, "haas");
+    await apex.tt("bahrain");
+    assert.equal(G.flow, "gp");
+    assert.equal(G.timeTrial, true);
+    assert.equal(G.track.def.id, "bahrain");
+    assert.equal(teams[G.teamIdx].id, "mclaren", "the free-play team, not the career's");
+    assert.equal(G.driverIdx, 0);
+  } finally { game.close(); }
+});
+
 test("tyres({level}) after gridUp plans every car, so a finisher is not DSQ'd (#6611 RW2)", async () => {
   await load();
   g.apex.tyres({ level: "off" });
