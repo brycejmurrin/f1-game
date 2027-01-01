@@ -6805,8 +6805,8 @@ function retireCar(c, reason) {
   c.boostOn = false; c.deploying = false; OvertakeMode.reset(c); pits.clearArm(c);   // PitLane.update skips a retirement, so a car dead in the lane / box kept its crew, jacks and lifted body until the flag
   // The broadcast call. Every retirement is announced, not only the player's:
   // losing a rival is race information, and it is the only way a DNF that
-  // happened half a lap away is visible at all. A stall says WHY in this ONE banner (#6634 F7).
-  announce(...(reason === "stationary" ? ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"] : [RetiredCard.banner(c), 2, "info"]));
+  // happened half a lap away is visible at all. A did-not-start has no driver to lose (#16394).
+  if (reason !== "dns") announce(...RetiredCard.notice(c, reason));
   if (c.local && soundOn) GameAudio.offtrack();
 }
 
