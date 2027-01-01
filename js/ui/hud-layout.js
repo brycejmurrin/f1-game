@@ -39,7 +39,7 @@ const HudLayout = (function () {
   const LIM = Object.freeze({ x: [-Infinity, Infinity], y: [-Infinity, Infinity], s: [0, Infinity] });
   const DEF = Object.freeze({ x: 0, y: 0, s: 100 });
   const fz = (o) => { for (const k in o) if (typeof o[k] === "object") fz(o[k]); return Object.freeze(o); };   // deep (#13124 m3)
-  // Fixed placements in the standard phone HUD. Other profiles retain their automatic layout.
+  // Fixed placements in the standard phone HUD. Other profiles retain their automatic layout (#16199 overlap audit).
   const PHONE_STANDARD = fz({
     helmet: {
       tower: { x: 0.4694835680751307, y: 1.4418999151823524, s: 70 },
@@ -47,17 +47,17 @@ const HudLayout = (function () {
       gaps: { x: -3.5602503912363113, y: 2.17742790500422, s: 70 },
       sectors: { x: 4.694835680751162, y: -3.701494910941472, s: 70 },
       limits: { x: -73.8935348200313, y: -10.7, s: 80 },   // #16171: 60 was too small to read; up 5 px, off the radio card
-      flag: { x: 0.2738654147104829, y: 13.480703986429173, s: 100 },
+      flag: { x: 0.2738654147104829, y: 8, s: 100 },
       mirror: { x: 0.00794818143889378, y: 0.22662213740458376, s: 78.59375 },
       announce: { x: -43.50547730829421, y: 14.808948571849818, s: 50 },
       gearbox: { x: 7.116832942097028, y: -49.458539475820345, s: 92.7001953125 },
-      speed: { x: -22.451413341158062, y: -4.60209892602974, s: 100 },
+      speed: { x: -48, y: -32, s: 100 },
       energy: { x: 4.585411776212829, y: -4.38711622916005, s: 101.53846153846153 },
       tyre: { x: -23, y: -77, s: 80 },   // #16171: too wide at 80 for the tower-to-camera-button gap; under GAPS, left of the tower
-      damage: { x: -10.450588074178404, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
+      damage: { x: -20, y: -44, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
       rel: { x: -78.00334996087636, y: 9.889473563235537, s: 40 },
-      strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 },
-      inputs: { x: 74.12673609917152, y: -22.406435538592024, s: 70.76108399958467 },
+      strat: { x: 24, y: 8, s: 100.00001537409477 },
+      inputs: { x: 82, y: -32, s: 70.76108399958467 },
     },
     // Chase lanes (UI matrix 2026-11-25 row 2, 852×393 at UI 70 / BUTTON 143): SPEED beside the gearbox,
     // ERS above both, OT and AERO side by side above ERS. The 11-20 seed put AERO on the speed digits.
@@ -89,7 +89,7 @@ const HudLayout = (function () {
   // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
   // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
   // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
-  const PORTRAIT_HELMET = fz({ limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: RETIRED_SEED.helmet.tyre });   // upright keeps 60 (#16171)
+  const PORTRAIT_HELMET = fz({ limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: RETIRED_SEED.helmet.tyre, sectors: { x: -4, y: -14, s: 70 }, speed: { x: -48, y: -36, s: 100 }, energy: { x: -12, y: -22, s: 101.53846153846153 }, announce: { x: -43.50547730829421, y: 2, s: 50 }, gearbox: { x: 7.116832942097028, y: -56, s: 92.7001953125 }, strat: { x: -0.0003910213942059926, y: 22, s: 100.00001537409477 }, inputs: { x: 54, y: -44, s: 70.76108399958467 } });   // upright 60 (#16171)
   const PHONE_PORTRAIT = fz({ helmet: { ...PHONE_STANDARD.helmet, ...PORTRAIT_HELMET }, other: { ...PHONE_STANDARD.other, ...PORTRAIT_OTHER } });
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();

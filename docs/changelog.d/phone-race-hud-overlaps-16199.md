@@ -1,0 +1,1 @@
+Fixed: on a phone, the default race HUD pieces no longer overlap each other in the Arrange editor at 852×393 landscape and 393×852 portrait. A layout you moved yourself is unchanged.
