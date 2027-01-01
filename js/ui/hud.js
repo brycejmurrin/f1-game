@@ -931,7 +931,7 @@ function paintTyre(player, spent = G.tyres.spent(player), left = tyreLapsLeft(pl
 }
 /** The chip fills as a pit commitment runs, then stays lit through the lane and the box. */
 function paintTyrePit(player) {
-  const at = player.pitState, frac = G.pits?.commitFrac(player) || 0, state = !G.pits ? null : at === "lane" || at === "box" ? at : frac > 0 ? "commit" : null;
+  const pit = G.pits, at = player.pitState, frac = pit ? pit.commitFrac(player) : 0, state = !pit ? null : at === "lane" || at === "box" ? at : frac > 0 ? "commit" : null;
   hData(els.tyre, "pit", state);
   if (state === "commit") hStyle(els.tyre, "--pit-commit", frac.toFixed(2));
 }
@@ -1200,7 +1200,7 @@ function resetRace() {
   _lastRank = 0; _posFlashT = 0; if (els.pos) delete els.pos.dataset.delta;
   _gearShown = "";   // the grid's first gear: no pop
   _holdLap = 0; _holdPrev = 0; _holdOn = false; if (_gapClk) _gapClk.reset(); if (_sec) _sec.resetDeltas();
-  _ePrev = NaN; _blueSaid = null; _blueLaps = 0;
+  _ePrev = NaN; _eState = "idle"; _blueSaid = null; _blueLaps = 0;
   // THE GAP CHIPS CARRY STATE ACROSS SESSIONS: a time trial paints the ghost
   // delta's colour inline, a race the neighbour's team bar, the tow halo and
   // the pit-window suffix — and neither branch clears the other's. The write

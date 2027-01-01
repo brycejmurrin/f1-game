@@ -418,13 +418,13 @@ Input.init(canvas, { onPause: () => {
   // a UiLayers entry (anyOpen() also keeps Escape from pausing). KeyP / pad
   // Start still land here and must not open pause over the card — that left a
   // stuck #pausemenu after the plate cleared.
-  const top = UiLayers.top();
+  const top = UiLayers.top(), pressClose = (sheet) => document.getElementById(sheet.dataset.escClose)?.click();
   if (top?.id === "loading") return;
   // The phone-pairing card is answered by its own ALLOW / REJECT only (#16091).
   if (top?.id === "phonepad-confirm") return;
   // P / gamepad Start cancels an arrangement before touching race state.
   if (top?.id === "screen-arranger" || top?.id === "dock-edit-bar" || top?.id === "hud-arrange-bar") {
-    document.getElementById(top.dataset.escClose)?.click();
+    pressClose(top);
     return;
   }
   // Innermost sheet first: HOW TO PLAY lays OVER the settings menu, so a pause
@@ -433,7 +433,7 @@ Input.init(canvas, { onPause: () => {
   // via the pause BUTTON / gamepad Start — a keyboard Esc never gets here while a
   // menu sheet is up (onKey returns early on menuOverlayOpen(), js/input/input.js).
   if (G.paused && els.howtoplay && !els.howtoplay.hidden) {
-    document.getElementById("htp-close")?.click();   // its own CLOSE: opened from the turn-your-phone screen it also drops that mark (js/game.js)
+    pressClose(els.howtoplay);   // its own CLOSE: opened from the turn-your-phone screen it also drops that mark (js/game.js)
     return;
   }
   // A TOOL OPENED FROM PAUSE (the garage arrival tuner, the photo studio, the

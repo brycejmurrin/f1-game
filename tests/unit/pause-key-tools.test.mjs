@@ -30,7 +30,7 @@ function onPauseBody() {
 function rig({ paused = true, top = null, upright = false, src = "", extra = {} } = {}) {
   const clicks = [], toggles = [];
   const el = (id, extra = {}) => ({ id, hidden: true, dataset: {}, ...extra });
-  const els = { howtoplay: el("howtoplay"), pmsettings: el("pmsettings"), pausemenu: el("pausemenu", { hidden: false }) };
+  const els = { howtoplay: el("howtoplay", { dataset: { escClose: "htp-close" } }), pmsettings: el("pmsettings"), pausemenu: el("pausemenu", { hidden: false }) };
   const doors = { "ga-close": { click: () => clicks.push("ga-close") }, "ps-close": { click: () => clicks.push("ps-close") }, "sp-close": { click: () => clicks.push("sp-close") } };
   doors["screen-arranger-cancel"] = { click: () => clicks.push("screen-arranger-cancel") };
   doors["dock-edit-cancel"] = { click: () => clicks.push("dock-edit-cancel") };
