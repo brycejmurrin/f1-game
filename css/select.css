@@ -486,7 +486,7 @@
   #sel-inner:not([data-shape="tall"]) #sel-preview-info {
     min-height: 0;
     overflow-y: auto; overscroll-behavior-y: contain;
-    padding-right: calc(var(--gap) * 0.4);
+    padding-right: calc(var(--gap) * 0.75);
     color-scheme: dark;
     /* Native bar hidden: ScrollFade paints the one thumb (#16191). Colour
        declarations stay — tests/unit/ui-improve-pass.test.mjs pins them. */

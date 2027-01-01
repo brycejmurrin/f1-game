@@ -1,11 +1,6 @@
 {
-  "files": {
-    "css/overlays.css": {
-      "lines": 1
-    }
-  },
+  "files": {},
   "tree": {
-    "cssClasses": 1,
     "eagerCodeBytes": 20
   }
 }

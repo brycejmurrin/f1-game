@@ -43,15 +43,17 @@ const PODIUM = ["", " p1", " p2", " p3"];   // indexed by 1-based position; 4th 
 //   name, pts the caller's own nodes (the results row decorates both after the fact)
 //   podium    1-based position that earns p1..p3 (0 / omitted: none)
 //   cls       extra classes, each with its leading space (" you q-real")
-//   swatchHidden  aria-hidden on the swatch: the results rows and the quali rows both pass it (#7198)
+//   team      the team's name: the swatch becomes an img labelled with it (#16191)
+//   swatchHidden  aria-hidden on a swatch with no team name to speak (#7198)
 // Returns the row; the caller appends whatever sits between name and pts (the stint strip).
-function buildRow({ pos, color, name, pts, cls = "", podium = 0, swatchHidden = false }) {
+function buildRow({ pos, color, name, pts, cls = "", podium = 0, team = "", swatchHidden = false }) {
   const el = document.createElement("div");
   el.className = `res-row${PODIUM[podium] || ""}${cls}`;
   el.setAttribute("role", "listitem");
   const p = document.createElement("span"); p.className = "res-pos"; p.textContent = pos;
   const sw = document.createElement("span"); sw.className = "res-swatch";
-  if (swatchHidden) sw.setAttribute("aria-hidden", "true");
+  if (team) { sw.setAttribute("role", "img"); sw.setAttribute("aria-label", team); }
+  else if (swatchHidden) sw.setAttribute("aria-hidden", "true");
   sw.style.background = color;
   el.append(p, sw, name, pts);
   return el;
@@ -583,7 +585,7 @@ function buildResults(order, race) {
     const pt = document.createElement("span"); pt.className = "res-pts";
     const other = c.human && !c.local ? " q-real" : "";
     const row = buildRow({ pos: nc ? "NC" : i + 1, color: G.cssCol(c.team.color), name: nm, pts: pt, podium: nc ? 0 : i + 1,
-      cls: `${c.isPlayer ? " you" : ""}${other}`, swatchHidden: true });
+      cls: `${c.isPlayer ? " you" : ""}${other}`, team: c.team.name || c.team.id, swatchHidden: true });
     row.style.setProperty("--i", i);   // settle stagger, css/components.css
     // A retirement says WHY in the place a penalty would say how much: the two
     // never co-occur (a car that stopped was not given time back).
@@ -639,11 +641,6 @@ function buildResults(order, race) {
     }
     const strip = stintStrip(c);
     if (strip) { row.insertBefore(strip.strip, pt); nm.appendChild(strip.details); }
-    // nm.textContent above wiped every child; the team name goes on after it.
-    const teamLab = document.createElement("span");
-    teamLab.className = "res-team";
-    teamLab.textContent = (c.team && (c.team.name || c.team.id)) || "";
-    nm.appendChild(teamLab);
     classification.appendChild(row);
   });
   // THE ROUND'S EARNINGS. Career only, and only for a round that just settled.

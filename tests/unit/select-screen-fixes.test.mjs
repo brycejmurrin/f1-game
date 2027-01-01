@@ -1092,6 +1092,7 @@ test("the beside picker numbers column hides its native bar and keeps the pinned
   const box = '#sel-inner:not([data-shape="tall"]) #sel-preview-info';
   assert.equal(decl(sel, box, "overflow-y"), "auto");
   assert.equal(decl(sel, box, "scrollbar-width"), "none", "ScrollFade paints the one thumb");
+  assert.equal(decl(sel, box, "padding-right"), "calc(var(--gap) * 0.75)", "the 6px thumb fits in the lane, clear of the numbers");
   assert.equal(decl(sel, box, "scrollbar-color"), "var(--scroll-thumb) transparent");
   assert.equal(decl(sel, box, "--scroll-thumb"), "var(--plate-line)");
   assert.equal(decl(sel, box, "color-scheme"), "dark");
