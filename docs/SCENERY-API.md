@@ -1213,10 +1213,11 @@ one is simply dropped.
 
 Two rules this exposed, both load-bearing:
 
-- **Dropping geometry must not drop the driving boundary.** `building()` and
-  `neonTower()` still call `blockAt()` on the yield path — the ground is
-  occupied either way. Skipping it loosened the limit on every street circuit
-  and broke the walled-tight guarantee.
+- **A limit needs something drawn behind it.** `building()`, `neonTower()` and
+  the retail block set no `blockAt()` on the yield path: the mass that stands
+  booked its own, at its own face. A limit kept for the refused mass stopped the
+  car in clear air (#16383). A standing `neonTower()` books its drawn face, without
+  its windows and neon bands, so the limit is the same by day and by night.
 - **The index must know a model's bulk, not just its face.** `barSegs` records
   now carry a half-width, so `barrierClear()` measures to an obstacle's SURFACE.
   `indexSolid()`/`indexSolidAt()` register hedges, grandstands, seat bowls and

@@ -269,3 +269,67 @@ test("Sakhir dunes use sand at the foot and keep wind-shaped crests inside their
     assert.ok(opts.stretch > 0 && opts.stretch < 1 && opts.crest > 0);
   }
 });
+
+// #16383 row 3: the driving limit of a tower is its drawn face, and a refused tower has none.
+test("#16383: a neon tower's driving limit is its drawn face, not max(w, d)", () => {
+  const blocks = [];
+  const { C, rec } = city({ blockAt: (...a) => blocks.push(a) });
+  const k = 10, dist = 20, w = 6, d = 16;
+  const SIDE = { slab: w / 2, podium: w * 1.35 / 2, cylinder: d / 2 };
+  for (const [kind, half] of Object.entries(SIDE)) {
+    blocks.length = 0;
+    C.neonTower(k, 1, dist, w, 24, d, [1, 1, 1], kind, null, 0);
+    assert.equal(blocks.length, 1, `${kind}: one limit`);
+    const [, , gap, along] = blocks[0];
+    assert.ok(Math.abs(gap - (dist - half)) < 0.3, `${kind}: limit gap ${gap.toFixed(2)}, drawn face ${(dist - half).toFixed(2)}`);
+    assert.ok(along >= d / 2 - 0.3 && along < d * 1.35 / 2 + 0.3, `${kind}: ${along.toFixed(2)} m along, drawn ${d} m`);
+  }
+  assert.ok(rec.boxes.length > 0);
+  for (const refuse of [{ massBlocked: () => true }, { treeInFootprint: () => true }]) {
+    const none = [];
+    const T = city({ blockAt: (...a) => none.push(a), ...refuse });
+    T.C.neonTower(k, 1, dist, w, 24, d, [1, 1, 1], "slab", null, 0);
+    assert.deepEqual(none, [], `${Object.keys(refuse)}: nothing drawn, no limit`);
+  }
+  const built = [];
+  city({ blockAt: (...a) => built.push(a), massBlocked: () => true }).C.building(k, 1, dist, w, 24, d, {});
+  assert.deepEqual(built, [], "a building that yields to a standing mass books no limit");
+});
+
+test("#16383: a tower's driving limit is the same by day and by night, whatever its window trim", () => {
+  const limits = (NIGHT, kind, tone, h) => {
+    const blocks = [];
+    city({ NIGHT, blockAt: (...a) => blocks.push(a.map((v) => +v.toFixed(6))) })
+      .C.neonTower(10, 1, 20, 12, h, 16, [1, 1, 1], kind, tone, 1);
+    return blocks;
+  };
+  const WARM = { d: [0.9, 0.8, 0.6], n: [0.2, 0.18, 0.15] };   // light wall: its day panes ship in `out` too
+  for (const kind of ["slab", "podium", "tiered", "twin", "jenga", "cylinder", "spire", "pyramid", "drum", "screen",
+    "clad", "dome", "chevron", "notch", "fin", "antenna", "hall", "ziggurat", "setback", "cross", "arch"])
+    for (const tone of [null, WARM]) for (const h of [6, 24]) {   // 6 m: an eave band hangs at car height
+      const day = limits(false, kind, tone, h);
+      assert.equal(day.length, 1, `${kind} ${h} m: one limit`);
+      assert.deepEqual(limits(true, kind, tone, h), day, `${kind} ${h} m: night limit`);
+    }
+});
+
+test("#16383: Miami's two open-air stops are gone: the limit is the tower's face, or the open run-off", () => {
+  const { buildContext } = createRequire(import.meta.url)("../../tools/track/verify-track.cjs");
+  const Tracks = buildContext(null, { quiet: true });
+  const track = Tracks.build(Tracks.LIST.find((t) => t.id === "miami"));
+  const ds = track.total / track.n, at = (s) => Math.round(s / ds);
+  // RIGHT, 1314 m: the podium tower at 1320 m. Its nearest drawn vertex at car height, in node 1320's frame.
+  const k = at(1320), { pos } = track.propsGeo;
+  let face = Infinity;
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i] - track.px[k], y = pos[i + 1] - track.py[k], z = pos[i + 2] - track.pz[k];
+    if (Math.abs(x * track.tx[k] + z * track.tz[k]) > 9.5 || y > 3 || y < -1) continue;
+    const lat = x * track.rx[k] + z * track.rz[k] - track.hw[k];
+    if (lat > 4 && lat < face) face = lat;
+  }
+  const lim = track.barR[k] - track.hw[k];
+  assert.ok(Math.abs(lim + 1.1 - face) < 0.3, `right: stopped ${(lim + 1.1).toFixed(2)} m out, tower face at ${face.toFixed(2)} m`);
+  // LEFT, 1572 m: a block refused at 1584 m kept a limit 4.5 m out with nothing drawn within 10 m.
+  for (let j = at(1564); j <= at(1596); j++)
+    assert.ok(track.barL[j] - track.hw[j] > 8.9, `left ${Math.round(j * ds)} m: limit ${(track.barL[j] - track.hw[j]).toFixed(2)} m on open run-off`);
+});
