@@ -70,12 +70,12 @@
  *                                       BUS_HOURS (#12860: a 10-min Codex sweep went silent 46 h unnoticed).
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
- *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
+ *   node tools/ci/land-stall.mjs --json    # { stalls, requests, boardUnread? }
  *   node tools/ci/land-stall.mjs --exit-zero   # the same verdict, exit 0 on a stall: for routines, where a found
  *                                       stall is a finding, not a command failure (#12856). orch-cycle keeps the
  *                                       default: it reads code 1.
  *
- * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall, 2 bad args, 3 no token / API error.
+ * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall or an unread Board, 2 bad args, 3 no token / API error.
  */
 import fs from "node:fs";
 import path from "node:path";

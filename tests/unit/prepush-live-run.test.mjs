@@ -117,6 +117,17 @@ test("boardHoldRead: a newer hold-lifted on the last page wins over an older hol
   assert.equal(r.hold, null);
 });
 
+test("boardHoldRead: a walk past BOARD_HOLD_PAGES with no marker is unread, never no-hold", () => {
+  const get = (p) => {
+    if (p === "issues/1780") return { json: { comments: 5001 } };
+    const page = Number(/&page=(\d+)/.exec(p)[1]);
+    return { json: Array.from({ length: 100 }, (_, i) => c(page * 100 + i, "n")) };
+  };
+  const r = boardHoldRead({ get });
+  assert.equal(r.hold, null);
+  assert.equal(r.unread, "comments: 5001 on #1780, read pages 2-51 only");
+});
+
 test("trainCars and trainNotice: a car of an open train/ PR gets the notice; the -on<N> stack base is no car", () => {
   assert.deepEqual(trainCars("train/20261201T2237-8048-8067-on8088"), [8048, 8067]);
   assert.deepEqual(trainCars("claude/x-8048"), []);

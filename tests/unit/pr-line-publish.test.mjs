@@ -75,6 +75,22 @@ test("findSeatComment finds a seat older than two pages; --publish PATCHes it an
   assert.deepEqual(patched.map(([id]) => id), [42]);
 });
 
+test("findSeatComment past SEAT_COMMENT_PAGES is unread; --publish writes nothing", () => {
+  const request = (u) => {
+    if (u === "issues/1780") return { json: { comments: 5001 } };
+    const m = /^issues\/1780\/comments\?per_page=100&page=(\d+)$/.exec(u);
+    return m ? { json: Array.from({ length: 100 }, (_, i) => ({ id: Number(m[1]) * 100 + i, user: { login: "brycejmurrin" }, body: "n" })) } : { error: `unexpected ${u}` };
+  };
+  assert.deepEqual(findSeatComment(SEAT, request), { error: "#1780: seat comment unread past page 2 (5001 comments)" });
+  const posted = [], patched = [], out = [];
+  assert.equal(main(ARGS, { log: (l) => out.push(l), read: () => "#10858 abcd1234\n",
+    now: () => new Date("2026-12-12T10:00:00Z"), request,
+    post: (n, body) => { posted.push([n, body]); return { json: { html_url: "u" } }; },
+    patch: (id, body) => { patched.push([id, body]); return { json: { html_url: `c${id}` } }; } }), 3);
+  assert.deepEqual([posted.length, patched.length], [0, 0]);
+  assert.equal(out[0], "--publish: could not read the Board, nothing written (a new post could duplicate the seat's block): #1780: seat comment unread past page 2 (5001 comments)");
+});
+
 test("--publish --dry-run with no seat block posts nothing; without --publish the block is printed", () => {
   const posted = [], out = [];
   assert.equal(main([...ARGS, "--dry-run"], opts(posted, [], out, OTHERS)), 0);
