@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-b3AH7W+0NG1L25sjmWvxiG6jjiXPAbJjZuaOrw1yXx0=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -655,8 +655,44 @@
 // handlers it finds, and the overlay uses addEventListener. A failed SDK fetch
 // (offline, blocked, SRI mismatch) is silent and leaves that overlay in place.
 // The DSN is a public client key (it can only submit events), safe in the page.
+// THE PLAYER'S SWITCH (#16218): the SEND ERROR REPORTS row in SETTINGS stores apex26.errorReports
+// ("on" | "off", raw lane, this device only). Unset or unreadable means ON. OFF adds no
+// SDK script on the next load and drops every event at once in this one. Errors only:
+// the SDK's session ping and its dropped-event reports are both off, so a clean load,
+// or a load with the switch OFF, sends Sentry nothing.
 (function () {
   "use strict";
+  var unsaved = null;   // this session's choice when the store could not keep it
+  function reportsOn() {
+    var v = unsaved;
+    if (v === null) try { v = localStorage.getItem("apex26.errorReports"); } catch (_) { /* unreadable = ON */ }
+    return v !== "off";
+  }
+  // The row sits beside the ABOUT & CREDITS door. Built here, not as markup: the shell's
+  // node count is a shrink-only ratchet (CLAUDE LINK's door does the same).
+  function mountRow() {
+    var door = document.getElementById("pm-open-credits");
+    if (!door || document.getElementById("pm-errorreports") || typeof SettingRow === "undefined") return;
+    var item = document.createElement("div"), note = document.createElement("p");
+    var built = SettingRow.build("pm-errorreports", "SEND ERROR REPORTS", [["on", "ON"], ["off", "OFF"]], { cycleButton: true });
+    item.id = "pm-errorreports-item";
+    item.style.cssText = "flex:1 1 100%;grid-column:1/-1;min-width:0";
+    note.id = "pm-errorreports-note"; note.className = "adv-help";
+    note.setAttribute("data-help", "keep");
+    note.textContent = "If the live game breaks, it sends the error to Sentry, a crash-report service. No name, no email, no saves. OFF works at once; ON may wait for the next start.";
+    built.control.setAttribute("aria-describedby", note.id);
+    // Two states, one tap: no chevrons, so every button in this list stays a door.
+    built.prev.remove(); built.next.remove();
+    item.appendChild(built.row); item.appendChild(note);
+    door.after(item);
+    SettingRow.wire(built.row, {
+      read: function () { return reportsOn() ? "on" : "off"; },
+      write: function (v) { unsaved = GameStore.store.rawSet("errorReports", v) ? null : v; }
+    });
+  }
+  window.addEventListener("DOMContentLoaded", function () {
+    if (typeof SettingsNav !== "undefined" && SettingsNav.lazy) SettingsNav.lazy(mountRow); else mountRow();
+  });
   if (location.hostname !== "brycejmurrin.github.io") return;
   var DSN = "https://c4eb7ba062800c24122878f3a3dac4ba@o4512551904215040.ingest.us.sentry.io/4512551917518848";
   var SRC = "https://browser.sentry-cdn.com/11.23.0/bundle.min.js";
@@ -709,7 +745,7 @@
   }
   function ready() {
     var S = window.Sentry;
-    if (!S || typeof S.init !== "function") return;
+    if (!S || typeof S.init !== "function" || !reportsOn()) return;
     var t0 = Date.now(), ring = window.__apexErrors || [];
     try { S.init({
       dsn: DSN,
@@ -717,6 +753,10 @@
       release: release(),
       sampleRate: 1,
       tracesSampleRate: 0,
+      // BrowserSession posts a session envelope on every page load; client reports post
+      // the count of dropped events, which would be a message to Sentry while OFF.
+      integrations: function (list) { return list.filter(function (i) { return i.name !== "BrowserSession"; }); },
+      sendClientReports: false,
       dataCollection: { userInfo: false, cookies: false, urlQueryParams: false },
       maxBreadcrumbs: 30,
       allowUrls: [location.origin],
@@ -727,6 +767,7 @@
       },
       beforeSend: function (ev) {
         if (!ev) return ev;
+        if (!reportsOn()) return null;
         if (ev.user) delete ev.user;
         if (ev.request) {
           if (ev.request.url) ev.request.url = strip(ev.request.url);
@@ -788,6 +829,7 @@
     }
   }
   function load() {
+    if (!reportsOn()) return;
     var s = document.createElement("script");
     s.src = SRC; s.integrity = SRI; s.crossOrigin = "anonymous"; s.async = true;
     s.onload = ready;
