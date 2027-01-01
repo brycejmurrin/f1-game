@@ -1,0 +1,1 @@
+Fixed: In a friend race, a friend whose car fails now pulls over and stops at the roadside with a banner, instead of hanging frozen in the road. A car that has retired no longer blocks you at the place it was last driving (#16476).

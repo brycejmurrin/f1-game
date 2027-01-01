@@ -2856,3 +2856,97 @@ test("lobbyFake pump stops after the peer closes, and after netStop", () => {
   assert.equal(pumps, 6);
   assert.equal(timers.size, 0);
 });
+
+// ---- a friend's failed car, and where a retired car is solid (#16476) ------
+/** One real game on a street circuit (no run-off: a retired car stays on the road), NetPlay fed by hand. */
+async function streetRace(role, fn) {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const game = await createGame({ track: "singapore", carMeshes: false });
+  try {
+    await game.race("singapore", "day", "dry", { laps: 5 });
+    game.apex.headless(true); game.apex.go();
+    const { G } = game, net = G.netPlay, s = fakeSession();
+    assert.equal(net.start({ role, session: s }).ok, true);
+    const friend = G.cars.find((c) => c.human && !c.local), L = G.track.total;
+    const place = (c, at, x, speed, lap = 2) => {
+      c.s = at; c.x = c.xVis = x; c.lap = lap; c.prog = (lap - 1) * L + at; c.speed = speed;
+      const w = G.worldFromTrack(at, x); c.px = w.x; c.pz = w.z;
+    };
+    return await fn({ game, G, net, s, friend, place, L });
+  } finally { game.close(); }
+}
+/** What the banner says about retirements while `act` runs and for 6 s of frames after it (a second one would queue). */
+function retirementBanners(game, act) {
+  const doc = game.sandbox.document, el = doc.getElementById("announce-text"), card = doc.getElementById("announce"), got = [];
+  let t = performance.now(), text = el.textContent;
+  for (let i = 0; i < 1200 && !card.hidden; i++) game.pumpFrame(t += 1000 / 60);
+  assert.ok(card.hidden, "the banner is free first");
+  Object.defineProperty(el, "textContent", { configurable: true, get: () => text, set(v) { text = v; if (/RETIRE/.test(v)) got.push(String(v)); } });
+  try { act(); for (let i = 0; i < 360; i++) game.pumpFrame(t += 1000 / 60); } finally { delete el.textContent; }
+  return got;
+}
+
+for (const role of ["host", "guest"]) for (const reason of ["engine", "stationary"])
+  test(`on the ${role}'s phone a friend out with "${reason}" is parked at the roadside, announced once, not sent back`, () =>
+    streetRace(role, ({ game, G, s, friend, place }) => {
+      s.sent.length = 0;
+      const out = { lap: 2, time: null, best: null, code: friend.code, driverId: friend.driverId, retired: reason, invalid: true };
+      const said = retirementBanners(game, () => { place(friend, 400, 1, 60); s.deliver("lap", out); s.deliver("lap", out); });
+      assert.equal(friend.retired, true); assert.equal(friend.dnf, reason);
+      assert.equal(friend.speed, 0, "not frozen at its last speed");
+      assert.ok(Math.abs(friend.x) > 4, `pulled over to the barrier: x ${friend.x}`);
+      assert.equal(friend.parkedOnRoad, true, "on a street circuit it is a body the others avoid");
+      assert.deepEqual(said, ["RETIREMENT — " + friend.code], "one banner, and it names the friend");
+      assert.deepEqual(s.sent.filter((e) => e.t === "lap"), [], "the owner's own word is not sent back");
+      assert.equal(G.player.retired, false);
+    }));
+
+test("a friend's retirement that lands while the host's AI stands in is parked, and not sent as the host's own", () =>
+  streetRace("host", ({ G, s, net, friend, place }) => {
+    place(friend, 400, 1, 60);
+    G.setCarRole(friend, false, false);   // what goLocal does to a silent friend
+    s.sent.length = 0;
+    s.deliver("lap", { lap: 2, time: null, best: null, code: friend.code, retired: "engine", invalid: true });
+    assert.equal(friend.retired, true); assert.equal(friend.speed, 0);
+    assert.deepEqual(s.sent.filter((e) => e.t === "lap"), []);
+    assert.equal(net.reportLap({ lap: 2 }), true, "the host's next report goes out as usual");
+  }));
+
+test("a networked car that retires stops blocking the place it was last predicted, and is solid where it is parked", () =>
+  streetRace("guest", ({ game, G, s, net, place, L }) => {
+    const ai = G.cars.find((c) => !c.human && net.owns(c)), me = G.player;
+    const epoch = s.sent.find((e) => e.t === "model").d.epoch;
+    for (const c of G.cars) if (c !== me && c !== ai) place(c, L / 2, 0, 0);
+    place(ai, 60, 0.5, 30);
+    Object.assign(ai, { _nOk: true, _nProg: ai.prog, _nX: 0.5, _nSpd: 10 });   // as tick() leaves a moving remote
+    s.deliver("lap", { lap: 2, time: null, best: null, code: ai.code, driverId: ai.driverId, retired: "engine", invalid: true, epoch });
+    assert.equal(ai.retired, true); assert.equal(ai.parkedOnRoad, true);
+    const Collide = vm.runInContext("Collide", game.ctx), dt = 1 / 60;
+    const drive = (x) => {   // through the real contact pass, at a steady 30 m/s
+      const col = Collide.create(G, () => {}); place(me, 40, x, 30);
+      for (let i = 0; i < 90; i++) {
+        me.s += me.speed * dt; me.prog += me.speed * dt;
+        col.resolveCollisions([me, ai], dt);
+      }
+      return me.speed;
+    };
+    assert.equal(drive(0.5), 30, "nothing is there any more");
+    assert.ok(drive(ai.x) < 29, "the parked car still is");
+  }));
+
+test("the host's results wait for a friend's +5 s: an AI car 3 s behind finishes ahead", () => {
+  const RC = vm.runInNewContext(src("js/race/race-control.js") + ";RaceControl", {}, { filename: absSrc("js/race/race-control.js") });
+  const G = stubG(3), net = netOf(G), s = fakeSession();
+  assert.equal(net.start({ role: "host", session: s }).ok, true);
+  const [host, friend, ai] = G.cars;
+  G.lapsTarget = 3; G.raceT = 200;
+  Object.assign(host, { finished: true, finishT: 195, lap: 4, penalty: 0 });
+  friend.lap = 4; Object.assign(ai, { lap: 3, finished: false });
+  s.deliver("lap", { lap: 4, time: 90, best: 90, code: friend.code, fin: 200, pen: 5, pw: "track limits" });
+  assert.equal(friend.finished, true);
+  assert.equal(RC.finishDelay(G.cars, 202.5, 3), 0, "the race stays open while the penalty runs");
+  Object.assign(ai, { finished: true, finishT: 203, lap: 4, penalty: 0 });
+  assert.ok(RC.finishDelay(G.cars, 203, 3) > 0, "everyone is home: settle");
+  net.adoptOwnerPenalties(G.cars);
+  assert.deepEqual([...G.cars].sort(RC.finishOrder).map((c) => c.code), [host.code, ai.code, friend.code]);
+});
