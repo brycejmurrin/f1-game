@@ -564,9 +564,23 @@ const TrackLine = (function () {
     }
     return pk;
   }
-  function bakePathK(track, ds) { track.lineK = pathCurv(track, ds, 0); track.refK = pathCurv(track, ds, REF_FLOOR);
-    // OFF THE LINE a rival reads the line's radius at REF_FLOOR of it, never tighter than the road: at most the 8 % of speed it always cost (#16439).
-    track.offK = track.lineK.map((k, i) => Math.sign(k) * Math.min(Math.abs(track.curv[i]), Math.abs(k) / REF_FLOOR));
+  // A SLOW CORNER KEEPS TODAY'S RULE (#16439): where the floored line is tighter than OPEN_R0 a rival reads exactly what it read before
+  // (refK on the line, the road off it); from OPEN_R1 up it reads the line it drives, and off it that line at REF_FLOOR. Per corner.
+  const OPEN_R0 = 20, OPEN_R1 = 26;
+  function bakePathK(track, ds) {
+    const ref = track.refK = pathCurv(track, ds, REF_FLOOR), wide = pathCurv(track, ds, 0), curv = track.curv, n = track.n, L = track.total;
+    const line = track.lineK = new Float32Array(n), off = track.offK = new Float32Array(n), open = new Float32Array(n).fill(1);
+    for (const c of track.lineCorners || []) {
+      const i0 = Math.floor(c.s0 / L * n), len = ((Math.floor(c.s1 / L * n) - i0) % n + n) % n;
+      let kr = 1e-4; for (let q = 0; q <= len; q++) kr = Math.max(kr, Math.abs(ref[(((i0 + q) % n) + n) % n]));
+      const t = clamp((1 / kr - OPEN_R0) / (OPEN_R1 - OPEN_R0), 0, 1);
+      for (let q = 0; q <= len; q++) { const i = (((i0 + q) % n) + n) % n; if (t < open[i]) open[i] = t; }
+    }
+    for (let i = 0; i < n; i++) {
+      const road = Math.abs(curv[i]), sg = curv[i] >= 0 ? 1 : -1, r = Math.abs(ref[i]), w = Math.abs(wide[i]), t = open[i];
+      line[i] = sg * (r + (w - r) * t);
+      off[i] = sg * (road + (Math.min(road, w / REF_FLOOR) - road) * t);
+    }
   }
 
   function pathK(track, s, pk = track.lineK) {

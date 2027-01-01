@@ -78,8 +78,9 @@ window.PhysicsConsts = {
   DOWNFORCE: 1.88,     // extra grip fraction at VMAX (0 = no wings)
   DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
   // RIVALS ONLY (#16439): a rival plans each corner on the radius of the line it drives (TrackLine.pathK), at this share
-  // of the car's own speed for that radius: [slow, fast, r0, r1] = slow below r0 metres, fast above r1, straight between. A share of speed, so its square in grip.
-  RIVAL_SHARE: [0.7, 1.03, 35, 61],
+  // of the car's own speed for that radius: [r, share] three times, straight between, flat outside. Lowest at r1, where the line
+  // opens slow corners most; a share of speed, so its square in grip.
+  RIVAL_SHARE: [15, 0.92, 35, 0.88, 61, 0.94],
   AI_WING_GRIP: 0.08,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing

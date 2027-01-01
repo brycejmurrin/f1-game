@@ -4912,7 +4912,6 @@ const _aiOtFire = CarFields.warmDoubles({ traits: null, blockerGap: 0, gapAhead:
 const AI_PASS_LATCH_M = 16;    // m: the pass latch's window, read by BOTH ends. The release always
                                // dropped the latch past it; the engage had no gap term, so half of all
                                // engagements began already outside it (docs/notes/AI-FIELD-RESEARCH.md).
-const AI_ON_LINE = 3;          // m: a rival this close to its line brakes for the line's own radius
 const AI_HEAD_VMIN = 6;        // vStd m/s: below this the position controller drives (dig-out, pit crawl)
 const AI_XTRACK_GAIN = 2.5;    // 1/s: Stanley cross-track gain, ~0.4 s to close an error
 const AI_HEAD_MAX = 0.45;      // rad: the heading a car may hold off the road tangent
@@ -5573,7 +5572,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
     // The line PASSING OVER the car within that 0.4 s counts too: at the Ascari exit it swept from 3.2 m one side to 1.7 m the other and HARD braked for the road (#14132).
-    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, own = flyingStart.owns(c), lineW = own ? 1.5 : AI_ON_LINE, onLine = e0 * e1 < 0 || Math.abs(e0) < lineW || Math.abs(e1) < lineW;   // own: the AI driving the PLAYER's run-up keeps the car's own rule (#16439)
+    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, own = flyingStart.owns(c), onLine = e0 * e1 < 0 || Math.abs(e0) < 1.5 || Math.abs(e1) < 1.5;   // own: the AI driving the PLAYER's run-up keeps the car's own rule (#16439)
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake

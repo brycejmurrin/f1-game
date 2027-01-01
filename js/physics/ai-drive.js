@@ -513,8 +513,11 @@ const AiDrive = (function () {
   // A rival's share of the car's own corner speed (#16439, PhysicsConsts.RIVAL_SHARE): less grip in slow corners. Read from the
   // corner's radius ALONE. Read from the car's own speed it gave a grip change 1.7x its effect mid-ramp (wings, tyres and wake
   // spread the field), and it moved with PACE. lateralScale (the steering) is untouched: dodging a stopped car is not cornering.
-  const [LO, HI, R0, R1] = PC.RIVAL_SHARE || [1, 1, 0, 1];
-  const rvShare = (k) => Math.min(HI, Math.max(LO, LO + (HI - LO) * (1 / k - R0) / (R1 - R0)));
+  const [R0, S0, R1, S1, R2, S2] = PC.RIVAL_SHARE || [1, 1, 2, 1, 3, 1];
+  function rvShare(k) {
+    const r = 1 / k;
+    return r < R1 ? S0 + (S1 - S0) * Math.max(0, (r - R0) / (R1 - R0)) : S1 + (S2 - S1) * Math.min(1, (r - R1) / (R2 - R1));
+  }
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)
