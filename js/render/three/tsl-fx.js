@@ -141,6 +141,25 @@
       return markFalloff(uvv);
     })();
 
+    // The pass's frame light and fog (updateFrame). Declared before every graph that reads it: line, particles, decals.
+    const U = {
+      sunDir:   uniform(new THREE.Vector3(0.4, 0.8, 0.4)),
+      sunColor: uniform(new THREE.Vector3(1.0, 0.98, 0.9)),   // keyMul-scaled
+      ambSky:   uniform(new THREE.Vector3(0.3, 0.32, 0.36)),  // ambientMul-scaled
+      ambGround: uniform(new THREE.Vector3(0.2, 0.19, 0.18)),
+      fogColor:  uniform(new THREE.Vector3(0.5, 0.6, 0.7)),    // the lit pass's fog (particles, driving line)
+      fogDensity: uniform(0.0),                                 // fogDensityMul-scaled
+      fogHeight: uniform(0.0),                                  // the road's height falloff (driving line)
+      groundMist: uniform(0.0),                                 // mistDensity-scaled (driving line)
+      mistHeight: uniform(0.3),
+    };
+    // Same fix as tsl-lit.js's SHARED_UNIFORMS, same pin (apex26.tlxSharedUniforms):
+    // a plain uniform() is objectGroup, so each of the ~22 decal render objects
+    // per frame (one drawDecal per car) carried its own copy of this frame block.
+    // renderGroup shares one buffer per program per render() call; the per-object
+    // texture binding stays per object, as matU does beside lit's shared U.
+    if (!(opts && opts.sharedUniforms === false)) for (const k in U) U[k].setGroup(renderGroup);
+
     // DRIVING LINE ribbon (LINE_VS + LINE_FS): world-space strip from
     // js/render/shared/driving-line.js (tlx.js indexes it into triangles) with
     // per-vertex across / speed / zone attributes. Emissive ×lineStr so bloom
@@ -182,9 +201,20 @@
       const col = mix(mix(lineOnPace, lineLift, smoothstep(float(0.98), float(1.06), over)), lineBrake, smoothstep(float(1.06), float(1.16), over));
       return col.mul(lineStr).mul(lineAlpha).mul(lineOpacity);
     })();
+    // FOG (GLX LINE_VS, WGX LINE: the same maths): the road's exp² fog with its height falloff fades the COVERAGE, so
+    // the fogged road under the ribbon shows through in its own fog colour. Density 0 keeps 1.0, the picture unchanged.
+    // A vertex varying, as the particles: the strip's vertices sit a few metres apart.
+    const lineDist = length(cameraPosition.sub(vec3(positionGeometry))), lineUp = positionGeometry.y.sub(cameraPosition.y);
+    const lineFd = lineDist.mul(U.fogDensity).mul(exp(max(lineUp, 0.0).mul(U.fogHeight).negate()));
+    // The road's GROUND MIST at its mean patch (0.14, no noise read). In fog weather it hides more of the near road than
+    // the distance fog does. Zero within 8 m, so the line by the car keeps its strength.
+    const mistHeavy = smoothstep(float(1.1), float(1.5), U.groundMist);
+    const mistBand = exp(max(lineUp.add(5.0), 0.0).mul(float(0.09).div(max(U.mistHeight, 0.05))).negate());
+    const lineMist = U.groundMist.mul(mistBand).mul(mistHeavy.mul(0.473).add(0.14)).mul(min(max(lineDist.sub(8.0).div(45.0), 0.0), 1.0));
+    const lineClear = varying(exp(lineFd.mul(lineFd).negate()).mul(min(max(lineMist, 0.0), mistHeavy.mul(0.2).add(0.45)).oneMinus()));
     // min(), not a bare multiply: SOLID takes the 0.85 base past 1 and a source
     // alpha over 1 over-blends (GLX LINE_FS, WGX LINE carry the same clamp).
-    lineMat.opacityNode = Fn(() => min(lineAlpha.mul(0.85).mul(lineOpacity), float(1.0)))();
+    lineMat.opacityNode = Fn(() => min(lineAlpha.mul(0.85).mul(lineOpacity), float(1.0)).mul(lineClear))();
 
     // Billboard corner expansion (GLOW_VS / PARTICLE_VS, identical math). The
     // particles use per-vertex position centres; glow supplies fxCenter from
@@ -267,6 +297,9 @@
       return m;
     }
 
+    // After U: the particle graphs read its frame light and fog.
+    const particleMats = [trackFx(particleMaterial(false)), trackFx(particleMaterial(true))];
+
     // Car decals (DECAL_VS/FS): sun + hemisphere lit so marks sit INTO the
     // paint's shading; uGlow lifts them at night. opts.lit.decalLight (tsl-lit)
     // adds the sun-map shadow and the baked floodlight pools on the lit pass's
@@ -274,23 +307,6 @@
     // (keyMul-scaled sun + ambientMul-scaled ambient, as glx.js) so the pass
     // keeps working without the lit factory. One material per (texture, glow)
     // pair, cached: ~2 textures/car x 2 glow states.
-    const U = {
-      sunDir:   uniform(new THREE.Vector3(0.4, 0.8, 0.4)),
-      sunColor: uniform(new THREE.Vector3(1.0, 0.98, 0.9)),   // keyMul-scaled
-      ambSky:   uniform(new THREE.Vector3(0.3, 0.32, 0.36)),  // ambientMul-scaled
-      ambGround: uniform(new THREE.Vector3(0.2, 0.19, 0.18)),
-      fogColor:  uniform(new THREE.Vector3(0.5, 0.6, 0.7)),    // the lit pass's fog (particles)
-      fogDensity: uniform(0.0),                                 // fogDensityMul-scaled
-    };
-    // Same fix as tsl-lit.js's SHARED_UNIFORMS, same pin (apex26.tlxSharedUniforms):
-    // a plain uniform() is objectGroup, so each of the ~22 decal render objects
-    // per frame (one drawDecal per car) carried its own copy of this frame block.
-    // renderGroup shares one buffer per program per render() call; the per-object
-    // texture binding stays per object, as matU does beside lit's shared U.
-    if (!(opts && opts.sharedUniforms === false)) for (const k in U) U[k].setGroup(renderGroup);
-    // After U: the particle graphs read its frame light and fog.
-    const particleMats = [trackFx(particleMaterial(false)), trackFx(particleMaterial(true))];
-
     const decalCache = new Map();      // "texture.id|glow" -> material (insertion order = the eviction order)
     // The per-draw lookup: texture -> glow -> material, so a hit builds no key
     // string (decalMaterialFor runs once per decal draw per frame, #4556).
@@ -473,6 +489,9 @@
       const fc = frame.fogColor;
       if (fc) U.fogColor.value.set(fc[0], fc[1], fc[2]);
       U.fogDensity.value = (frame.fogDensity != null ? frame.fogDensity : 0) * _kn(T, "fogDensityMul", 1);
+      U.fogHeight.value = _kn(T, "fogHeight", frame.fogHeight != null ? frame.fogHeight : 0);
+      U.groundMist.value = (frame.groundMist || 0) * _kn(T, "mistDensity", 1);
+      U.mistHeight.value = _kn(T, "mistHeight", 0.3);
     }
 
     return { shadowMat, markMat, skidMat, glowMat, glowStr, lineMat, lineSpeed, lineCorners, lineStr, lineOnPace, lineLift, lineBrake, lineOpacity,
