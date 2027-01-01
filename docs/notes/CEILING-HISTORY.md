@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2027-01-01 — PR #<n> (cursor/ai-fast-corner-line-16545): AI solo fast-corner line tracking (#16545)
+
+`(tree) eagerCodeBytes` 4199385 → **4199590** (+205). Inside the 5,000 B absorb (D-036): a rival alone on a race lap above 170 km/h aims at its station and uses the yaw and cross-track that hold the racing line (#16545).
+Fragment: `ratchets.d/cursor--ai-fast-corner-line-16545.json`.
+
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)
 
 `(tree) eagerCodeBytes` 4192103 → **4195468** (+3365). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the two scripts in `index.html` that load `css/home-grouped.css` and arrange Home before first paint. The blocking CSS ceiling did not move: that sheet loads only when Grouped is on.

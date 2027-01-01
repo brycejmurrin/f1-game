@@ -216,3 +216,40 @@ for (const [id, limit, ...stretches] of [["istanbul", 4, [2200, 2800]], ["catalu
     }
   });
 }
+
+// #16545 — a rival alone runs 1.5 m or more off its racing line in fast corners.
+// Same method as the issue table: fastest AI car alone, others retired, hard,
+// tyre wear off, PACE 1, seed 1, one flying lap. A tick counts when speed is
+// over 170 km/h and line weight is at least 0.9. Half of each listed share
+// (Qatar: half of 55%) is the proposed ceiling.
+const OFF_LINE_HALF = {
+  qatar: 0.275, monza: 0.23, spa: 0.185, silverstone: 0.18, bahrain: 0.17, suzuka: 0.115,
+};
+async function soloFastCornerOffLine(track) {
+  const g = await createGame({ track, carMeshes: false, storage: { difficulty: "hard", tyreWear: "off" } });
+  try {
+    g.apex.setPhysics({ pace: 1 }); g.apex.seed(1); await g.race(track); g.aiOnly();
+    const cars = g.G.cars, c = cars.filter((x) => !x.isPlayer).sort((a, b) => b.tierV * b.skill - a.tierV * a.skill)[0];
+    cars.forEach((x, j) => { if (x !== c && !x.retired) g.apex.retire(j, "alone"); });
+    const TL = g.sandbox.TrackLine, tr = g.G.track;
+    const lap0 = (c.lap || 0) + 1;
+    let ticks = 0, off = 0;
+    for (let f = 0; f < 60 * 300 && (c.lap || 0) <= lap0; f++) {
+      g.step(1, 1 / 60);
+      if ((c.lap || 0) !== lap0) continue;
+      const ln = TL.at(tr, c.s);
+      if (!(c.speed * 3.6 > 170 && ln.w >= 0.9)) continue;
+      ticks++;
+      if (Math.abs(ln.x - c.x) >= 1.5) off++;
+    }
+    assert.ok(ticks > 400, `${track}: enough fast-corner ticks (${ticks})`);
+    return { ticks, share: off / ticks };
+  } finally { g.close(); }
+}
+for (const id of Object.keys(OFF_LINE_HALF)) {
+  test(`${id}: a rival alone stays within half the listed fast-corner off-line share (#16545)`, { timeout: 300_000 }, async () => {
+    const { ticks, share } = await soloFastCornerOffLine(id);
+    const cap = OFF_LINE_HALF[id];
+    assert.ok(share <= cap, `${id}: ${(100 * share).toFixed(1)}% of ${ticks} fast-corner ticks at 1.5 m or more off the line (cap ${(100 * cap).toFixed(1)}%)`);
+  });
+}

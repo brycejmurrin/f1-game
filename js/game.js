@@ -5960,15 +5960,15 @@ function updateCarLateral(c, dt, S) {
     // change from entry to exit rather than a sideways push on the racing line.
     const famWant = c.passOf ? (c.passSide * -(kA >= 0 ? 1 : -1) > 0 ? 1 : -1) : (c.defendSide ? 1 : 0);
     c.aiFam = dampS(c.aiFam || 0, famWant, 1.5, dt);
-    const lead = clamp(c.speed * 0.3, 8, 25);
+    let alone = 1; for (let qi = 0; qi < cars.length; qi++) if (cars[qi] !== c && !cars[qi].retired) alone = 0; const lead = clamp(c.speed * 0.3, 8, 25), solo = !!alone && session !== "quali" && c.speed > 170 / 3.6;
     const follow = AiDrive.lineFollow(!!track.street, AiDrive.houseStyle(c.team, c.seat, c.houseStats).hold);
     const laneX = c.lane * (hw - 1.2);
-    const ln = TrackLine.at(track, wrapS(c.s + lead), c.aiFam);
+    const ln = TrackLine.at(track, wrapS(c.s + (solo ? 0 : lead)), c.aiFam);
     let targetX = clamp(lerp(laneX, ln.x, lerp(ln.w * follow, 1, c.laneClr || 0)), -(hw - 1.0), hw - 1.0);
     // The target path's TANGENT (m/m) 4 m further on: the feed-forward heading
     // the controller below steers to, so the line is followed, not chased.
     // (`ln` is TrackLine.at's shared object — targetX is read before this call.)
-    const ln2 = TrackLine.at(track, wrapS(c.s + lead + 4), c.aiFam);
+    const ln2 = TrackLine.at(track, wrapS(c.s + (solo ? 0 : lead) + 4), c.aiFam);
     let tanT = (clamp(lerp(laneX, ln2.x, lerp(ln2.w * follow, 1, c.laneClr || 0)), -(hw - 1.0), hw - 1.0) - targetX) / 4;
     // A missed braking point runs WIDE: the target goes most of the way to the outside edge.
     if (AiDrive.mistakePhase(c.errT) === 1 && Math.abs(kA) > 0.004) targetX = lerp(targetX, Math.sign(kA) * (hw - 0.9), 0.7);
@@ -6196,7 +6196,7 @@ function updateCarLateral(c, dt, S) {
       // slope (tanT) — which leaned a car in the fast lane on the platform
       // barrier the whole way down the Bahrain lane (traced, aiHead +0.15).
       if (lx !== desiredX) { desiredX = lx; tanT = 0; } else if ((desiredX = ContactGeometry.pitWallAim(track, c.s, wrapS(c.s + lead), lx)) !== lx) tanT = 0;   // else clear of the pit walls (#5997)
-    }
+    } c.lineSolo = solo;
     const err = desiredX - c.x;
     const vAbs = Math.abs(c.speed);
     // A contact, a rub clamp or a dig-out is an EMERGENCY: the position loop
@@ -6233,8 +6233,8 @@ function updateCarLateral(c, dt, S) {
       // (grip taper, kerb, contact give, off-track fade) still applies.
       // These inputs stay fixed through the heading and lateral-authority calculations.
       const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, (S.classDrive?.cornering ?? 1) * S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), undefined, dirtyAirMul(c.wake || 0, c.speed));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat; the wake comes off the wings as the player's, #12433)
-      const yawMax = Math.min(AI_YAW_MAX, AI_YAW_LAT * LAT_REF * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
-      const headWant = AiDrive.hazardHead(AiDrive.edgeHead(clamp(Math.atan(tanT) + Math.atan(AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -AI_HEAD_MAX, AI_HEAD_MAX), c.x, hw, desiredX, vAbs, yawMax), c.x, hz, hzClear, desiredX, vAbs, yawMax, c._hzSide);   // stop before the edge (AiDrive.edgeHead) and before a hazard's gap (hazardHead)
+      const yawMax = Math.min(AI_YAW_MAX, (c.lineSolo ? 1.2 : AI_YAW_LAT) * LAT_REF * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
+      const headWant = AiDrive.hazardHead(AiDrive.edgeHead(clamp(Math.atan(tanT) + Math.atan((c.lineSolo ? 3.4 : AI_XTRACK_GAIN) * err / Math.max(vAbs, 1)), -AI_HEAD_MAX, AI_HEAD_MAX), c.x, hw, desiredX, vAbs, yawMax), c.x, hz, hzClear, desiredX, vAbs, yawMax, c._hzSide);   // stop before the edge (AiDrive.edgeHead) and before a hazard's gap (hazardHead)
       const head0 = c.aiHeadV != null && vStd(Math.abs(vAbs - c.aiHeadV)) > AI_HEAD_JUMP ? 0 : c.aiHead || 0;
       c.aiHead = head0 + clamp(headWant - head0, -yawMax * dt, yawMax * dt); c.aiHeadV = vAbs;
       gripScale = ls.lat;   // X-mode costs the AI its wings too
