@@ -14,6 +14,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile, seedSaveMigrate as seedSaveMigrateCareer } from "../helpers/seed-save-migrate.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const BRYCE = "tests/data/settings-live-export-2026-11-10.json";
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -306,6 +307,7 @@ function bootCareer(opts = {}) {
   const ctx = vm.createContext(sb);
   ensureM4(ctx);
   seedSaveMigrateCareer(ctx);
+  seedNativeDownload(ctx);
   for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/save-file-ui.js", "js/ui/settings-export-body.js", "js/career/career-backup-merge.js", "js/career/career-backup.js"]) {
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   }

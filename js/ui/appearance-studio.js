@@ -15,7 +15,7 @@ const AppearanceStudio = (function () {
     hudBtnShape: ["round", "squircle", "square", "arch", "shield", "paddle-left", "paddle-right", "leaf"], hudProfile: ["minimal", "standard", "broadcast"], hudMetricsLayout: ["auto", "full", "timing", "driver", "compact"],
     hudMapVis: ["auto", "on", "off"], hudGapsVis: ["auto", "on", "off"], hudMirror: ["auto", "on", "off"],
     homeScene: ["auto", "garage", "night", "studio", "track", "pitlane", "static", "photo"], backgroundMotion: ["still", "ambient"],
-    homeCamera: ["auto", "hero", "front", "side", "rear"],
+    homeCamera: ["auto", "hero", "front", "side", "rear"], homeMenu: ["classic", "grouped"],
   };
   // Visual RESET SCOPE writes this snapshot. Prefer SettingsDefaults when a key
   // is listed there so RESET restores the same shipped prefs a fresh install gets.
@@ -28,12 +28,12 @@ const AppearanceStudio = (function () {
     pauseLayout: "grid", pauseSide: "centre", pauseDim: "full",
     hudProfile: "standard", hudMetricsLayout: "full", hudMapVis: "on", hudGapsVis: "on", hudMirror: shipped("hudMirror", "auto"),
     lookPause: null, lookDatahub: null, lookSelect: null, lookRace: null, lookCareer: null, lookGarage: null, lookPopups: null, lookDesigner: null,
-    homeScene: shipped("homeScene", "static"), backgroundMotion: shipped("backgroundMotion", "ambient"), homeCamera: shipped("homeCamera", "side") });
+    homeScene: shipped("homeScene", "static"), backgroundMotion: shipped("backgroundMotion", "ambient"), homeCamera: shipped("homeCamera", "side"), homeMenu: "classic" });
   // motion is NULLABLE: unset = follow the OS / touch auto comfort (CamComfort,
   // TitleFx); an explicit "on" would override both, so the Studio never pins it.
   const VISUAL_KEYS = Object.freeze(Object.keys(DEFAULTS));
   const LOOKS = { lookPause: "pause", lookDatahub: "datahub", lookSelect: "select", lookRace: "race", lookCareer: "career", lookGarage: "garage", lookPopups: "popups", lookDesigner: "designer" };
-  const SCREEN_KEYS = Object.freeze({ home: ["titleIntro", "menuWash", "titleArt", "titleButtonStyle", "titleLayout", "homeScene", "backgroundMotion", "homeCamera"],
+  const SCREEN_KEYS = Object.freeze({ home: ["titleIntro", "menuWash", "titleArt", "titleButtonStyle", "titleLayout", "homeMenu", "homeScene", "backgroundMotion", "homeCamera"],
     pause: ["lookPause", "pauseLayout", "pauseSide", "pauseDim"], datahub: ["lookDatahub"], select: ["lookSelect"],
     career: ["lookCareer"], race: ["lookRace"], garage: ["lookGarage"],
     hud: ["hudLayout", "hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis", "hudMirror", "hudScale", "hudPanelOpacity", "hudAccent", "hudAccentHex"],
@@ -86,6 +86,8 @@ const AppearanceStudio = (function () {
     return { mode: ENUMS.homeScene.includes(mode) ? mode : DEFAULTS.homeScene, motion: motion === "ambient" ? "ambient" : "still" };
   }
   function homeCamera() { const value = store().get("homeCamera", "side"); return ENUMS.homeCamera.includes(value) ? value : "side"; }
+  /** The Home menu order (#16462): "grouped" is the opt-in, js/ui/title-menu.js arranges it. */
+  const homeMenu = () => snapshot().homeMenu;
   function motionReduced() {
     return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
       || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
@@ -101,7 +103,7 @@ const AppearanceStudio = (function () {
       .map((p) => {
         const values = normalizeSnapshot(p.values);
         // Profiles saved before layout capture leave these devices and screens as configured.
-        for (const k of ["hudLayout", "dockLayout", "hudBtnShape", "screenPlacement"]) if (!Object.hasOwn(p.values || {}, k)) delete values[k];
+        for (const k of ["hudLayout", "dockLayout", "hudBtnShape", "screenPlacement", "homeMenu"]) if (!Object.hasOwn(p.values || {}, k)) delete values[k];
         return { id: p.id, name: p.name.trim().slice(0, 40), values };
       });
   }
@@ -246,6 +248,7 @@ const AppearanceStudio = (function () {
   if (typeof SettingsSearch !== "undefined") SettingsSearch.register("appearance-studio", [
     { id: "appearance-menu-customization", label: "Menu customisation", page: "appearance", target: "pm-tl-edit", aliases: "main home title buttons layout move size width arrange portrait landscape" },
     { id: "title-button-style", label: "Title button style", page: "appearance", target: "pm-titlebuttonstyle-sel", aliases: "main menu home racing angled flat straight auto portrait landscape" },
+    { id: "appearance-home-menu", label: "Home menu groups", page: "appearance", target: "as-homeMenu", aliases: "main title grouped standard order sections buttons" },
     { id: "appearance-theme", label: "Theme", page: "appearance", target: "pm-uitheme-sel", aliases: "dark light system endurance drafting colour color" },
     { id: "appearance-menu-accent", label: "Menu accent", page: "appearance", target: "pm-menuaccent-sel", aliases: "colour color highlight brand team custom" },
     { id: "appearance-text-size", label: "Text size", page: "appearance", target: "pm-textsize-sel", aliases: "larger bigger words readability" },
@@ -258,7 +261,7 @@ const AppearanceStudio = (function () {
 
   return Object.freeze({
     PROFILE_KEY, ENUMS, LOOKS, DEFAULTS, VISUAL_KEYS, SCREEN_KEYS,
-    normalizeSnapshot, storedValue, snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
+    normalizeSnapshot, storedValue, snapshot, scene, homeMenu, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
     applySnapshot, applyPreset: via("applyPreset", false), undo: via("undo", false), reset: via("reset"),
     profiles, normalizeProfiles, saveProfile: via("saveProfile", { ok: false, reason: "loading" }),
     loadProfile: via("loadProfile", false), deleteProfile: via("deleteProfile", false),

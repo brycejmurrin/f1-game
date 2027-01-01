@@ -278,6 +278,17 @@ test("install tolerates optional asset failures and waits for essential writes b
   assert.equal(current.has(`${ORIGIN}/assets/pack/manifest.json?b=321`), false);
 });
 
+test("the shell's inert grouped Home sheet is cached at install, so Grouped works offline (#16462)", async () => {
+  const tag = /<link id="home-grouped-css"[^>]*>/.exec(await readFile(new URL("../../index.html", import.meta.url), "utf8"))[0];
+  const ordinary = installFetch();
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const res = await ordinary(request, init);
+    return new URL(requestKey(request), `${ORIGIN}/`).pathname === "/index.html" ? new Response(await res.text() + tag, { status: 200 }) : res;
+  } });
+  await h.lifecycleEvent("install").done();
+  assert.equal(h.stores.get("apex26-321").has(`${ORIGIN}/css/home-grouped.css?v=dev`), true);
+});
+
 test("GLX fallback is required and deferred scripts use the runtime build pin", async () => {
   const ordinary = installFetch(), paths = [];
   const h = createHarness({ fetchImpl: async (request) => {

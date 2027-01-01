@@ -429,15 +429,10 @@ const DrivingCoachBody = (function () {
           coach: feedback(), lapReport: lapTracker.report(),
           aiDecisions: (G.cars || []).filter(c => !c.human && c.passPlan).map(c => ({ driver: c.code, ...c.passPlan })),
           journal: insights.journal(), forecast: insights.forecast(), practice: insights.summary() }, null, 2)], { type: "application/json" });
-        if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-          await NativeDownload.saveBlob(blob, "apex26-driving-trace.json");
-        } else {
-          const url = URL.createObjectURL(blob), a = document.createElement("a");
-          a.href = url; a.download = "apex26-driving-trace.json"; document.body.appendChild(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
+        if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, "apex26-driving-trace.json");
+        else NativeDownload.saveLink(blob, "apex26-driving-trace.json");
       } catch (e) {
-        if (G.announce) G.announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "TRACE EXPORT CANCELLED" : "TRACE EXPORT FAILED");
+        if (G.announce) G.announce(NativeDownload.isCancelled(e) ? "TRACE EXPORT CANCELLED" : "TRACE EXPORT FAILED");
       } finally { traceExporting = false; }
     }
     function toggle() { enabled = !enabled; pendingReport = null; clearCandidate(); G.store.set("drivingCoach", enabled); paint(); return enabled; }

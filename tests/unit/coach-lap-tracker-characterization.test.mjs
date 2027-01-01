@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { allocPerCall } from "../helpers/alloc-per-call.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -56,6 +57,7 @@ async function play(steps, { timeTrial = true, enabled = true, ghosts = null } =
     document: { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }) },
   });
   for (const f of COACH_FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  seedNativeDownload(ctx);
   const coach = vm.runInContext("DrivingCoachBody", ctx).create(G);
   if (enabled) coach.toggle();
   const tick = (sec) => { for (let t = 0; t < sec - 1e-9; t += 0.05) { G.raceT += 0.05; coach.update(0.05); } };

@@ -140,7 +140,7 @@ const layers = (() => {
   assert.ok(m, "css/tokens.css declares the layer order");
   return m[1].split(",").map((x) => x.trim());
 })();
-const files = MANIFEST.CSS.map((f) => ({ name: f.replace(/^css\//, ""), text: readFileSync(join(ROOT, f), "utf8") }));
+const files = [...MANIFEST.CSS, ...MANIFEST.CSS_ON_DEMAND].map((f) => ({ name: f.replace(/^css\//, ""), text: readFileSync(join(ROOT, f), "utf8") }));
 
 test("every prefers-*/pointer/hover/orientation @media declaration in css/ survives the cascade", () => {
   const dead = deadPrefersDeclarations(files, layers);
