@@ -36,6 +36,10 @@ const AdaptiveAssists = (function () {
     const d = G && G.daily && G.daily.current && G.daily.current();
     return !!(d && d.class === "standard");
   }
+  /** A live LEARN drill. Half of them run as a Time Trial session, so G.practice alone cannot tell; it is read first
+      because DrillRegistry is LAZY_LEARN, and a race must not make the host. */
+  function drilling() { return !!(G && G.practice && typeof DrillRegistry !== "undefined" && G.drills && G.drills().active()); }
+  function held() { return standardDaily() || drilling(); }
   function helpBand(v) {
     const n = +v;
     if (!(n > 1)) return "low";
@@ -76,7 +80,7 @@ const AdaptiveAssists = (function () {
     applying = true;
     try {
       st.set("drivingHelp", HELP[band]);
-      if (typeof SteerTuning !== "undefined" && SteerTuning.apply) SteerTuning.apply();
+      SteerTuning.apply();
     } finally { applying = false; }
     if (G && G.announce) G.announce(toastOf(band), 3, "info");
     return true;
@@ -89,7 +93,7 @@ const AdaptiveAssists = (function () {
   }
 
   function tryApply() {
-    if (!pending || !enabled() || standardDaily()) return false;
+    if (!pending || !enabled() || held()) return false;
     const c = G && G.player;
     if (midCorner(c)) return false;
     const cur = helpBand(store().get("drivingHelp", 1));
@@ -127,7 +131,7 @@ const AdaptiveAssists = (function () {
   }
 
   function tick() {
-    if (!G || !enabled() || standardDaily()) return;
+    if (!G || !enabled() || held()) return;
     if (G.paused || G.state !== "race") return;
     const c = G.player;
     if (!c || c.retired || c.finished) return;
@@ -139,7 +143,7 @@ const AdaptiveAssists = (function () {
 
   function onLap(c) {
     if (!G || !c || !c.isPlayer) return;
-    if (!enabled() || standardDaily()) { resetLap(); return; }
+    if (!enabled() || held()) { resetLap(); return; }
     if (lapIncidents === 0) cleanStreak++;
     else cleanStreak = 0;
     if (cleanStreak >= CLEAN_LAPS) {

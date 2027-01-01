@@ -43,7 +43,7 @@ function loadAssist(opts = {}) {
     ...(opts.pace ? { pace: { vStd: (v) => v / opts.pace } } : {}),
   };
   const ctx = vm.createContext({
-    G, AdaptiveAssists: undefined,
+    G, AdaptiveAssists: undefined, ...(opts.learn ? { DrillRegistry: {} } : {}),
     SteerTuning: { apply() { applied.push(store.get("drivingHelp", 1)); G.ROAD_FOLLOW = (store.get("drivingHelp", 1) - 1) / 9 * 0.70; } },
   });
   vm.runInContext(read("js/input/adaptive-assists.js") + ";this.AdaptiveAssists = AdaptiveAssists;", ctx,
@@ -155,6 +155,45 @@ test("#13580: two incidents in a lap step driving help up one level", () => {
   slide(h, 10, 27);   // 69.7 degrees
   assert.equal(h.store.get("drivingHelp"), 5, "second incident steps OFF -> MEDIUM");
   assert.equal(h.announced.at(-1), "Driving help: MEDIUM");
+});
+
+/** Off track twice, back on the road between: two incidents on one lap. */
+function offTwice(h) {
+  for (let i = 0; i < 2; i++) {
+    h.G.player.offroad = true; h.G.player.offT = 0.6; h.aa.tick();
+    h.G.player.offroad = false; h.G.player.offT = 0; h.aa.tick();
+  }
+}
+
+test("#16644: mistakes in a LEARN drill leave the saved driving help alone", () => {
+  for (const timeTrial of [false, true]) {   // Aero is a race session; Harvest Stop a Time Trial one
+    const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 5 }, learn: true });
+    let drill = { id: "x" };
+    Object.assign(h.G, { practice: true, timeTrial, drills: () => ({ active: () => drill }) });
+    offTwice(h);
+    assert.equal(h.store.get("drivingHelp"), 5, "a drill never steps the help up");
+    for (let i = 0; i < 3; i++) cleanLap(h);
+    assert.equal(h.store.get("drivingHelp"), 5, "nor down after clean laps");
+    assert.equal(h.announced.length, 0);
+
+    drill = null;   // the next session, straight after: Time Trial keeps G.practice, a race does not
+    h.G.practice = timeTrial;
+    h.G.player.lap = 0; h.aa.tick(); h.G.player.lap = 1;
+    offTwice(h);
+    assert.equal(h.store.get("drivingHelp"), 9, "the same two mistakes outside a drill still step it up");
+  }
+});
+
+test("#16644: a session without the LEARN files never asks for the drill host", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 5 } });
+  const drills = () => { throw new Error("made the drill host"); };
+  Object.assign(h.G, { practice: true, timeTrial: true, drills });
+  offTwice(h);
+  assert.equal(h.store.get("drivingHelp"), 9);
+  const race = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 5 }, learn: true });
+  Object.assign(race.G, { practice: false, drills });
+  offTwice(race);
+  assert.equal(race.store.get("drivingHelp"), 9);
 });
 
 test("#15224: two separate spins on the road step driving help up once", () => {

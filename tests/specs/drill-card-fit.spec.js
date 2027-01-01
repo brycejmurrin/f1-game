@@ -31,25 +31,32 @@ const reach = (page) => page.evaluate(() => [...document.querySelectorAll("#dril
   return { id: b.id, hit: hit === b, height: r.height, onScreen: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth };
 }));
 
+/** The phone's own insets, through the tokens' override (headless reports env(safe-area-inset-*) as 0), then the drill. */
+async function launchDrill(page, id, insets) {
+  await page.addInitScript((v) => {
+    addEventListener("DOMContentLoaded", () => {
+      for (const [k, px] of Object.entries(v)) document.documentElement.style.setProperty("--safe-area-inset-" + k, px + "px");
+    });
+  }, insets);
+  await bootApex(page);
+  const launched = await page.evaluate((d) => window.__apex.drillLaunch(d), id);
+  expect(launched.ok, JSON.stringify(launched)).toBe(true);
+  await page.waitForFunction(() => { const d = window.__apex.drillState(); return d.state === "race" && !d.staging; }, null, { polling: 100, timeout: BOOT_MS });
+}
+async function bindAutopilot(page) {
+  await page.evaluate(() => { LazyBundles.live().ensurePerfRig(); });
+  await expect.poll(() => page.evaluate(() => typeof SoakRun !== "undefined" && !!SoakRun.policy("autopilot", { laps: 1 })),
+    { message: "the autopilot law (SoakRun) never bound", timeout: BOOT_MS }).toBe(true);
+}
+
 for (const phone of PHONES) test.describe(`Telemetry Detective result card at ${phone.name}`, () => {
   test.use({ viewport: phone.viewport, hasTouch: true });
 
   test("every button can be reached: pick a cause, THIS CORNER, RETRY", async ({ page }) => {
     test.setTimeout(BOOT_MS + 150000);
-    // Headless reports env(safe-area-inset-*) as 0; the phone's own insets, through the tokens' override.
-    await page.addInitScript((insets) => {
-      addEventListener("DOMContentLoaded", () => {
-        for (const [k, v] of Object.entries(insets)) document.documentElement.style.setProperty("--safe-area-inset-" + k, v + "px");
-      });
-    }, phone.insets);
-    await bootApex(page);
-    const launched = await page.evaluate(() => window.__apex.drillLaunch("telemetry"));
-    expect(launched.ok, JSON.stringify(launched)).toBe(true);
-    await page.waitForFunction(() => { const d = window.__apex.drillState(); return d.state === "race" && !d.staging; }, null, { polling: 100, timeout: BOOT_MS });
+    await launchDrill(page, "telemetry", phone.insets);
     if (phone.viewport.height > phone.viewport.width) await page.locator("#rotate-race").tap();   // RACE IN PORTRAIT
-    await page.evaluate(() => { LazyBundles.live().ensurePerfRig(); });
-    await expect.poll(() => page.evaluate(() => typeof SoakRun !== "undefined" && !!SoakRun.policy("autopilot", { laps: 1 })),
-      { message: "the autopilot law (SoakRun) never bound", timeout: BOOT_MS }).toBe(true);
+    await bindAutopilot(page);
 
     await runToCard(page, 0);   // the reference
     await expect(page.locator("#drill-card-verdict")).toHaveText(/^Reference recorded/);
@@ -91,5 +98,46 @@ for (const phone of PHONES) test.describe(`Telemetry Detective result card at ${
     await expect(verdict).toBeInViewport();
     await page.locator("#drill-card-retry").tap();
     await expect(page.locator("#drill-card")).toHaveCount(0);
+  });
+});
+
+// #16644: the result card was see-through over the guide card, which stays up behind it, so two texts printed at once.
+test.describe("a result card over its guide card at 852x393", () => {
+  test.use({ viewport: PHONES[0].viewport, hasTouch: true });
+
+  /** What is painted where the two cards overlap: the guide is up, the result card is above it and its ground is solid. */
+  const cover = (page, guide) => page.evaluate((id) => {
+    const card = document.getElementById("drill-card"), g = document.getElementById(id);
+    const a = card.getBoundingClientRect(), b = g.getBoundingClientRect(), css = getComputedStyle(card);
+    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    c.fillStyle = css.backgroundColor; c.fillRect(0, 0, 1, 1);
+    return { overlap: Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top),
+      above: !!(g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && +css.zIndex >= +getComputedStyle(g).zIndex,
+      alpha: c.getImageData(0, 0, 1, 1).data[3], opacity: css.opacity };
+  }, guide);
+
+  test("Aero: no instruction text shows through", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 150000);
+    await launchDrill(page, "aero", PHONES[0].insets);
+    await bindAutopilot(page);
+    await runToCard(page, 0);
+    expect(await cover(page, "learn-aero-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
+  });
+
+  test("Racing Lines: no instruction text shows through, and its question can still be answered", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 150000);
+    await launchDrill(page, "lines", PHONES[0].insets);
+    await bindAutopilot(page);
+    await runToCard(page, 0);
+    expect(await cover(page, "learn-lines-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
+
+    // Three counted apexes bring the question up; the scoring is pinned in tests/unit/drill-lines-vm.test.mjs.
+    await page.evaluate(() => ["early", "geometric", "late"].forEach((variant, i) =>
+      LinesDrill.score({}, { clean: true }, { variant, gateS: 25 - i / 2, miss: 0.3 })));
+    const late = page.locator("#learn-lines-ask-late");
+    await expect(late).toBeVisible();
+    await late.tap();
+    await expect(late).toBeHidden();
+    await expect(page.locator("#drill-card-verdict")).toHaveText(/^Right: LATE/);
   });
 });

@@ -91,7 +91,7 @@ body:not(.desktop) #drill-card {
   width: max-content; max-width: min(52vw, 26rem);
   padding: var(--pad) calc(var(--pad) * 1.5);
   border: 1px solid var(--plate-line); border-radius: var(--r-md);
-  color: var(--text); background: var(--plate); font-family: var(--font-hud); text-align: center;
+  color: var(--text); background: var(--plate-strong); font-family: var(--font-hud); text-align: center;
 }
 /* Title, medal and buttons stay; the rows, the verdict and a drill's own panel scroll between them (#16518). */
 #drill-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
@@ -100,7 +100,6 @@ body:not(.desktop) #drill-card {
 #learn-telemetry-scrub canvas { display: block; width: 100%; height: auto; touch-action: none; }
 #learn-telemetry-scrub > span { font-size: var(--fs-1); }
 #learn-telemetry-scrub > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
-#drill-card:has(#learn-telemetry-scrub) { background: var(--plate-strong); }   /* the live guide read through the chart */
 #learn-telemetry-scrub [aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
 #drill-card > strong { font-size: var(--fs-3); }
 #drill-card p { margin: 0; font-size: var(--fs-2); }
