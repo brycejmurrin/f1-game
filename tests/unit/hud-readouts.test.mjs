@@ -681,6 +681,65 @@ test("#16379: the OVERTAKE button carries the cue only while Overtake is open, e
   player.retired = false; G.state = "cooldown"; tick(); assert.equal(els.btnOT.textContent, "OT", "after the race");
 });
 
+function withBehind(metres, over = {}) {
+  const b = boot(), back = { ...b.player, code: "PIA", rank: 3, prog: b.player.prog - metres, s: 0, ...over };
+  b.G.cars = [b.rival, b.player, back]; b.G.ranked = b.G.cars.slice();
+  b.player.rank = 2; b.back = back;
+  return b;
+}
+test("#16379: with no penalty the row behind is the plain gap", () => {
+  const { els, tick } = withBehind(160);
+  tick();
+  assert.equal(els.gapB.textContent, "\u25bc PIA 3.20s");
+  assert.equal(els.gapB.dataset.pen, undefined);
+});
+test("#16379: a penalty counts up against the gap, turns safe past it, and a second one reopens it", () => {
+  const { els, player, tick, G, hud } = withBehind(160);
+  player.penalty = 5; tick();
+  assert.equal(els.gapB.textContent, "\u25bc 3.2 / 5.0");
+  assert.equal(els.gapB.dataset.pen, "open");
+  const far = withBehind(310); far.player.penalty = 5; far.tick();
+  assert.equal(far.els.gapB.textContent, "\u25bc 6.2 / 5.0");
+  assert.equal(far.els.gapB.dataset.pen, "safe");
+  far.player.penalty = 10; far.tick();
+  assert.equal(far.els.gapB.textContent, "\u25bc 6.2 / 10.0");
+  assert.equal(far.els.gapB.dataset.pen, "open");
+  // Nothing outside a race, and nothing with no car behind.
+  G.session = "quali"; tick(); assert.equal(els.gapB.dataset.pen, undefined, "qualifying");
+  G.session = "race"; G.practice = true; tick(); assert.equal(els.gapB.dataset.pen, undefined, "practice");
+  G.practice = false; tick(); assert.equal(els.gapB.dataset.pen, "open");
+  G.timeTrial = true; hud.resetRace(); tick(); assert.equal(els.gapB.dataset.pen, undefined, "time trial");
+  G.timeTrial = false; tick(); assert.equal(els.gapB.dataset.pen, "open");
+  G.ranked.pop(); tick();
+  assert.equal(els.gapB.textContent, ""); assert.equal(els.gapB.dataset.pen, undefined, "no car behind");
+});
+test("#16379: a lapped car behind cannot take the place: -1L, and safe", () => {
+  const { els, player, tick } = withBehind(1300);
+  player.penalty = 30; tick();
+  assert.equal(els.gapB.textContent, "\u25bc PIA -1L");
+  assert.equal(els.gapB.dataset.pen, "safe");
+});
+test("#16379: a player stopped on track or in the pits never reads safe", () => {
+  const { R } = load(), track = { total: 5000 }, b = { prog: 1000 };
+  const row = (o, sec) => ({ ...R.penaltyRow({ penalty: 5, pitState: "none", ...o }, b, sec, track, "-1L", false, 25) });
+  assert.deepEqual(row({ prog: 1400 }, 7), { text: "\u25bc 7.0 / 5.0", state: "safe" }, "at race pace the clock stands");
+  assert.deepEqual(row({ prog: 1060 }, 7), { text: "\u25bc 2.4 / 5.0", state: "open" }, "spun: 60 m of road left is not 7 s");
+  for (const pitState of ["lane", "box", "out"]) assert.equal(row({ prog: 2400, pitState }, 22).state, "open", pitState);
+  assert.equal(row({ prog: 6200, pitState: "box" }, 90).state, "open", "a lap up, but still stopped");
+});
+test("#16379: penaltyCover / penaltyText edges, and the safe mark is a glyph as well as a colour", () => {
+  const { R } = load();
+  assert.equal(R.penaltyCover(5, 5, 0, {}), "open", "level on the clock is not safe");
+  assert.equal(R.penaltyCover(5, 5.01, 0, {}), "safe");
+  assert.equal(R.penaltyCover(5, 9, 0, { retired: true }), "", "a retired car is no threat to count");
+  assert.equal(R.penaltyCover(5, 3, 0, { penalty: 10 }), "open", "its own penalty is left out");
+  assert.equal(R.penaltyCover(5, NaN, 0, {}), "");
+  assert.equal(R.penaltyText("\u25bc", 4.97, 5, false), "\u25bc 4.9 / 5.0", "cut, never rounded up");
+  assert.equal(R.penaltyText("\u25bc", 3.2, 5, true), "\u25bc 3.2/5.0");
+  const css = read("css/hud.css");
+  assert.ok(css.includes('div[data-pen="safe"] { color: var(--faster); --pen-ok: " \\2713"'));
+});
+
 test("R2-06: a delta that ROUNDS to zero never paints -0.000", () => {
   for (const [off, want] of [[0.0003, "+0.000"], [-0.0003, "+0.000"], [0, "+0.000"], [0.0006, "-0.001"], [-0.0006, "+0.001"], [0.5, "-0.500"]]) {
     const { $, player, sb, tick } = boot();

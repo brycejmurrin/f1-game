@@ -6,6 +6,7 @@
      energy      — the ERS store as MJ (PhysicsConsts.ES_MJ) and deploy/harvest state
      bbText      — the brake-bias chip ("BB 56%")
      otCue       — the OVERTAKE button's gap before the Detection Line ("0.8 ✓")
+     penaltyRow  — how much of a time penalty the gap behind covers
      blueFlag    — a car a lap up closing on the player (the AI's own letPassCase test)
      lapTrace    — the player's best lap THIS RACE as time-at-distance, for the
                    DELTA chip when there is no ghost
@@ -601,6 +602,35 @@ const HudReadouts = (function () {
     return cue;
   }
   const otCue = overtakeCue();
+  /* YOUR PENALTY AGAINST THE CAR BEHIND (#16379): "open" | "safe" | "" (nothing to show). The clock at the flag is
+     finish time + penalty, so the place holds once the gap is more than the seconds owed, or with a lap in hand
+     (laps rank before the clock). The other car's own penalty is left out on purpose: a third car further
+     back could still take the place, and a gap above the whole sum beats every car behind. */
+  function penaltyCover(owed, sec, laps, behind) {
+    if (!(owed > 0) || !behind || behind.retired) return "";
+    if (laps > 0) return "safe";
+    return Number.isFinite(sec) ? (sec > owed ? "safe" : "open") : "";
+  }
+  /** "▼ 3.2 / 5.0", or "▼ 3.2/5.0" where the slot is tight. Cut to a tenth, so it never reads covered too soon. */
+  function penaltyText(arrow, sec, owed, short) {
+    return arrow + " " + (Math.floor(Math.max(0, sec) * 10) / 10).toFixed(1) + (short ? "/" : " / ") + owed.toFixed(1);
+  }
+
+  /** The row behind with a penalty owed: one pooled `{ text, state }`, or null for the plain gap.
+   *  The clock looks back to where the car behind is, so it holds while you stand still: `vMin` (a slow corner's
+   *  pace) caps it by the road left between you, and a stop still being paid for is never safe. */
+  const _pen = { text: "", state: "" };
+  function penaltyRow(player, behind, sec, track, plain, short, vMin) {
+    const owed = player.penalty || 0;
+    if (!(owed > 0) || !behind || player.finished) return null;
+    const dist = player.prog - behind.prog, laps = track ? lapsApart(dist, track.total) : 0;
+    if (vMin > 0) sec = Math.min(sec, dist / vMin);
+    if (!(_pen.state = penaltyCover(owed, sec, laps, behind))) return null;
+    if (inPit(player)) _pen.state = "open";
+    _pen.text = laps ? plain : penaltyText("▼", sec, owed, short);
+    return _pen;
+  }
+
   /** One in-pit predicate (REL tyre cell, STRATEGY rival/behind): any pitState but "none" (lane, box, out). */
   function inPit(car) { return !!(car && car.pitState && car.pitState !== "none"); }
   // Wheel state measures longitudinal spin directly. In the classic model use
@@ -615,8 +645,8 @@ const HudReadouts = (function () {
     return rear > 1 && rear > car.frontUtil ? "slip" : "";
   }
   // Test seams (read only by tests/unit): spdUnits, sectorTimingKind,
-  // flagCueKind, paintSectorRow.
-  return { otCue, inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
+  // flagCueKind, paintSectorRow, penaltyCover, penaltyText.
+  return { otCue, penaltyCover, penaltyText, penaltyRow, inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
     ersState, energy, bbText, blueFlag, lapTrace, speaker, gapClock, gaps,
     spdUnits, spdUnit, spdDigits, spdPlate,
     sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors };
