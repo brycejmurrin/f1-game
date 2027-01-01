@@ -278,9 +278,13 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   touch-action: manipulation;
   padding-right: 10px;
 }
+/* #16352: flex-basis 0% + foot band so sticky DONE does not eat FOG WARM at scroll top. */
 #lt-rows, #ct-rows {
-  padding-bottom: calc(var(--tap-paint) + var(--gap));
-  scroll-padding-bottom: calc(var(--tap-paint) + var(--gap)); /* #16352: clear sticky DONE */
+  flex: 1 1 0%;
+  --tuner-foot-reserve: calc(var(--tap-paint) * 2 + var(--gap) * 2);
+  margin-bottom: var(--tuner-foot-reserve);
+  padding-bottom: var(--tuner-foot-reserve);
+  scroll-padding-bottom: var(--tuner-foot-reserve);
 }
 #lt-rows.sf-scroll::before, #ct-rows.sf-scroll::before, #fb-rows.sf-scroll::before { margin-right: -8px; }
 /* The tuner dropdowns (flyby EASE / eye-look AT, camera COPY FROM) were the
@@ -964,8 +968,10 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
      the panel and its sticky position covers the tab strip. Rail-off compact
      panels have the full dock width, so keep all three scoped actions in one
      row and remove redundant explanatory chrome. */
-  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="off"] > .sheet-foot {
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"] > .sheet-foot {
     position: static;
+  }
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="off"] > .sheet-foot {
     display: flex; flex-wrap: nowrap;
     --balance-basis: 0px; --balance-min: 0px;
   }
@@ -1156,7 +1162,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
     flex: 1 1 var(--balance-basis); min-width: var(--balance-min);
   }
   :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] :is(#ct-presets, #ct-copyrow) > .opt-btn {
-    flex: 0 1 auto; min-width: min-content; white-space: nowrap;
+    flex: 0 1 auto; min-width: max(min-content, var(--tap-paint)); white-space: nowrap;
   }
 
   /* ---------- ...EXCEPT WHILE FLYING: TOP AND BOTTOM, NOT LEFT AND RIGHT ----
@@ -1371,7 +1377,9 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner #ct-modes .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #fb-shots.lt-tabs .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #camtune-inner #ct-presets{--balance-basis:3.25rem;--balance-min:3rem}
-#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn { white-space: nowrap; flex: 0 1 auto; min-width: min-content; }
+#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn {
+  white-space: nowrap; flex: 0 1 auto; min-width: max(min-content, var(--tap-paint));
+}
 
 /* ---------- UI Fit r7: camera tuner rail-off portrait (#camtune only) ----------
    Compact rail-off is a 2-col grid that never PLACES #ct-previews; the unplaced

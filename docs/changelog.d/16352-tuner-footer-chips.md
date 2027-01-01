@@ -1,1 +1,1 @@
-Fixed: Lighting and camera tuners scroll the last sliders fully above DONE, and preset/copy chip labels (CLOSE UP, FROM → HERE) stay on one line (#16352).
+Fixed: Lighting and camera tuners keep FOG WARM/COOL above DONE at atmosphere scroll top, and preset/copy chip labels (CLOSE UP, FROM → HERE) stay on one line with the tap floor (#16352).
