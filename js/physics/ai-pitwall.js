@@ -346,7 +346,9 @@ var AiPitWall = (function () {
   // A RISING LAP-WIDE ARC (#14766). `gain[k]` is the seconds full wets beat inters by (negative while the road is only
   // damp) from the arc's start to k steps in; `heavyAt` the second the road wants full wets, null if it never does.
   // `slick` is the same table for full wets against slicks. Built once per arc, at the first wet read of it.
-  const RAMP_STEP = 2, rampMemo = new WeakMap();
+  // MAX_ARC_S bounds the tables: the arc length comes from outside (a host's plan, a dev hook).
+  const MAX_ARC_S = 36000, RAMP_STEP = 2, rampMemo = new WeakMap();
+  const lapWide = (arc) => !arc.w0s && Number.isFinite(arc.w0) && arc.dur > 0 && arc.dur <= MAX_ARC_S;
   function rampOf(arc) {
     let r = rampMemo.get(arc);
     if (r && r.to === arc.to && r.dur === arc.dur && r.w0 === arc.w0) return r;
@@ -380,24 +382,58 @@ var AiPitWall = (function () {
     const cheap = rampAt(g, Math.min(entry, until)) - rampAt(g, until) < loss;
     return cheap && (tread === 2 || rampAt(g, finish) > rampAt(g, entry));
   }
+  // A DRYING LAP-WIDE ARC (#16437): the same kind of table for each change to a drier tread, and `slickAt`, the second
+  // the road first wants slicks (null if it never does). null for an arc that is not drying.
+  const dryMemo = new WeakMap();
+  function dryOf(arc) {
+    let r = dryMemo.get(arc);
+    if (r && r.to === arc.to && r.dur === arc.dur && r.w0 === arc.w0) return r.dry;
+    const n = Math.ceil((arc.dur + 8 * (arc.tauD || WeatherArc.TAU_DRY)) / RAMP_STEP), wet = (k) => WeatherArc.wetAt(arc, (k - 0.5) * RAMP_STEP);
+    const table = (from, to) => {
+      const gain = new Float64Array(n + 1);
+      for (let k = 1; k <= n; k++) gain[k] = gain[k - 1] + treadGainPerLap(from, to, wet(k)) * RAMP_STEP;
+      return gain;
+    };
+    let dry = null;
+    if (wet(n) < arc.w0) {
+      let k = 1;
+      while (k <= n && TyreModel.treadFor(null, wet(k)) > 0) k++;
+      dry = { interWet: table(2, 1), slickWet: table(2, 0), slickInter: table(1, 0), slickAt: k <= n ? (k - 0.5) * RAMP_STEP : null };
+    }
+    r = { to: arc.to, dur: arc.dur, w0: arc.w0, dry };
+    dryMemo.set(arc, r);
+    return dry;
+  }
+  /** The mean gain of a change to a drier tread over the `s` seconds left. Inters off wets are worth only what they add
+   *  to the slicks that follow: a car that will stop for slicks anyway stays on its wets until then. */
+  function dryGain(dry, from, to, t, s, loss) {
+    const finish = t + s, over = (table, a) => rampAt(table, finish) - rampAt(table, a);
+    if (to === 0) return over(from === 2 ? dry.slickWet : dry.slickInter, t) / s;
+    const inters = over(dry.interWet, t), at = dry.slickAt;
+    if (at === null || at >= finish) return inters / s;
+    const swap = Math.max(t, at);
+    return (inters + Math.max(0, over(dry.slickInter, swap) - loss) - Math.max(0, over(dry.slickWet, swap) - loss)) / s;
+  }
   /** What a lap on `to` gains over `from`, for the payback test. Wets called ahead of the flood are paid back by the
    *  road to come, so they are priced on its mean over the laps left, once stopping this lap beats stopping next lap
-   *  (wets beat slicks over the lap ahead). */
+   *  (wets beat slicks over the lap ahead). A drier tread on a drying road is priced on the road to come too. */
   function treadGain(c, world, from, to) {
     const wet = world.wetness, now = treadGainPerLap(from, to, wet), arc = world.arc, laps = world.treadLapsLeft;
+    if (to < from && laps > 0 && arc && !arc.cell && lapWide(arc)) {
+      const dry = dryOf(arc), lapS = c.lastLap > 0 ? c.lastLap : world.refLapS(), s = laps * lapS;
+      return dry && s >= RAMP_STEP ? dryGain(dry, from, to, arc.t, s, (c.pitPlan.pitLossLaps || 0) * lapS) : now;
+    }
     if (from !== 0 || to !== 2 || !arc || arc.cell || !(wet < TyreModel.RAIN) || !(laps > 0)) return now;
     const lapS = c.lastLap > 0 ? c.lastLap : world.refLapS(), s = laps * lapS, table = rampOf(arc).slick, here = rampAt(table, arc.t);
     return s >= RAMP_STEP && rampAt(table, arc.t + lapS) > here ? (rampAt(table, arc.t + s) - here) / s : now;
   }
   /** Can the arc change the road's own verdict `want`? A local shower is priced only off slicks. Lap-wide, a car
-   *  already on inters keeps them until the road floods; one on wets must not swap back on the way up.
-   *  MAX_ARC_S bounds rampOf's table: the arc length comes from outside (a host's plan, a dev hook). */
-  const MAX_ARC_S = 36000;
+   *  already on inters keeps them until the road floods; one on wets must not swap back on the way up. */
   function looksAhead(c, arc, want) {
     if (want === 0 || !c || !c.tyre || !arc || typeof WeatherArc === "undefined") return false;
     const tread = c.tyre.tread || 0;
     if (arc.cell) return tread === 0 && !(arc.w0 >= 0.25) && !!WeatherArc.showerStopPays;
-    return want === 1 && tread !== 1 && !arc.w0s && Number.isFinite(arc.w0) && arc.dur > 0 && arc.dur <= MAX_ARC_S && !!WeatherArc.wetAt;
+    return want === 1 && tread !== 1 && lapWide(arc) && !!WeatherArc.wetAt;
   }
   /** The tread to fit once looksAhead() says the arc matters; times on the arc's clock, `loss` one stop in seconds. */
   function treadAhead(arc, tread, want, entry, finish, loss, entryPaid) {

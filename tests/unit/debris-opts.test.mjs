@@ -227,3 +227,18 @@ test("#11946 B3 promoteBarrier seats the wall panel on the banked road at the wa
   const want = P1 + BANK_PER_M * 9 + ctx.__HY;   // wall line at +9 m on the hit side
   for (const y of made) assert.equal(y, want, "p[1] + bank.dy at the wall line + PANEL_HY");
 });
+
+// #16437 m2: with DEBRIS off (the default) race control sees stopped cars only: a yellow or a VSC, never more.
+test("the CAUTIONS and DEBRIS texts say the safety car and red flag after a crash need DEBRIS ON", () => {
+  const texts = {
+    "the CAUTIONS row": /<p id="rs-caution-help"[^>]*>([^<]*)</.exec(SHELL)?.[1],
+    "the flags help": /<dd>(Yellow flags, the virtual safety car[^<]*)</.exec(SHELL)?.[1],
+    "the DEBRIS row": /<p class="adv-help">(Carbon fragments[^<]*)</.exec(SHELL)?.[1],
+    "the RENDERER help": /(DEBRIS \([^)]*\))/.exec(SHELL)?.[1],
+  };
+  for (const [name, text] of Object.entries(texts)) {
+    const said = (text || "").replace("also need", "need").replace("DEBRIS ON", "it ON");
+    assert.ok(said.includes("safety car and the red flag after a crash need it ON"), `${name}: ${text}`);
+    assert.equal(/looks only|never changes/.test(said), false, `${name}: DEBRIS matters while CAUTIONS is on`);
+  }
+});
