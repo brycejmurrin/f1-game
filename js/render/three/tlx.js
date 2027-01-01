@@ -2977,6 +2977,18 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         b.visible++; setRange0(im, b.visible * 16); im.needsUpdate = true;
         return true;
       }
+      let _sheet = null;   // the rivals' decal sheet (#16428, tsl-fx.js decalSheet): one record, at the pass's first rival decal
+      function _sheetTake(src) {
+        try {
+          if (!_sheet) { _sheet = fx.decalSheet(renderer); const m = _sheet.imesh; _instAdd(m); _instRegistry.push(m); }
+          return _sheet.take(src);
+        } catch (e) { Log.warn("gfx", "TLX decal sheet refused an atlas", e); return null; }
+      }
+      function _sheetAppend(geo, w, layer, glow) {
+        const b = _sheet;
+        if (!(b.rec >= 0 && b.rec < drawList.n && drawList[b.rec].instanced === b)) { b.begin(); b.rec = drawList.n; pushRec(null, null, b.imesh.material, undefined, undefined, 0, null, b); }
+        b.put(geo, w, layer, glow);
+      }
       // #6577 row 2 — A SECOND render() OF THE SAME PASS RE-ARMS THE RUNS. The blob / decal runs are Dynamic
       // (A-H1), so three uploads them on every render() that draws them, and the first one empties updateRanges:
       // with no range the next upload is the whole capacity (fake-GL rig: 128 B armed vs 16448 B at the 257 cap;
@@ -2992,6 +3004,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // A freed decal source must release its hidden instance buffer/render object
       // too. Geometry.dispose alone leaves the run in both strong registries.
       function _decalDrop(geo) {
+        if (_sheet) _sheet.dropGeo(geo);
         const b = _decalRuns.get(geo);
         if (!b) return;
         _decalRuns.delete(geo);
@@ -3447,7 +3460,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // mirrored model draws it cw, the census's other first-race-frame pipeline. One tiny fx program, two states.
         if (fx.shadowMat) for (const sx of [1, -1]) await compileWarmProbe(getFxQuad(), fx.shadowMat, sx);
         // The instanced blob program (A6) and decal runs (F3), if none was on screen for the scene warm.
-        for (const run of [_blob, ..._decalRuns.values()]) {
+        for (const run of [_blob, ..._decalRuns.values(), _sheet && _sheet.ready() ? _sheet : null]) {
           if (!run || run.imesh.visible) continue;
           const bm = run.imesh, cnt = bm.count;
           if (run === _blob) bm.material = fx.shadowMat;
@@ -4954,6 +4967,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         for (let i = 0; i < _instRegistry.length; i++) {
           const im = _instRegistry[i];
           if (!im) continue;
+          if (_sheet && im === _sheet.imesh) { im.visible = false; continue; }   // its slots need its own program
           // The blob / decal runs are InstancedMeshes. R1's coalesced runs and the A2 batches are plain
           // Meshes: three's instancing never reaches them, so they take the AI copy of the instanced rung — or, on the raw classic rung, which cannot carry
           // the instance step, are hidden (fallbackMat(2) is null there from the next frame on).
@@ -5184,7 +5198,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           return { __tlx: true, geo: buildGeometry(data), chunked: true, count: (data.idx && data.idx.length) || 0 };
         },
         // TLXTexHandle (tlx-texhandle.js, #9718 m1): createTexture, uploadTexture (eager upload) and refillTexture (same size/kind, or a subrect).
-        createTexture: _texHandle.createTexture,
+        createTexture(src, opts) { return (opts && opts.sheet && fx && _sheetTake(src)) || _texHandle.createTexture(src, opts); },
+        decalSheet: () => _sheet,
         uploadTexture: _texHandle.uploadTexture,
         refillTexture: _texHandle.refillTexture,
         freeMesh(m) { if (m && m.geo) { disposeGeometry(m.geo); m.geo = null; } },
@@ -5209,6 +5224,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _ownershipFreeDepth = 0;
         },
         freeTexture(t) {
+          if (t && t.layer >= 0) { _sheet.drop(t.layer); t.layer = -1; return; }
           if (t && t.tex) {
             if (t.tex.__tlxSub) { t.tex.__tlxSub.dispose(); t.tex.__tlxSub = null; }   // refillTexture's subrect source
             // Pooled or disposed (retireTexture); disposal also releases its
@@ -6113,7 +6129,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _fxFrame.particles += verts / 6;
         },
         drawDecal(mesh, modelMat, tex, opts) {
-          if (!fx || !mesh || !mesh.geo || !tex || !tex.tex || !modelMat || mesh.geo.__tlxCasterOnly) return;
+          if (!fx || !mesh || !mesh.geo || !tex || !(tex.tex || tex.layer >= 0) || !modelMat || mesh.geo.__tlxCasterOnly) return;
+          if (tex.layer >= 0) { _fxFrame.decals++; _sheetAppend(mesh.geo, modelMat, tex.layer, (opts && opts.glow) || 0); return; }
           const mat = fx.decalMaterialFor(tex.tex, (opts && opts.glow) || 0);
           _fxFrame.decals++;
           if (opts && opts.batch && _decalAppend(mesh.geo, modelMat, mat)) return;
