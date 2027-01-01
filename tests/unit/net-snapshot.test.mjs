@@ -466,7 +466,7 @@ test("a braking car is predicted short of where flat speed would put it", () => 
 test("a dropout breaks the braking estimate until two fresh poses arrive", () => {
   const buf = NetSnapshot.createInterp({ total: TOT, delayMs: 100 });
   function receive(tick, s, speed) {
-    const bytes = NetSnapshot.encodeSnapshot(tick, [{ id: 5, car: car({ s, speed, braking: true }) }]);
+    const bytes = NetSnapshot.encodeSnapshot(tick, [{ id: 5, car: car({ s, speed, brakeDemand: 1 }) }]);
     const packet = NetSnapshot.decodeSnapshot(bytes);
     buf.adopt(packet.tick, packet.cars[0], tick);
   }
@@ -560,7 +560,7 @@ test("the adaptive delay follows one-way LATENCY, so a slow link interpolates in
 // L8-e: the host relay carries every other player's car in ONE aged packet;
 // each entry keeps the moment its pose was true (header tick − age).
 test("an aged multi-entry packet round-trips every car and its own stamp", () => {
-  const car = (s, lap) => ({ s, x: 1.25, head: 1, speed: 70, gear: 6, lap, braking: true });
+  const car = (s, lap) => ({ s, x: 1.25, head: 1, speed: 70, gear: 6, lap, brakeDemand: 0.4 });
   const bytes = NetSnapshot.encodeAged([
     { id: 4, car: car(100, 2), at: 10_000 },
     { id: 9, car: car(250.5, 3), at: 9_960.4 },
@@ -581,6 +581,18 @@ test("an aged multi-entry packet round-trips every car and its own stamp", () =>
   assert.equal(NetSnapshot.decodeSnapshot(bytes.slice(0, bytes.length - 1)), null);
 });
 
+// #16477 m2: the encoder read c.braking, which only poseRemote writes, so no driven car ever sent its brakes.
+test("a driven car sends its real brake demand, a passed-on car the flag that arrived", () => {
+  const driven = (o) => NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(1000, [{ id: 1, car: car(o) }])).cars[0].braking;
+  assert.equal(driven({ brakeDemand: 0.6 }), true);
+  assert.equal(driven({ brakeDemand: 0 }), false);
+  assert.equal(driven({ brakeDemand: 0, braking: true }), false, "a flag left from an older pose is not this car's brake");
+  const passed = (o, posed) => NetSnapshot.decodeSnapshot(NetSnapshot.encodeAged([{ id: 1, car: car(o), at: 1000, posed }])).cars[0].braking;
+  assert.equal(passed({ braking: true, brakeDemand: 0 }, true), true, "the relay keeps the owner's flag");
+  assert.equal(passed({ braking: false, brakeDemand: 1 }, true), false, "not a demand left by the stand-in AI");
+  assert.equal(passed({ brakeDemand: 1 }, false), true, "the host's own AI brakes by its demand");
+});
+
 // ---------------------------------------------------------------------------
 // adopt(): the decoded entry is stored, not copied (netplay onState)
 // ---------------------------------------------------------------------------
@@ -598,7 +610,7 @@ function adoptStream() {
     const k = (t - 1000) / 20;
     const src = car({ s: (4900 + k * 3.1) % TOTAL, x: Math.sin(k) * 2, head: (k * 0.4) % TAU,
                       speed: 70 - k * 0.5 + rnd(), gear: 1 + (k % 8), lap: 3 + (k > 32 ? 1 : 0),
-                      braking: k % 9 > 4, onKerb: k % 3 === 0 });
+                      brakeDemand: k % 9 > 4 ? 1 : 0, onKerb: k % 3 === 0 });
     return { t, bytes: NetSnapshot.encodeSnapshot(t, [{ id: 4, car: src }]) };
   });
 }
