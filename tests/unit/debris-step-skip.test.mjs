@@ -517,7 +517,7 @@ function debrisDrawHarness(instancing = true) {
     } };
   };
   return { calls, gfx, slot,
-    draw: (list, generation, cap = 24, liveOnly = true) => drawPool(gfx, { key: "cone", geom: () => ({}), opts: {}, all: !liveOnly, unitScale: false }, cap, list, generation) };
+    draw: (list, generation, cap = 24, liveOnly = true, on = gfx) => drawPool(on, { key: "cone", geom: () => ({}), opts: {}, all: !liveOnly, unitScale: false }, cap, list, generation) };
 }
 
 test("debris draw: unchanged sleeping cones retain poses and upload once while drawing every frame", () => {
@@ -884,4 +884,21 @@ test("tyreMarble: closure-free gate keeps the gate decision and spawn stream bit
   assert.deepEqual(spawns, expected, "gate decisions and spawn draws match the old rng32 path");
   assert.ok(gated > 0 && expected.length > 0, "the seed list exercises both sides of the gate");
   assert.equal(made, expected.length, "a gated-out call builds no rng32 closure");
+});
+
+test("debris draw: a new gfx builds its own batches and meshes, never the old one's (#16221)", () => {
+  for (const instancing of [true, false]) {
+    const h = debrisDrawHarness(instancing), list = [h.slot(1)], used = [];
+    const backend = (name) => ({ ...h.gfx,
+      createInstancedBatch: (_g, mats) => ({ instances: mats.length / 16, name }), createMesh: () => ({ name }),
+      drawInstanced: (b) => { used.push(name + ":" + b.name); }, draw: (m) => { used.push(name + ":" + m.name); } });
+    for (const name of ["old", "new"]) { Object.assign(h.gfx, backend(name)); h.draw(list, 1); }
+    assert.deepEqual(used, ["old:old", "new:old"], "one gfx object keeps its handles");
+    used.length = 0;
+    const uploads = h.calls.uploads.length;
+    h.draw(list, 1, 24, true, backend("other"));
+    assert.deepEqual(used, ["other:other"]);
+    if (instancing) assert.equal(h.calls.uploads.length, uploads + 1, "the new batch gets its matrices though no pose moved");
+    assert.equal(h.calls.freed, 0, "the old gfx's handles are not freed through the new one");
+  }
 });

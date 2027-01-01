@@ -213,6 +213,16 @@ test("the Data Hub split rail .dh-split-L is a fade target", () => {
   assert.deepEqual(dh, [".dh-pick-years", ".dh-split-L"], "the rail is a region beside .dh-pick-years; R stays the hub's page scroll");
 });
 
+// #16191 P1: the circuit picker's beside-layout numbers column scrolls, and the
+// elevation chart at its foot was cut off with no fade and no thumb.
+test("the circuit picker numbers column #sel-preview-info is a fade target", () => {
+  const r = rig();
+  let asked = null;
+  r.win.ScrollFade.paintAll({ querySelectorAll: (sel) => { asked = sel; return []; }, matches: () => false });
+  const picker = String(asked).split(",").map((s) => s.trim()).filter((s) => /^#sel-(preview-info|tracks|track-filter)$/.test(s));
+  assert.deepEqual(picker, ["#sel-tracks", "#sel-track-filter", "#sel-preview-info"]);
+});
+
 // #14227: the tuner's open tools drawer scrolls by itself at the rows' tap floor (css/tuner.css), so it is a region.
 // querySelectorAll answers from the module's own SEL, so the case fails when the drawer is not listed.
 function drawerRig({ open = true, scrollHeight = 300, nested = false } = {}) {

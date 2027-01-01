@@ -83,6 +83,17 @@ const DebrisDraw = (function () {
     return p;
   }
 
+  // A new gfx starts empty; the old handles died with theirs (#16221).
+  let _gfx = null;
+  function claimGfx(gfx) {
+    if (_gfx === gfx) return;
+    _gfx = gfx;
+    for (const key in _batch) {
+      _batch[key] = _bMat[key] = _mesh[key] = null;
+      _bCap[key] = _bCount[key] = _bIds[key].length = _bVersions[key].length = 0;
+    }
+  }
+
   function poolBatch(gfx, key, geom, cap) {
     // capFor() honours an apex26.debrisCap override of up to 256, so the cap can
     // exceed what the batch was built for. Rebuild rather than clamp: silently
@@ -115,6 +126,7 @@ const DebrisDraw = (function () {
   // pool: { key, geom, opts, all, unitScale } (#7898 A); `all` draws dead bodies too (cones)
   function drawPool(gfx, pool, cap, list, generation) {
     const { key, geom, opts, all, unitScale } = pool;
+    claimGfx(gfx);
     const b = poolBatch(gfx, key, geom, cap);
     if (!b) {
       const mesh = poolMesh(gfx, key, geom);
