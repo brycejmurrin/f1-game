@@ -58,8 +58,8 @@ const PauseOpts = (function () {
   // half-width 844x390 cell and its second line hid under the next row. Keep
   // it no longer than the unarmed labels so it fits every cell they fit; the
   // .armed fill and the aria-label name the action.
-  const GUARDED = { "pm-quit": 1, "pm-restart": 1, "rotate-exit": 1 };
-  const GUARDED_SEL = "#pm-quit, #pm-restart, #rotate-exit";
+  const GUARDED = { "pm-quit": 1, "pm-restart": 1 };
+  let guardedSel = "#pm-quit, #pm-restart";   // guardExit() adds the turn-your-phone screen's button
 
   const store = GameStore.store;
   const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -133,7 +133,7 @@ const PauseOpts = (function () {
     try { return performance.now(); } catch (_) { return Date.now(); }
   }
   function guardedBtn(node) {
-    const btn = node && node.closest ? node.closest(GUARDED_SEL) : null;
+    const btn = node && node.closest ? node.closest(guardedSel) : null;
     return btn && GUARDED[btn.id] ? btn : null;
   }
   function pruneDowns() {
@@ -228,7 +228,7 @@ const PauseOpts = (function () {
   function onPauseClick(e) {
     expireIfStale(e);
     const t = e && e.target;
-    const btn = t && t.closest ? t.closest(GUARDED_SEL) : null;
+    const btn = t && t.closest ? t.closest(guardedSel) : null;
     // A pointerup whose native click never arrived (pointercancel, a click
     // retargeted to an ancestor) must not leave a one-tap QUIT for later.
     if (confirmPending) {
@@ -300,6 +300,38 @@ const PauseOpts = (function () {
     disarm();
   }
 
+  // iOS sends no click for a second finger, so with one on GAS a button must act on the touch itself (#16432).
+  // Mouse and keyboard keep their click; the touch's own click, where one comes, is swallowed.
+  function touchTap(el, activate = (_e) => el.click()) {
+    if (el && typeof InputHoldButtons !== "undefined") InputHoldButtons.hudTouchTap(el, {
+      activate,
+      beforeActivate: e => {
+        // The synthetic activation must still arm the real modal's ghost-tap shield.
+        let blocked = false;
+        if (typeof TopModal !== "undefined") TopModal.onClickShield({
+          type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
+          clientX: e.clientX, clientY: e.clientY,
+          preventDefault() { blocked = true; },
+          stopPropagation() {}, stopImmediatePropagation() {},
+        });
+        return !blocked;
+      },
+    });
+  }
+  const onPointerCancel = (e) => { downQ = downQ.filter((d) => d.pointerId !== e.pointerId); };
+  // The turn-your-phone screen's EXIT RACE asks twice as QUIT does (#16432); game.js owns both elements. `box` never
+  // carries `hidden`: game.js writes aria-hidden="true" when the phone is turned back, and that drops the arm.
+  function guardExit(box, btn) {
+    if (!box || !btn || GUARDED[btn.id]) return;
+    GUARDED[btn.id] = 1; guardedSel += ", #" + btn.id;
+    box.addEventListener("click", onPauseClick, true);
+    box.addEventListener("pointerup", onPausePointerUp, true);
+    box.addEventListener("pointercancel", onPointerCancel, true);
+    new MutationObserver(() => {
+      if (box.getAttribute("aria-hidden") === "true" && isArmed(btn.id)) { disarm(); clearPending(); downQ = []; }
+    }).observe(box, { attributeFilter: ["aria-hidden"] });
+  }
+
   // Pause-card build stamp (was an IIFE in game.js). Reads apex-build meta —
   // the assets that actually loaded — so a stale shell cannot lie.
   function paintBuild() {
@@ -319,22 +351,7 @@ const PauseOpts = (function () {
     const pm = hasDoc ? document.getElementById("pausemenu") : null;
     if (!pm || pm._pauseOptsWired) return;
     pm._pauseOptsWired = true;
-    // iOS sends no click for a second finger, so with one on GAS these act on the touch itself (#16432).
-    if (typeof InputHoldButtons !== "undefined") for (const el of [document.getElementById("pausebtn"), document.getElementById("pm-resume"), document.getElementById("hud-work"), document.getElementById("hud-end-session")]) InputHoldButtons.hudTouchTap(el, {
-      // END SESSION reads the press to tell a double tap from its second press (js/game.js): a bare click() would pass for a script's.
-      activate: e => { if (el.id === "hud-end-session") el.onclick?.({ isTrusted: e.isTrusted, detail: 1 }); else el.click(); },
-      beforeActivate: e => {
-        // The synthetic activation must still arm the real modal's ghost-tap shield.
-        let blocked = false;
-        if (typeof TopModal !== "undefined") TopModal.onClickShield({
-          type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
-          clientX: e.clientX, clientY: e.clientY,
-          preventDefault() { blocked = true; },
-          stopPropagation() {}, stopImmediatePropagation() {},
-        });
-        return !blocked;
-      },
-    });
+    touchTap(document.getElementById("pausebtn"));
     // THE PHONE CARD'S SECOND KEY (#5200). css/overlays.css lays the pause card out as one
     // wide, scroll-free card on body compact + wide, which is own px: a landscape phone at
     // UI SIZE <= 65 % is "normal" there and fell back to the 420 card, which scrolled and
@@ -350,23 +367,11 @@ const PauseOpts = (function () {
     // A mouse can leave the card for its release, then start its next drag outside.
     document.addEventListener("pointerdown", (e) => { if (!pm.hidden || guardedBtn(e.target)) noteDown(e); }, true);
     pm.addEventListener("pointerup", onPausePointerUp, true);
-    const onCancel = (e) => { downQ = downQ.filter((d) => d.pointerId !== e.pointerId); };
-    pm.addEventListener("pointercancel", onCancel, true);
-    // EXIT RACE on the turn-your-phone screen asks twice as QUIT does (#16432). It never carries `hidden`:
-    // game.js writes aria-hidden="true" when the phone is turned back, and that drops the arm.
-    const rot = document.getElementById("rotate-device");
-    if (rot) {
-      rot.addEventListener("click", onPauseClick, true);
-      rot.addEventListener("pointerup", onPausePointerUp, true);
-      rot.addEventListener("pointercancel", onCancel, true);
-    }
+    pm.addEventListener("pointercancel", onPointerCancel, true);
     document.addEventListener("keydown", onPauseKey, true);
     if (typeof MutationObserver !== "undefined") {
       const mo = new MutationObserver(() => { if (pm.hidden) { disarm(); clearPending(); downQ = []; } });
       mo.observe(pm, { attributes: true, attributeFilter: ["hidden"] });
-      if (rot) new MutationObserver(() => {
-        if (rot.getAttribute("aria-hidden") === "true" && isArmed("rotate-exit")) { disarm(); clearPending(); downQ = []; }
-      }).observe(rot, { attributes: true, attributeFilter: ["aria-hidden"] });
     }
   }
 
@@ -428,7 +433,7 @@ const PauseOpts = (function () {
     KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM, LAYOUTS, SIDES, DIMS, CONFIRMS, ARM_MIN_MS, ARM_MAX_MS,
     layoutMode, sideMode, dimMode, confirmMode, shipped,
     setLayout, setSide, setDim, setConfirm,
-    apply, initUI, wireRows, disarm, isArmed, armAge, onPauseClick,
+    apply, initUI, wireRows, touchTap, guardExit, disarm, isArmed, armAge, onPauseClick,
   };
 })();
 Object.freeze(PauseOpts);

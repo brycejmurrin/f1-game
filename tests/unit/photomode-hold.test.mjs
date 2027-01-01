@@ -37,7 +37,7 @@ test("rotation never resurfaces the pause card over an active photo camera", () 
   for (const photoMode of [false, true]) for (const active of [false, true]) {
     const box = { setAttribute() {} }, pausemenu = { hidden: false };
     const ctx = vm.createContext({ $: () => box, getComputedStyle: () => ({ display: active ? "flex" : "none" }),
-      rotateBlockMql: { matches: true }, paused: true, photoState: { mode: photoMode }, replayBuf: { isScrubbing: () => false }, cardSheets: [], els: { pausemenu }, Screens: pauseScreens(pausemenu), garageReturn: "select" });   // not the pit garage's own pause
+      rotateBlockMql: { matches: true }, paused: true, photoState: { mode: photoMode }, replayBuf: { isScrubbing: () => false }, els: { pausemenu }, Screens: pauseScreens(pausemenu), garageReturn: "select" });   // not the pit garage's own pause
     vm.runInContext(fn, ctx); ctx.syncRotateBlocker(false);
     assert.equal(pausemenu.hidden, active || photoMode);
   }
@@ -50,7 +50,7 @@ test("rotation keeps foreground Settings above Pause until Settings closes", () 
   const garage = { hidden: true };
   const ctx = vm.createContext({ $: id => id === "carsetup" ? garage : box,
     getComputedStyle: () => ({ display: portrait ? "flex" : "none" }),
-    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false }, replayBuf: { isScrubbing: () => false }, cardSheets: [],
+    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false }, replayBuf: { isScrubbing: () => false },
     els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu), garageReturn: "select" });
   vm.runInContext(fn, ctx);
   ctx.syncRotateBlocker(false);
@@ -76,7 +76,7 @@ test("rotating a paused race keeps HUD arrange and dock touch edits above the pa
   pausemenu.hidden = pmsettings.hidden = true; // the editor temporarily hides both
   const gate = document.createElement("div");
   const ctx = vm.createContext({ document, $: () => gate, els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu),
-    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false }, replayBuf: { isScrubbing: () => false }, cardSheets: [], garageReturn: "select",
+    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false }, replayBuf: { isScrubbing: () => false }, garageReturn: "select",
     getComputedStyle: () => ({ display: "none" }) }); // RACE IN PORTRAIT is enabled
   vm.runInContext(symbolSource("function syncRotateBlocker("), ctx, { filename: absSrc("js/game.js") });
   document.body.setAttribute("data-hud-arrange", "1");

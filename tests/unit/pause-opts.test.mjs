@@ -67,7 +67,7 @@ function button(id, text, listenerSink) {
   };
 }
 
-function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null, liveRegion = null, more = [] } = {}) {
+function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null, liveRegion = null } = {}) {
   const timers = new Map();
   let nextTimer = 1;
   const written = {};
@@ -92,7 +92,7 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   };
   const ids = new Map([["pausemenu", pausemenu], ["pm-pausemenu-sum", summary],
     ["pm-pausemenu-body", pauseBody],
-    ["pm-quit", quit], ["pm-restart", restart], ["pm-resume", resume], ["pausebtn", button("pausebtn", "Pause")], ...more.map((el) => [el.id, el])]);
+    ["pm-quit", quit], ["pm-restart", restart], ["pm-resume", resume], ["pausebtn", button("pausebtn", "Pause")]]);
   const document = {
     readyState, documentElement: html, _handlers: {},
     getElementById: (id) => ids.get(id) || null,
@@ -616,7 +616,10 @@ test("b0b89dc: a 15.5 s stall keeps TAP AGAIN until ARM_MAX_MS then disarms; lat
 test("js/game.js keeps its handlers and the multiplayer restart guard untouched", () => {
   assert.match(GAME, /\$\("pm-quit"\)\.onclick = \(\) => quitToMenu\(\);/);
   assert.match(GAME, /\$\("pm-restart"\)\.disabled = !!\(netPlay\.active\(\) \|\| qualiNet\.hasArmed\(\)\)/);
-  assert.doesNotMatch(GAME, /PauseOpts/, "self-wiring: no line in game.js");
+  // Self-wiring but for the elements other files own, which game.js hands over (#16432): these and nothing else.
+  assert.equal(GAME.split("PauseOpts").length - 1, 3);
+  for (const wire of ['PauseOpts.guardExit($("rotate-device"), $("rotate-exit"))', 'for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el)', "PauseOpts.touchTap(els.endSessionBtn, "])
+    assert.ok(GAME.includes(wire), wire);
 });
 
 test("CSS: BACKGROUND feeds both scrim layers through tokens; LIST, SIDE and the armed fill", () => {
@@ -746,7 +749,7 @@ test("secondary PAUSE wires once and preserves trusted gesture metadata for the 
       if (block) { e.preventDefault(); e.stopImmediatePropagation(); }
     } } });
   h.M.initUI(); h.M.initUI();
-  assert.deepEqual(registered.map((r) => r.el?.id), ["pausebtn", "pm-resume", undefined, undefined], "pause bridge registration is idempotent");   // the two HUD buttons are not in this rig
+  assert.equal(registered.length, 1, "pause bridge registration is idempotent");
   assert.equal(registered[0].el.id, "pausebtn");
   const source = { target: registered[0].el, isTrusted: true, clientX: 712, clientY: 44, timeStamp: 1234 };
   assert.equal(registered[0].opts.beforeActivate(source), true);
@@ -878,7 +881,8 @@ function rotateRig(stored) {
   const exit = button("rotate-exit", "EXIT RACE", sink), controls = button("rotate-controls", "OPEN CONTROLS", sink);
   const box = button("rotate-device", "", sink);
   box.addEventListener = (type, fn, capture) => sink.push({ type, fn, capture });
-  const h = load({ stored, more: [box, exit, controls] });
+  const h = load({ stored });
+  h.M.guardExit(box, exit);   // js/game.js
   h.pausemenu.hidden = true;   // the rotate screen and the card never share the screen
   return { ...h, exit, controls, box, sink, left: sink._handled };
 }
@@ -958,7 +962,7 @@ function touchRig() {
 test("#16432: RESUME, WORK ON CAR and END SESSION act on a second finger's touch, exactly once", () => {
   for (const id of ["pm-resume", "hud-work", "hud-end-session"]) {
     const { helper, make } = touchRig(), el = make(id);
-    load({ secondary: helper, more: [el] });
+    load({ secondary: helper }).M.touchTap(el, id === "hud-end-session" ? (e) => el.onclick({ isTrusted: e.isTrusted, detail: 1 }) : undefined);
     el.send("pointerdown"); el.send("pointerup");
     assert.equal(el.calls.length, 1, id + ": no click came, and it still acts");
     el.send("click", { detail: 1 });
