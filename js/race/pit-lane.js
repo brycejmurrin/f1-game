@@ -343,15 +343,15 @@ var PitLane = (function () {
     }
     /** Is a stop worth making for this car right now — any ONE of a used set,
      *  the wrong tread for the conditions, a cheaper stop under caution (PitStrategy.cheapStop), or the
-     *  second dry compound still owed in the last COMPOUND_WARN_LAPS (#5775 R1).
-     *  The cue's own gate, and the minimap's (js/ui/hud.js): one function, so the
-     *  marker on the map and the words on the HUD can never disagree. */
+     *  second dry compound still owed in the last COMPOUND_WARN_LAPS (#5775 R1). A used set waits for the plan's stop
+     *  unless it is worn out, and only an owed compound is worth the car's own last lap (#16303: planInfo's rules).
+     *  The cue's own gate and the minimap's (js/ui/hud-minimap.js), so the map's marker and the HUD's words never disagree. */
     function worthStopping(c) {
       if (!enabled() || !c || RaceControl.isOut(c)) return false;
-      const wear = G.tyres.spent(c);
-      const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
+      if ((G.lapsTarget > 0 && lapsToFlag(c) <= 1) || flagNow()) return compoundDue(c);
+      const wear = G.tyres.spent(c), worn = wear >= 1 || (wear >= CUE_WEAR && (!c.pitPlan || c.pitPlan.lapsAt[c.pitStops || 0] <= (c.lap || 0))), wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
       // cheapStop last: it reads the level first (allocation-free, #11847 P1) and scans the field only when the rest holds.
-      return wear >= CUE_WEAR || wrongTread || compoundDue(c) || cheapStop(c);
+      return worn || wrongTread || compoundDue(c) || cheapStop(c);
     }
     // `frac` is the distance BAR's fill (js/ui/hud.js --pit-dist): 0 at the
     // start of a countdown, 1 at its end. The last cue given to the local car
@@ -912,7 +912,7 @@ var PitLane = (function () {
       // The leader's flag is the same last lap for a lapped car still owing it: same exemption, and the
       // per-step flagNow() memo rather than a field scan per armed AI per tick.
       if (!c.human && c.pitArmed && st === "none" &&
-          ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) && !owesCompound(c)) clearArm(c);
+          ((G.lapsTarget > 0 && (c.pitPlan && c.pitPlan.scripted ? (c.lap || 0) >= G.lapsTarget : lapsToFlag(c) <= 1)) || flagNow()) && !owesCompound(c)) clearArm(c);
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
       // Every plan is re-cut once per lap (replan), the player's reference and an AI's own. A real race's

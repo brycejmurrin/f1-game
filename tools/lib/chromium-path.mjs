@@ -30,8 +30,8 @@
  * Roots: PLAYWRIGHT_BROWSERS_PATH, then ~/.cache/ms-playwright (Linux) and
  * ~/Library/Caches/ms-playwright (macOS), then /opt/pw-browsers (the sandbox's
  * root when the env var is not exported into the shell). Layouts cover every
- * archive Playwright unpacks: chrome-linux, chrome-linux64, chrome-mac and
- * chrome-mac-arm64 (`Chromium.app/Contents/MacOS/Chromium`).
+ * archive Playwright unpacks: chrome-linux, chrome-linux64, chrome-mac,
+ * chrome-mac-arm64, chrome-mac-x64 (`Chromium.app` or `Google Chrome for Testing.app`).
  *
  * Returns `undefined` when nothing is installed anywhere, which is the right
  * answer for a dev box that lets Playwright manage its own browser.
@@ -105,7 +105,9 @@ export const CHROMIUM_LAYOUTS = [
   "chrome-linux/chrome",
   "chrome-linux64/chrome",
   "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+  "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
   "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
+  "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
 ];
 
 /** Layouts under `chromium_headless_shell-<rev>/`, the browser Playwright

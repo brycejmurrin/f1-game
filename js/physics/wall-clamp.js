@@ -25,6 +25,13 @@ const WallClamp = (function () {
   const WALL_AI_SCRUB = 12;
   function wallAiScrub() { return WALL_AI_SCRUB; }
 
+  // Did the limit on side `sd` tighten from `lim0` (at s0) to `lim1` (at s1) only because the pit's working
+  // lane flares there? False when a nearer wall (pit face, post) sets either limit (WallEndFace, #16332).
+  function laneFlare(track, s0, s1, sd, lim0, lim1) {
+    return TrackPit.inFlare(track, s0, s1, sd)
+      && lim0 === Tracks.wallAt(track, s0, sd) && lim1 === Tracks.wallAt(track, s1, sd);
+  }
+
   // A non-player car's wall bump / scrape SFX (positional). Cooldown lives in GameAudio —
   // never touch c.collideT (AI patience / contact give reads it).
   function fieldWallSfx(c, firstStrike, incidence, worldFromTrack, smp) {
@@ -92,7 +99,9 @@ const WallClamp = (function () {
       // lateral speed into the wall × dt — the impact severity. First frame only.
       if (!c.wasOnWall && DebrisWorld.active()) {
         const xOver = into > 0 ? c.x - wallR : -wallL - c.x;
-        const vIn = dt > 0 ? xOver / dt : 0;   // lateral speed into the wall, any step rate (#8343)
+        // Lateral speed into the wall, any step rate (#8343), and never more than the car is doing: where the
+        // limit itself steps in (the pit lane's flare, #16332) the overshoot is the step, not an impact.
+        const vIn = dt > 0 ? Math.min(xOver / dt, Math.hypot(c.speed || 0, c.vLat || 0)) : 0;
         DebrisWorld.wallImpact(c, into, vIn);
         // B2 (breakable barriers, flag apex26.breakBarriers): a hard hit promotes
         // nearby BARRIER panels to jointed Rapier bodies that scatter. COSMETIC —
@@ -271,6 +280,6 @@ const WallClamp = (function () {
     // and the world mirror below both re-sample at the advanced s.)
   }
 
-  return { apply, wallHitLoss, wallSteerScrub, wallAiScrub };
+  return { apply, laneFlare, wallHitLoss, wallSteerScrub, wallAiScrub };
 })();
 Object.freeze(WallClamp);

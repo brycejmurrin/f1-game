@@ -162,6 +162,11 @@ var GameAudioSoundtrack = (function () {
       detachAndPause(el);
       try { el.removeAttribute("src"); el.load(); } catch (e) { /* nothing loaded */ }
     }
+    // The spare becomes the playing element; the old one is emptied and kept as the spare.
+    function swapSpare() {
+      [musicEl, preEl] = [preEl, musicEl]; [musicElNode, preNode] = [preNode, musicElNode];
+      preUrl = null; releaseEl(preEl);
+    }
     function dropPreload() { preUrl = null; releaseEl(preEl); }
     function maybePreloadNext(el, token) {
       if (preFailed || token !== musicToken || el !== musicEl || !musicOn || backend) return;
@@ -226,8 +231,7 @@ var GameAudioSoundtrack = (function () {
       // The preloaded element already holds this url: swap it in, the old one becomes the spare.
       let preloaded = false;
       if (preEl && preUrl === url) {
-        [musicEl, preEl] = [preEl, musicEl]; [musicElNode, preNode] = [preNode, musicElNode];
-        preUrl = null; releaseEl(preEl);
+        swapSpare();
         preloaded = true;
       } else if (preUrl) dropPreload();
       const el = musicEl;
@@ -261,14 +265,23 @@ var GameAudioSoundtrack = (function () {
       musicElUrl = url; musicStreaming = true;
       if (!preloaded) el.src = url;
       else if (off > 0) { try { el.currentTime = off; } catch (e) { /* unseekable: from the top */ } }
-      playStream(el, url, token);
+      playStream(el, url, token, preloaded);
       return true;
     }
-    function playStream(el, url, token) {
+    function playStream(el, url, token, swapped) {
       const p = el.play();
       if (p && p.catch) p.catch((err) => {
         // AbortError = superseded by a pause/src swap; a load failure arrives as onerror.
         if (token !== musicToken || el !== musicEl || !musicOn || !err || err.name !== "NotAllowedError") return;
+        // iOS unlocks play() per element, and no gesture ever played the spare (#16058): go back to the
+        // element that was playing, which takes the new src without a tap, and stop swapping.
+        if (swapped && preEl) {
+          Log.warn("audio", "preloaded music element refused (" + err.name + "); playing on the previous one");
+          preFailed = true;
+          swapSpare();
+          streamTrack(url, token);
+          return;
+        }
         Log.warn("audio", "music stream play refused (" + err.name + "); the next gesture retries");
         musicStreaming = false;
         streamUnlockPending = { token, url };

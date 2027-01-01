@@ -708,6 +708,30 @@ test('WATCH and HIGHLIGHTS pause omit driving strategy copy, STRATEGY and RECOVE
   assert.equal(dom.byId('pm-strategy').disabled, false);
   assert.match(Array.from(dom.byId('pm-race-context').children, el => el.textContent).join(' '), /AUTO will fit/);
 });
+test('#16458 m3: PRACTICE CHECKPOINTS says how to switch practice on while it can be, else repeats the coach', () => {
+  const dom = makeDom(), observers = [];
+  let can = true, state = 'Arming practice makes the rest of this session unscored and unlocks checkpoints and rewind.';
+  const sandbox = { document: dom.document,
+    MutationObserver: class { constructor(fn) { this.fn = fn; } observe(node) { observers.push([node, this.fn]); } },
+    HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
+    GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => 'on' },
+    AppearanceStudio: { scene: () => ({ mode: 'garage', motion: 'still' }), homeCamera: () => 'auto', onSceneChange() {} },
+    addEventListener() {} };
+  sandbox.window = sandbox;
+  sandbox.MasteryStore = { DRILLS: {}, needsRivals: () => false };
+  const local = vm.createContext(sandbox);
+  loadDom(local);
+  vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
+  const player = { lap: 2 }, G = { $: dom.byId, state: 'race', player, ranked: [player], track: { def: { name: 'Monza' } }, lapsTarget: 53, tyres: { on: () => false } };
+  // as DrivingCoach.paint(): ARM PRACTICE shows only while practice can be switched on
+  const coach = { paint() { dom.byId('pm-practice-arm').hidden = !can; dom.byId('pm-practice-state').textContent = state; }, practiceGoal: () => 'free' };
+  local.api.create(G, { coach, trackReady: () => true });
+  const refresh = observers.find(([node]) => node === dom.byId('pausemenu'))[1], hint = () => dom.byId('pm-checkpoint-state').textContent;
+  dom.byId('pausemenu').hidden = false; refresh();
+  assert.equal(hint(), 'To use these, open PRACTICE and press ARM PRACTICE. The rest of this session is then unscored.');
+  can = false;
+  for (state of ['Practice active. Laps and ghosts will not be saved.', 'Daily challenges score valid laps.']) { refresh(); assert.equal(hint(), state); }
+});
 test('pause LINE tile cycles the DRIVING LINE in-race, saves it like the RACE SETTINGS row and sits in the tray', () => {
   const dom = makeDom({ tagFor: id => id === 'practice-goal' ? 'select' : id === 'pm-checkpoint' ? 'details' : 'div' });
   let mode = 'full'; const saved = [];

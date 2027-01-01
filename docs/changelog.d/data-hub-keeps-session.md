@@ -1,0 +1,1 @@
+Fixed: In the DATA hub, RESULTS keeps a loaded classification when the session list comes back empty, LIVE loads again after you leave WATCH & DRIVE, and LIVE no longer says "updated just now" when only the weather refreshed (#16459).

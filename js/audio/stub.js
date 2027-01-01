@@ -162,9 +162,10 @@ var AudioPanel = {
           ensure().then(() => {
             // The real panel bound over this button while the bundle loaded: hand the
             // click to ITS setSound (title music, MUSIC/SFX sync) — ours only flipped
-            // the flag and left SOUND ON over a silent title.
+            // the flag and left SOUND ON over a silent title. Its onclick toggles, so with SOUND ON
+            // restored at boot the flag goes down first and the toggle lands on ON (#16222).
             const cur = els.soundbtn.onclick;
-            if (cur && cur !== stubClick && G.soundOn !== next) { cur(); return; }
+            if (cur && cur !== stubClick) { G.soundOn = !next; cur(); return; }
             setSound(next); if (next && GameAudio.init) GameAudio.init();
           });
         } else setSound(next);

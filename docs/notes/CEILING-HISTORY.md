@@ -4,6 +4,10 @@
 
 `css/tuner.css lines` 1590 → **1675** (+85). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 3-slider floor; portrait lighting/camera EDIT is 54svh; preset/copy chips wrap at `--tap-paint` (#16352).
 Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
+## 2026-12-31 — PR #16519 (claude/livery-camera-practice-hint-16458): livery tabs frame their area, and the checkpoint hint (#16458)
+
+`(tree) eagerCodeBytes` 4174968 → **4175115** (+147). Deliberate raise past the absorb: the checkpoint panel's hint naming ARM PRACTICE, in `js/ui/experience.js` (#16458 m3).
+Fragment: `ratchets.d/claude--livery-camera-practice-hint-16458.json`.
 
 ## 2026-12-31 — PR #16467 (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
 

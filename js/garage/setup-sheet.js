@@ -296,6 +296,21 @@ const CAT_VIEW = {
   cockpit: "front",      // halo, screen, mirrors
   model: "hero",         // F2/F3/GT PARTS: wings, bodywork and rims at once
 };
+// The livery editor's area tabs (AREAS, js/garage/livery-design-editor.js) get the same. There is no close
+// helmet view, so HELMET takes the nearest one, FRONT. An area not listed is seen from "hero".
+const LIV_VIEW = { body: "side", wings: "wingRear", fin: "rear", cockpit: "front", wheels: "side", running: "side", helmet: "front" };
+// One draft's camera: it follows the tabs until the player moves it, then it is theirs, a sheet rebuild included.
+let livCam = { draft: null, pose: "" };
+function livCamera(draft) {
+  if (livCam.draft !== draft) livCam = { draft, pose: "" };
+  const c = G.setupCam, pose = () => [c.spin, c.az, c.el, c.dist, c.pan].join();
+  return (area) => {
+    if (surfaceControls) GarageSurfaceInspection.end();   // a timed INSPECT view is not a manual turn
+    if (livCam.pose && pose() !== livCam.pose) return;
+    framePreset(LIV_VIEW[area] || "hero");
+    livCam.pose = pose();
+  };
+}
 function framePreset(name) {
   // click() rather than a direct camera call: a display:none stack (narrow
   // landscape) still runs the handler, so the preset works on every layout.
@@ -415,6 +430,7 @@ function activateCsCat(id, focus) {
     if (!preview) {
       store.set("garageTab", id);
       if (G.soundOn) GameAudio.uiTick();
+      if (id === "livery") livCam.pose = "";   // the other tab framed the car: an open editor frames its area again
     }
     if (!swapCsPane(from, id)) {
       csPaneKeep = true;
@@ -424,7 +440,7 @@ function activateCsCat(id, focus) {
     // LIVERY is about the wall crest as much as the paint chips: frame FRONT
     // on the category change only, never again while the tab stays open.
     if (!preview) {
-      if (id === "livery") framePreset("front");
+      if (id === "livery") { if (!csLivCreating) framePreset("front"); }
       else if (CAT_VIEW[id]) framePreset(CAT_VIEW[id]);
     }
   }
@@ -1829,18 +1845,15 @@ function buildLiveryCreator(container, team) {
 
   if (typeof GarageLiveryDesignEditor !== "undefined") designTools = GarageLiveryDesignEditor.attach(wrap, d, {
     serialize, changed: applyPreview, flush: flushLivPreview, preview: (value) => livePreviewDraft(team, value),
-    pillRow, spineRow, bodyRow, nameRow, markNote, saveRow: btns, teamId: team.id, scrollRoot: container,
+    pillRow, spineRow, bodyRow, nameRow, markNote, saveRow: btns, teamId: team.id, scrollRoot: container, view: livCamera(d),
   });
+  else framePreset("hero");
   wrap.insertBefore(saveStatus, btns);
   csLivDirty = designTools ? designTools.dirty : null;
   container.appendChild(wrap);
   applyPreview();
   container.scrollTop = 0;
   (wrap.querySelector('[role="tab"][aria-selected="true"]') || name).focus();
-  // Spine / logo edits need the crown in the car gap the sheet leaves — the
-  // default front az puts the nose toward camera and the cover under the
-  // panel. Hero is the rear three-quarter the CAMERA presets already use.
-  framePreset("hero");   // silent: the editor opening is the action, not the camera
 }
 
 let _livSeq = 0;

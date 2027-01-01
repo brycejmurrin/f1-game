@@ -39,6 +39,12 @@ function orderVisitPhotos(stored, session) {
   }
   return latest;
 }
+// The photos one more save would lose: the rows a full store prunes, newest first, then a
+// visit-only photo it pushes off the album. A stored photo that only scrolls off is kept.
+function leaving(stored, session) {
+  const rest = (rows) => rows.sort(newestPhotoFirst).slice(LIMIT - 1);
+  return rest(stored.slice()).concat(rest(stored.concat(session)).slice(0, 1).filter((p) => session.includes(p)));
+}
 async function library(action, value, session) {
   const db = await openDb();
   try {
@@ -78,6 +84,27 @@ async function library(action, value, session) {
       tx.onabort = () => reject(failure || tx.error || new Error("Photo storage is full or unavailable"));
     });
   } finally { db.close(); }
+}
+// What SAVE asks over a full album (#16435): the ids it would lose, "" with room, and the line that names them.
+async function fullAlbum(session, retryId) {
+  const stored = await library("list", null, session).catch(() => []);
+  const gone = leaving(stored, session.filter((p) => p.id !== retryId)), more = gone.length - 1;
+  return { ids: gone.map((p) => p.id).join(), text: gone.length ? "My Photos is full. Saving removes “" + text(gone[0].title || "Photo", 40)
+    + "”" + (more ? " and " + more + " more" : "") + ". Tap again to save." : "" };
+}
+// The album other screens list: previews only, never the full picture (albumImage reads that by id).
+async function album(session) {
+  let photos;
+  try { photos = await library("list", null, session); } catch (e) { if (!session.length) throw e; photos = []; }
+  const seen = new Set();
+  return photos.concat(session).sort(newestPhotoFirst)
+    .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
+    .slice(0, LIMIT).map((p) => Object.freeze({ id: String(p.id), title: PhotoStudio.text(p.title || "Photo"), thumb: p.thumb, ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
+}
+// The full picture behind an album row, null when it is gone.
+async function albumImage(id, session) {
+  const visit = session.find((p) => p.id === id);
+  return visit ? visit.background : library("background", id);
 }
 function blobOf(canvas, type, quality) {
   return new Promise((resolve, reject) => {
@@ -218,16 +245,19 @@ async function contactSheet(times, seek, cancelled, readFrame) {
   const blob = await blobOf(out); if (cancelled()) throw new Error("Contact sheet cancelled");
   await download(blob, "apex26-replay-moment.png"); return true;
 }
-async function saveCapture(canvas, title, aspect, session) {
+// `retryId`: the visit-only copy an earlier try of this same capture left, replaced by this one.
+async function saveCapture(canvas, title, aspect, session, retryId) {
   const blob = await blobOf(canvas, "image/jpeg", 0.88);
   if (blob.size > 3 * 1024 * 1024) throw new Error("This photo is too large. Download the PNG instead");
   const at = Date.now(), id = at + "-" + Math.random().toString(36).slice(2, 7);
   const entry = { id, at, title, blob, background: homeImage(canvas), aspect, thumb: thumbnail(canvas) };
-  try { await library("save", entry, session); return true; }
+  const dropRetry = () => { const i = session.findIndex((p) => p.id === retryId); if (i >= 0) session.splice(i, 1); };
+  try { await library("save", entry, session); dropRetry(); return { id, durable: true }; }
   catch (_) {
+    dropRetry();
     session.unshift({ ...entry, at: Math.max(entry.at, session.length ? session[0].at + 1 : 0), needsOrder: true });
     session.splice(LIMIT);
-    return false;
+    return { id, durable: false };
   }
 }
 // Hammersley points at the centres of equally spaced strata on both axes.
@@ -250,6 +280,6 @@ function capturePass(count) {
     },
   };
 }
-return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, accumulate, captureCanvas, thumbnail, trackPhoto, homeImage, saveCapture, contactSheet, capturePass });
+return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, leaving, library, fullAlbum, album, albumImage, blobOf, download, copyCapture, compose, accumulate, captureCanvas, thumbnail, trackPhoto, homeImage, saveCapture, contactSheet, capturePass });
 })();
 Object.freeze(PhotoLibrary);

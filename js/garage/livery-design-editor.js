@@ -281,6 +281,7 @@ const GarageLiveryDesignEditor = (function () {
     }
     for (const n of nodes) if (n.getAttribute("data-liv-section") === "REVIEW & SAVE" && n !== api.saveRow && !panes.some((p) => p.pane.contains(n))) n.remove();
     const TAB_KEY = "apex26.liveryTab";
+    let shown = -1;
     function showTab(i, focus) {
       panes.forEach((p, j) => {
         const on = i === j;
@@ -290,6 +291,7 @@ const GarageLiveryDesignEditor = (function () {
       if (api.scrollRoot) api.scrollRoot.scrollTop = 0;
       try { sessionStorage.setItem(TAB_KEY, panes[i].id); } catch (_) { /* private mode: the tab just resets */ }
       if (focus) panes[i].tab.focus();
+      if (i !== shown) { shown = i; if (api.view) api.view(panes[i].id); }   // the host turns the camera to the area
     }
     panes.forEach((p, i) => { p.tab.onclick = () => showTab(i, false); });
     tablist.onkeydown = (e) => {

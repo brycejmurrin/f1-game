@@ -49,7 +49,7 @@ const HudLayout = (function () {
       limits: { x: -73.8935348200313, y: -10.7, s: 80 },   // #16171: 60 was too small to read; up 5 px, off the radio card
       flag: { x: 0.2738654147104829, y: 13.480703986429173, s: 100 },
       mirror: { x: 0.00794818143889378, y: 0.22662213740458376, s: 78.59375 },
-      announce: { x: -43.50547730829421, y: 14.808948571849818, s: 50 },
+      announce: { x: -43.50547730829421, y: 13.74, s: 70 },   // #16489: 50 drew 8.6 px words; up 4 px, between LIMITS and RELATIVE
       gearbox: { x: 14.36, y: -3.91, s: 92.7001953125 },
       speed: { x: -10.88, y: -13.99, s: 100 },
       energy: { x: 5.98, y: 1.59, s: 101.53846153846153 },
@@ -89,7 +89,7 @@ const HudLayout = (function () {
   // #16199: helmet pieces clear each other and the buttons (tests/data/phone-hud-homes.json). Rows: [x, y, size if not the sideways one].
   const seedAt = (rows) => Object.fromEntries(Object.entries(rows).map(([id, [x, y, s = PHONE_STANDARD.helmet[id].s]]) => [id, { ...PHONE_STANDARD.helmet[id], x, y, s }]));
   const PORTRAIT_HELMET = fz(seedAt({ mirror: [-15.36, -.68], limits: [-21.68, -11.64, 60], tyre: [31.16, -61.52, 60], sectors: [-.39, .57], damage: [-.5, -7.9],
-    gearbox: [9.56, -16.68], speed: [-11.69, -17.49], energy: [-4.96, -13.12], rel: [-78, 9.89], strat: [0, 27.82], inputs: [-8.47, -1.78] }));
+    gearbox: [9.56, -16.68], speed: [-11.69, -17.49], energy: [-4.96, -13.12], rel: [-78, 9.89], strat: [0, 27.82], inputs: [-8.47, -1.78], announce: [-43.50547730829421, 14.808948571849818, 50] }));   // announce: also the sideways seed before #16489
   const RETIRED_HELMET = seedAt({ map: [-1.2910798122065723, 2.714164546225618], sectors: [4.694835680751162, -3.701494910941472], limits: [-21.68, -9.446883262265425, 60], gearbox: [7.116832942097028, -49.458539475820345], speed: [-22.451413341158062, -4.60209892602974],
     energy: [4.585411776212829, -4.38711622916005], tyre: [-23, -77], damage: [-10.450588074178404, -37.582698], rel: [-78.00334996087636, 9.889473563235537], strat: [-0.0003910213942059926, 27.819338888309076], inputs: [74.12673609917152, -22.406435538592024] });
   const PHONE_PORTRAIT = fz({ helmet: { ...PHONE_STANDARD.helmet, ...PORTRAIT_HELMET }, other: { ...PHONE_STANDARD.other, ...PORTRAIT_OTHER } });

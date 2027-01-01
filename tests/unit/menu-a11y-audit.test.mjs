@@ -42,6 +42,7 @@ import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { registerFinePointerHover14952Tests } from "../helpers/fine-pointer-hover-14952-pins.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 // The layers TopModal leaves alone: the `selfFocus` flag on js/ui/layers.js DEFS
@@ -709,7 +710,7 @@ test("Learn opens a named modal and returns focus to the selected lesson after u
     pane._learnHintStamped = true;
   };
   const sb = sandbox(dom, {
-    Career: { data: () => null },
+    I18n: i18nStub(), Career: { data: () => null },
     ApexRoster: { LAZY_LEARN: ["js/learn-drills/registry.js", "js/learn-drills/aero.js", "js/ui/learn-door.js"] },
     ScriptLoader: { create: () => ({ load: async (files) => {
       loads++;

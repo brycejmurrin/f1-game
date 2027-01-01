@@ -699,6 +699,9 @@ const NetNostr = (function () {
             return publish(current);
           },
           stop: () => finish(NetBytes.ERR(NetBytes.CODE.STOPPED, "")),
+          // Host callers stop the code window once an answer is accepted
+          // (lobby stopCodeWait, phone pad #16305) — not on every decrypt.
+          cancelExpiry: () => clearExpire(),
         });
       }
     });

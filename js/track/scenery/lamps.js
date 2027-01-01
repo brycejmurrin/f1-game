@@ -217,12 +217,16 @@ const SceneryLamps = (function () {
     //      unlit-stretch guard);
     // and drops the mast when none is clear.
     const MAST_R = 0.26, MAST_CLEAR = 0.6;
+    const HEAD_IN = stTheme ? 1.85 : 0.7, HEAD_W = 0.9;   // the lens: metres road-side of the pole, and its width
     let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
     const spotAt = (k, side, d) => { const o = side * (hw[k] + d); return [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o]; };
     const mastClear = (k, side, d, r) => {
       const c = spotAt(k, side, d);
       const b = [[track.rx[k], 0, track.rz[k]], 0, [track.tx[k], 0, track.tz[k]]];
-      return barrierClear(c[0], c[2], r) && !onTrack(c[0], c[2], 1.2) && !massBlocked(c, 2 * r, 2 * r, b);
+      if (!barrierClear(c[0], c[2], r) || onTrack(c[0], c[2], 1.2) || massBlocked(c, 2 * r, 2 * r, b)) return false;
+      // The HEAD reaches back over the road side: a post close behind a building had its head inside the
+      // wall, where the hidden-face strip removed it (Miami k=660 R, #16383).
+      return !massBlocked(spotAt(k, side, d - HEAD_IN), HEAD_W, HEAD_W, b);
     };
     const limitAt = (k, side) => (side > 0 ? track.barR : track.barL)[k] - hw[k];
     const behindLimit = (k, side, blocked) => {
@@ -252,7 +256,7 @@ const SceneryLamps = (function () {
       const a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) return false;
       const b = [a.r, a.u, a.t], top = vadd(a.c, a.u, mastH), globe = kind === "globe";
-      const lens = globe ? vadd(vadd(top, a.r, -side * 0.2), a.u, 0.28) : vadd(top, a.r, -side * (stTheme ? 1.85 : 0.7));
+      const lens = globe ? vadd(vadd(top, a.r, -side * 0.2), a.u, 0.28) : vadd(top, a.r, -side * HEAD_IN);
       // A head the road guard would refuse (it hangs over the edge) leaves a bare pole under a light.
       const lensSz = globe ? [1.6, 0.6, 0.55] : stTheme ? [0.9, 0.42, 0.66] : [2.2, 0.8, 1.26];
       if (ctx.rejBox(lens, lensSz, b)) return false;

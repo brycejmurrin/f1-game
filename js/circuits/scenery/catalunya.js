@@ -354,7 +354,7 @@
       sponsorHoarding(0.395, 0.427, -1, 7.06, RAIL_ADS);
       sponsorHoarding(0.47, 0.50, -1, 7.16, RAIL_ADS);
       sponsorHoarding(0.63, 0.66, 1, 7, RAIL_ADS);
-      sponsorHoarding(0.722, 0.76, 1, 7.1, RAIL_ADS);
+      sponsorHoarding(0.722, 0.76, 1, 7.15, RAIL_ADS);
       sponsorHoarding(0.85, 0.89, -1, 7.05, RAIL_ADS);
       fence(0.95, 0.08, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       fence(0.13, 0.17, -1, 9, 4, [0.74, 0.76, 0.80]);

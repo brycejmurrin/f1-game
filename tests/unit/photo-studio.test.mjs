@@ -1764,7 +1764,7 @@ test("a visit-only save survives clock rollback, reopen, and a later durable sav
 test("a failed album deletion leaves a reopened Studio's notice alone", async () => {
   const db = photoDb(seededPhotos(1)), b = boot({ indexedDB: db });
   b.api.open(); await b.api.album();
-  const remove = () => b.dom.byId("ps-library").children[0].children[4].click();
+  const remove = () => { const del = b.dom.byId("ps-library").children[0].children[4]; del.click(); del.click(); };
   db.failNext("delete"); remove();
   b.api.close(false); b.api.open({ source: "garage" });
   const notice = b.dom.byId("ps-message").textContent;
@@ -1773,6 +1773,114 @@ test("a failed album deletion leaves a reopened Studio's notice alone", async ()
   db.failNext("delete"); remove(); await b.api.album();
   assert.equal(b.dom.byId("ps-message").textContent, "Photo could not be deleted.");
   assert.equal(db.rows.size, 1);
+});
+
+// #16435: a saved photo leaves the album only after the player is told.
+const ticks = async (n = 10) => { for (let i = 0; i < n; i++) await turn(); };
+const albumRows = (b) => b.dom.byId("ps-library").children;
+const rowButton = (b, i, label) => albumRows(b)[i].children.find((el) => el.textContent === label);
+
+test("DELETE asks first: one tap keeps the photo, a repaint or another DELETE disarms it (#16435)", async () => {
+  const db = photoDb(seededPhotos(3)), b = boot({ indexedDB: db });
+  b.api.open(); await ticks();
+  const first = rowButton(b, 0, "DELETE"), second = rowButton(b, 1, "DELETE");
+  first.click(); await ticks();
+  assert.equal(db.rows.size, 3, "one tap leaves the photo in the album");
+  assert.equal(first.textContent, "DELETE?");
+  second.click(); await ticks();
+  assert.equal(first.textContent, "DELETE", "one armed button at a time");
+  assert.equal(second.textContent, "DELETE?"); assert.equal(db.rows.size, 3);
+  await b.api.capture(); await b.api.savePhoto(); await ticks();
+  assert.equal(albumRows(b).length, 4);
+  assert.equal(albumRows(b).some((row) => row.children[4].textContent !== "DELETE"), false, "a repaint leaves nothing armed");
+  const target = rowButton(b, 1, "DELETE");
+  target.click(); await ticks(); assert.equal(db.rows.size, 4);
+  target.click(); await ticks();
+  assert.equal(db.rows.has("old-2"), false, "the second tap deletes that photo"); assert.equal(db.rows.size, 3);
+});
+
+test("SAVE PHOTO stores one capture once, until it is edited, deleted or captured again (#16435)", async () => {
+  const db = photoDb(), b = boot({ indexedDB: db }), save = b.dom.byId("ps-save");
+  const tap = async () => { save.click(); await ticks(14); };
+  b.api.open(); await b.api.capture();
+  save.focus(); await tap();
+  assert.equal(b.dom.document.activeElement, b.dom.byId("ps-export"), "focus moves off the button that turned off");
+  assert.equal(save.disabled, true); assert.equal(save.textContent, "SAVED");
+  assert.equal(save.hasAttribute("data-dep-disabled"), true, "SettingDeps explains nothing: a photo was captured");
+  await tap(); await b.api.savePhoto();
+  assert.equal(db.rows.size, 1, "two saves of one capture leave one row");
+  for (const [id, value] of [["ps-postcard", "on"], ["ps-aspect", "square"]]) {
+    const row = b.dom.byId(id), before = db.rows.size; row.value = value; b.dom.dispatch(row, { type: "change" });
+    assert.equal(save.disabled, false, id + " makes a new picture"); assert.equal(save.hasAttribute("data-dep-disabled"), false); assert.equal(save.textContent, "SAVE PHOTO");
+    await tap(); assert.equal(db.rows.size, before + 1);
+  }
+  rowButton(b, 0, "DELETE").click(); rowButton(b, 0, "DELETE?").click(); await ticks();
+  assert.equal(db.rows.size, 2); assert.equal(save.disabled, false, "a deleted photo can be saved again");
+  await tap(); assert.equal(db.rows.size, 3);
+  await b.api.capture(); assert.equal(save.disabled, false); await tap(); assert.equal(db.rows.size, 4);
+});
+
+test("a visit-only save can be tried again and leaves one copy (#16435)", async () => {
+  const db = photoDb(seededPhotos(1)), b = boot({ indexedDB: db }), save = b.dom.byId("ps-save");
+  b.api.open({ metadata: { title: "New" } }); await b.api.capture();
+  const titles = () => Array.from(albumRows(b), (row) => row.children[1].textContent);
+  for (let i = 0; i < 2; i++) {
+    db.failNext("put"); save.click(); await ticks(14);
+    assert.match(b.dom.byId("ps-message").textContent, /Saved for this visit/);
+    assert.equal(save.disabled, false); assert.deepEqual(titles(), ["New", "Old 0"]);
+  }
+  save.click(); await ticks(14);
+  assert.equal(db.rows.size, 2); assert.equal(save.disabled, true);
+  assert.deepEqual(titles(), ["New", "Old 0"]);
+});
+
+test("a save into a full album first names the photo it removes (#16435)", async () => {
+  const db = photoDb(seededPhotos(6)), b = boot({ indexedDB: db }), save = b.dom.byId("ps-save"), note = b.dom.byId("ps-message");
+  const tap = async () => { save.click(); await ticks(14); };
+  b.api.open(); await b.api.capture();
+  save.focus(); await tap();
+  assert.deepEqual([...db.rows.keys()], seededPhotos(6).map((p) => p.id), "the first tap changes nothing");
+  assert.match(note.textContent, /full.*“Old 0”/);
+  assert.equal(save.textContent, "REPLACE OLDEST?"); assert.equal(b.dom.document.activeElement, save);
+  // Another tab removes the named photo and adds one: a different photo would go, so ask again.
+  db.rows.delete("old-0"); db.rows.set("tab", { ...seededPhotos(1)[0], id: "tab", at: 50, title: "Tab" });
+  await tap();
+  assert.equal(db.rows.has("old-1"), true); assert.match(note.textContent, /“Old 1”/);
+  b.dom.byId("ps-back-camera").click(); b.dom.byId("ps-review").click();
+  assert.equal(save.textContent, "SAVE PHOTO", "leaving the review withdraws the question");
+  await tap(); assert.equal(db.rows.has("old-1"), true);
+  const click = (detail) => b.dom.dispatch(save, { type: "click", isTrusted: true, detail });
+  click(2); await ticks(14); assert.equal(db.rows.has("old-1"), true, "a double tap is one tap");
+  click(0); await ticks(14);   // a key press has no detail
+  assert.equal(db.rows.has("old-1"), false); assert.equal(db.rows.size, 6);
+  assert.equal(note.textContent, "Saved to My Photos on this device.");
+  await b.api.capture(); await tap(); assert.equal(save.textContent, "REPLACE OLDEST?");
+  rowButton(b, 5, "DELETE").click(); b.dom.dispatch(rowButton(b, 5, "DELETE?"), { type: "click", isTrusted: true, detail: 1 }); await ticks();
+  assert.equal(db.rows.size, 6, "a double tap on DELETE is one tap");
+  rowButton(b, 5, "DELETE?").click(); await ticks();
+  assert.equal(save.textContent, "SAVE PHOTO", "a delete makes room"); assert.equal(note.textContent, "Photo deleted.");
+});
+
+test("PhotoLibrary.leaving names only photos a save really loses (#16435)", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  const ids = (stored, session) => Array.from(ctx.PhotoLibrary.leaving(stored, session), (p) => p.id);
+  const visit = (n) => Array.from({ length: n }, (_, i) => ({ id: "visit-" + i, at: 100 - i }));
+  assert.deepEqual(ids(seededPhotos(5), []), []);
+  assert.deepEqual(ids(seededPhotos(6), visit(1)), ["old-0"]);
+  assert.deepEqual(ids(seededPhotos(6).map((p) => ({ ...p, at: p.at + 9 })), [{ id: "visit", at: 9.5 }]), ["old-0", "visit"], "an old visit-only photo is named too");
+  assert.deepEqual(ids(seededPhotos(8), []), ["old-2", "old-1", "old-0"]);
+  assert.deepEqual(ids([], visit(6)), ["visit-5"], "storage is off: the oldest visit-only photo goes");
+  assert.deepEqual(ids(seededPhotos(3), visit(3)), [], "a stored photo that only scrolls off is not lost");
+});
+
+test("the stub hands out an album photo's full image by id, visit-only photos included (#16435)", async () => {
+  const BG = "data:image/jpeg;base64,RlVMTA==", db = photoDb([{ ...seededPhotos(1)[0], background: BG }]), b = boot({ indexedDB: db });
+  assert.equal(await b.PS.albumImage("old-0"), BG);
+  assert.equal(await b.PS.albumImage("gone"), null);
+  b.api.open(); await b.api.capture(); db.failNext("put"); await b.api.savePhoto();
+  const visit = (await b.PS.album())[0];
+  assert.equal(await b.PS.albumImage(visit.id), "data:image/jpeg;base64,ZmFrZQ==");
 });
 
 test("equal timestamps prune deterministically by ID instead of request or enumeration order", async () => {

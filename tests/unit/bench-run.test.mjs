@@ -874,3 +874,30 @@ test("BenchRun.create gives GPU TEST a live reader of the car's place on the lap
   assert.deepEqual(J(read()), { s: 120, total: 5793, paused: false });
   assert.equal(Object.assign(game, { paused: true }) && read().paused, true);
 });
+
+// #16222 row 7: a throw inside the timed window left record()'s rAF loop and its link/pipeline hooks running.
+test("measure() ends its recording when the timed sleep throws (#16222)", async () => {
+  const game = { state: "menu", player: { lastLap: 0 } }, timers = new Map(), data = new Map();
+  let hooked = 0, ended = 0;
+  const ctx = vm.createContext({
+    performance: { now: () => 0 },
+    setTimeout: (cb, ms) => { if (ms === 20000) throw new Error("timer refused"); timers.set(ms, cb); },
+    requestAnimationFrame() {},
+    localStorage: { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v) },
+    SoakRun: { start() { game.state = "race"; return true; }, active: () => true, stop() {} },
+    PerfGov: { autoRes: () => true, tierHold: () => false, setTierHold() {}, setAutoRes() {}, tier: () => 0 },
+    RendererPicker: { liveThreeApi: () => "webgpu" },
+    GpuTestRun: { holdQuality: () => ({ end() {} }), drawCount: () => null, hookCounts: () => { hooked++; return () => { ended++; }; },
+      watch: () => ({ note() {}, end: () => ({}) }), phaseStats: () => ({}) },
+  });
+  const B = benchInContext(ctx), plan = B.newPlan("races", {});
+  plan.legs = plan.legs.slice(0, 1);
+  plan.legs[0].state = "booting";
+  data.set(B.KEY, JSON.stringify(plan));
+  B.create(game);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  timers.get(0)(); await settle();
+  timers.get(5000)(); await settle();
+  assert.equal(hooked, 1, "the recording started");
+  assert.equal(ended, 1, "and was ended by the throw");
+});

@@ -4241,20 +4241,20 @@ DrivingLine.setMode(store.get("drivingLine", "full"));
 // braking zones it shows are the ones the field actually brakes in. Rebuilt on
 // a circuit change, a driveTune.PACE change AND a car class change — DrivingLine caches by circuit id
 // alone, so a new vTop needs the explicit reset() (the brake cue reads that
-// same LUT, and stayed pinned to the pace the line was built at).
+// same LUT). A new grip alone keeps the strip: regrip() moves its speeds and zones (#16369).
 const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, downforce: 0, brake: 0, accel: 0, vTop: 0, grip: 1, drive: null };
 function drivingLineApi(trk) {
   const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
-  const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: rebuild on a step or tread, never every frame
+  const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: new line speeds on a step or tread, never every frame
   const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet, raceWeather);
-  if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive || _dlApi.grip !== grip) {
+  const fresh = _dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive;
+  if (fresh || _dlApi.grip !== grip) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
     _dlApi.drive = drive; _dlApi.latMax = LAT_MAX * (drive?.cornering ?? 1); _dlApi.downforce = DOWNFORCE * (drive?.aero ?? 1); _dlApi.brake = BRAKE * (drive?.braking ?? 1) * grip;
-    _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
-    _dlApi.vTop = vTop(); _dlApi.grip = grip; DrivingLine.reset();
+    _dlApi.vTop = vTop(); _dlApi.accel = aTop(); _dlApi.grip = grip; if (fresh) DrivingLine.reset(); else DrivingLine.regrip(_dlApi);   // vTop and aTop both move with driveTune.PACE
   }
   return _dlApi;
 }
@@ -4614,12 +4614,12 @@ function update(dt) {
      same call mid-count would hand the player a free re-place on the grid. */
   if (state === "race" && Input.consumeRecover() && player && !player.retired && !realRace.owns(player)) {
     // A saved practice checkpoint makes RECOVER the driver's TRY AGAIN; coach.retry() is false everywhere else. In a LEARN drill with a pinned start it is that start (#14513).
-    // No banner: rescuePlayer() is the one place a recovery is reported, so one
-    // keypress never gets the same word from two speakers (COACH and RADIO).
+    // No banner for a recovery: rescuePlayer() is the one place it is reported, so one keypress never gets
+    // the same word from two speakers (COACH and RADIO). A pit refusal shows nothing else, so it says so (#16332).
     // Pit lane / box: x = 0 would strand the car on the racing surface, still pitState lane/box (as the auto-rescue refuses).
     // Log only a recovery that happened: a refused press logs why, so "recover did nothing" triage reads true (#12688 R4).
     const no = coach.retry({ drill: !!drills?.active() }) ? "coach retry" : playerForces.recoverBlocked(player, pits.inLane(player)) && (player.pitState === "box" ? "box" : "pit");
-    if (!no) rescuePlayer(player);
+    if (!no) rescuePlayer(player); else if (no !== "coach retry") announce("NO RECOVERY IN PIT " + (no === "box" ? "BOX" : "LANE"), 1.6, "race");
     Log.info("game", "manual recover" + (no ? " refused: " + no : ""));
   }
   if (state === "count") {
@@ -6681,7 +6681,9 @@ function updateCarAdvance(c, dt, ranked, S) {
     // rate, each tick's rate clamped so a teleport (rescue, reset) is not read as a surge.
     const vs = vStd(c.speed); let gs = _beachGain.get(c); if (!gs) _beachGain.set(c, gs = { v: vs, a: 0 });   // set once, not every step (#9052)
     if (dt > 0) gs.a = dampS(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
-    const beached = beachedAt(c) && gs.a < 1;
+    // ...and NOT REVERSING (#16383): holding reverse to back out of the run-off is a driver working, and a negative
+    // speed is always under the gate, so 3 s of it was teleported to x = 0. Parked with no input is still rescued.
+    const beached = beachedAt(c) && gs.a < 1 && !(braking && vStd(c.speed) < 0);
     // A car serving a stop is not stuck: it is held in its box at 0 with the
     // throttle down (touch auto-gas holds it for you), and creep-in plus the
     // 2.4 s hold crossed the 3 s gate — the rescue teleported it to x = 0
