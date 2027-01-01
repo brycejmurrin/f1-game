@@ -258,21 +258,49 @@ const DockToolbar = (() => {
       }
       const saved = readLayout();
       const gap = 6;
+      const shiftControl = (id, dx, dy) => {
+        const el = byId.get(id), before = actionRect(el);
+        Object.assign(record(id), moveButton(id, dx, dy));
+        repaintDock();
+        const after = actionRect(el);
+        return Math.hypot(after.left - before.left, after.top - before.top) > 0.5;
+      };
+      const separatePair = (mover, other, nodes) => {
+        const a = actionRect(other), b = actionRect(mover);
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const leftFirst = (b.left + b.right) / 2 < (a.left + a.right) / 2;
+        const upFirst = (b.top + b.bottom) / 2 < (a.top + a.bottom) / 2;
+        const xMoves = leftFirst
+          ? [[(a.left - gap) - b.right, 0], [(a.right + gap) - b.left, 0]]
+          : [[(a.right + gap) - b.left, 0], [(a.left - gap) - b.right, 0]];
+        const yMoves = upFirst
+          ? [[0, (a.top - gap) - b.bottom], [0, (a.bottom + gap) - b.top]]
+          : [[0, (a.bottom + gap) - b.top], [0, (a.top - gap) - b.bottom]];
+        const candidates = overlapX <= overlapY ? [...xMoves, ...yMoves] : [...yMoves, ...xMoves];
+        const start = readLayout();
+        let partial = null;
+        for (const [dx, dy] of candidates) {
+          restoreLayout(start);
+          repaintDock();
+          if (!shiftControl(mover.id, dx, dy)) continue;
+          const next = actionRect(mover);
+          if (rectsOverlap(next, actionRect(other))) continue;
+          if (!nodes.some(el => el !== mover && rectsOverlap(next, actionRect(el)))) return true;
+          if (!partial) partial = readLayout();
+        }
+        if (partial) { restoreLayout(partial); repaintDock(); return true; }
+        restoreLayout(start);
+        repaintDock();
+        return false;
+      };
       for (let step = 0; step < 16 && overlappingControls(); step++) {
         const nodes = paintedControls();
         let moved = false;
         for (let i = 0; i < nodes.length && !moved; i++) {
-          const a = actionRect(nodes[i]);
           for (let j = i + 1; j < nodes.length; j++) {
-            const b = actionRect(nodes[j]);
-            if (!rectsOverlap(a, b)) continue;
-            const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-            const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-            const dx = overlapX <= overlapY ? ((b.left + b.right) / 2 < (a.left + a.right) / 2 ? -1 : 1) * (overlapX + gap) : 0;
-            const dy = overlapX <= overlapY ? 0 : ((b.top + b.bottom) / 2 < (a.top + a.bottom) / 2 ? -1 : 1) * (overlapY + gap);
-            Object.assign(record(nodes[j].id), moveButton(nodes[j].id, dx, dy));
-            repaintDock();
-            moved = true;
+            if (!rectsOverlap(actionRect(nodes[i]), actionRect(nodes[j]))) continue;
+            moved = separatePair(nodes[j], nodes[i], nodes) || separatePair(nodes[i], nodes[j], nodes);
             break;
           }
         }

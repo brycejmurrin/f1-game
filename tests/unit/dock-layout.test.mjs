@@ -2166,6 +2166,28 @@ test("DONE warns when controls overlap and Separate unstacks them without rewrit
   assert.equal(sets.length, 1);
 });
 
+test("Separate clears a control stacked fully inside another (#16351)", () => {
+  const { dock, el: brake } = dockWithButton("btn-brake", 220, 300, 80, 50);
+  const { el: boost } = dockWithButton("btn-boost", 230, 305, 40, 40, dock);
+  for (const el of [brake, boost]) el.setAttribute = el.removeAttribute = () => {};
+  dock.querySelectorAll = () => [brake, boost];
+  const { api, els, made } = bootCreate({
+    saved: {},
+    els: { "btn-brake": brake, "btn-boost": boost, "dock-right": dock },
+  });
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const bar = made[0], field = key => bar.querySelector("[data-k=" + key + "]");
+  const overlaps = () => {
+    const a = brake.getBoundingClientRect(), b = boost.getBoundingClientRect();
+    return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  };
+  assert.equal(overlaps(), true, "precondition: BOOST sits fully inside BRAKE");
+  field("done").onclick();
+  field("separate").onclick();
+  assert.equal(overlaps(), false, "one tap clears a contained overlap");
+});
+
 test("the open camera picker stacks above the touch docks (#16351)", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/touch-controls.css"), "utf8"));
   const picker = rules.find(r => r.selector === "#campicker");
