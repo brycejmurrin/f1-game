@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #<n> (claude/livery-camera-practice-hint-16458): livery tabs frame their area, and the checkpoint hint (#16458)
+
+`(tree) eagerCodeBytes` 4174968 → **4175115** (+147). Deliberate raise past the absorb: the checkpoint panel's hint naming ARM PRACTICE, in `js/ui/experience.js` (#16458 m3).
+Fragment: `ratchets.d/claude--livery-camera-practice-hint-16458.json`.
+
 ## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
 
 `(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.

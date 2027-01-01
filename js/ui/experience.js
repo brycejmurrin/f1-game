@@ -422,7 +422,9 @@ const UiExperience = (function () {
       if (rewind) { rewind.disabled = !!$("pm-practice-rewind").disabled; rewind.textContent = "REWIND ~10s"; }
       const practice = $("pm-practice-state");
       const hint = $("pm-checkpoint-state");
-      if (hint) hint.textContent = practice ? practice.textContent : "Open Practice to choose a goal.";
+      const arm = $("pm-practice-arm");   // coach.paint() shows it only while practice can be switched on
+      if (hint) hint.textContent = arm && !arm.hidden ? "To use these, open PRACTICE and press ARM PRACTICE. The rest of this session is then unscored."
+        : practice ? practice.textContent : "Open Practice to choose a goal.";
     }
     for (const [id, target] of [["pm-checkpoint-save", "pm-practice-set"], ["pm-checkpoint-retry", "pm-practice-retry"], ["pm-checkpoint-rewind", "pm-practice-rewind"]]) {
       wire(id, () => { const b = $(target); if (b && !b.disabled) b.click(); refreshPause(); });

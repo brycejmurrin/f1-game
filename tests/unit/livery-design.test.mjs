@@ -179,7 +179,7 @@ test("design fields survive draft, stored livery and live resolver round-trips",
   }
 });
 
-function editorFixture() {
+function editorFixture(host = () => ({})) {
   const dom = makeDom(), { ctx, D } = load({ document: dom.document });
   vm.runInContext(source("js/garage/livery-design-editor.js"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
   const E = vm.runInContext("GarageLiveryDesignEditor", ctx), root = dom.document.createElement("div");
@@ -208,7 +208,7 @@ function editorFixture() {
   const nameRow = dom.document.createElement("label"); root.appendChild(nameRow);
   ctx.LiveryTex = { lum: texLum(), tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
   editor = E.attach(root, draft, { serialize: id => ({ id, name: draft.name }), flush() {}, changed, preview(value) { previews.push(plain(value)); },
-    pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
+    pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot, ...host(ctx) });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };
   return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot, trap, ctx };
 }
@@ -492,6 +492,65 @@ test("car-area tabs: every control in exactly one area, advanced rows reachable,
   assert.equal(tabs[(at + 1) % tabs.length].getAttribute("aria-selected"), "true");
   list.onkeydown({ key: "Home", preventDefault() {} });
   assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+});
+
+// The real camera callback and preset click of the sheet, over a stub orbit and the shell's own preset buttons.
+function tabCamera() {
+  const cam = { spin: true, az: 0.6, el: 0.2, dist: 8, pan: [0, 0, 0] }, asked = [], inspect = { end: null };
+  const shell = source("index.html"), presets = { hero: 1, front: 2, side: 3, rear: 4, top: 5, wingFront: 6, wingRear: 7 };
+  const host = (ctx) => {
+    const sheet = source("js/garage/setup-sheet.js");
+    ctx.G = { soundOn: true, setupCam: cam };
+    ctx.GarageSurfaceInspection = { end: () => { inspect.end?.(); } };
+    ctx.document.querySelector = (sel) => {
+      const id = /data-cs-view="(\w+)"/.exec(sel)[1];
+      assert.ok(presets[id] && shell.includes(`data-cs-view="${id}"`), id + " is a camera preset the shell has");
+      return { click() { asked.push(id); Object.assign(cam, { spin: false, az: presets[id], el: 0.1, dist: 9, pan: [0, 0, 0] }); } };
+    };
+    ctx.surfaceControls = {};
+    const code = sheet.slice(sheet.indexOf("const LIV_VIEW"), sheet.indexOf("function framePreset("));
+    const view = /\bview: (livCamera\(d\)),/.exec(sheet)[1];   // the sheet's own argument to attach()
+    return { view: vm.runInContext(`${code}${fnSource(sheet, "function framePreset(name) {")}\n${view}`, ctx, { filename: absSrc("js/garage/setup-sheet.js") }) };
+  };
+  return { cam, asked, inspect, host };
+}
+
+test("#16458 m2: a livery tab turns the camera to its area once, by tap and by key, and the draft is untouched", () => {
+  const { asked, host } = tabCamera(), { root, draft, previews } = editorFixture(host);
+  const tabs = root.querySelectorAll('[role="tab"]'), list = root.querySelector('[role="tablist"]');
+  const key = (k) => list.onkeydown({ key: k, preventDefault() {} });
+  assert.deepEqual(asked, ["hero"], "opening on QUICK START frames the whole car");
+  const before = JSON.stringify(draft), seen = previews.length;
+  const WANT = { "QUICK START": "hero", BODY: "side", "ENGINE COVER": "hero", WINGS: "wingRear", "TAIL FIN": "rear",
+    "MARKS & NUMBERS": "hero", COCKPIT: "front", WHEELS: "side", "RUNNING GEAR": "side", HELMET: "front" };
+  asked.length = 0;
+  for (const t of tabs.slice(1)) t.onclick();
+  assert.deepEqual(asked, tabs.slice(1).map((t) => WANT[t.textContent]), "one request per tap");
+  asked.length = 0;
+  tabs.at(-1).onclick(); assert.deepEqual(asked, [], "the tab you are on asks for nothing");
+  key("Home"); key("ArrowRight"); key("ArrowLeft"); key("End");
+  assert.deepEqual(asked, [tabs[0], tabs[1], tabs[0], tabs.at(-1)].map((t) => WANT[t.textContent]), "one request per key");
+  assert.equal(JSON.stringify(draft), before); assert.equal(previews.length, seen, "no paint is previewed or changed");
+});
+
+test("#16458 m2: a camera the player moved stays put on a tab change; a timed INSPECT view does not count as moved", () => {
+  for (const [what, move] of [["orbit", (c) => { c.az += 0.4; }], ["raise", (c) => { c.el += 0.1; }], ["zoom", (c) => { c.dist *= 0.8; }],
+    ["pan", (c) => { c.pan[2] = 1; }], ["SPIN", (c) => { c.spin = true; }]]) {
+    const { cam, asked, host } = tabCamera(), { root } = editorFixture(host), tabs = root.querySelectorAll('[role="tab"]');
+    tabs[1].onclick(); asked.length = 0; move(cam);
+    tabs[2].onclick(); tabs[1].onclick();
+    assert.deepEqual(asked, [], what + " is the player's: no view request");
+  }
+  {   // a sheet rebuild attaches a second editor to the same draft
+    const { cam, asked, host } = tabCamera(), { ctx } = editorFixture(host);
+    cam.az += 0.4; asked.length = 0;
+    vm.runInContext("livCamera(d)", ctx)("helmet"); assert.deepEqual(asked, [], "a rebuild keeps the player's camera");
+    vm.runInContext("livCamera({})", ctx)("helmet"); assert.deepEqual(asked, ["front"], "a new draft is framed again");
+  }
+  const { cam, asked, inspect, host } = tabCamera(), { root } = editorFixture(host), tabs = root.querySelectorAll('[role="tab"]');
+  const held = { ...cam }; cam.az = 5; inspect.end = () => Object.assign(cam, held);
+  asked.length = 0; tabs[1].onclick();
+  assert.equal(asked.length, 1, "the inspection ends, then the tab frames its area");
 });
 
 test("optional colour inheritance and palette selection stay accessible through clear, drag and restore", () => {
