@@ -6,6 +6,8 @@ import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { brycePhone, seedStoreInPage } from "../../tools/lib/bryce-phone.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 import fs from "node:fs";
+import path from "node:path";
+import { galleryPath } from "../helpers/output-paths.js";
 // BUDGETS, FROM A MEASUREMENT. Every wait below was under the worst case this
 // class of box actually posts: measured idle (loadavg 0.00, three cold boots,
 // scratch/perf/boot-budget.mjs) the page needs up to 24.6 s to publish __apex
@@ -561,5 +563,279 @@ test.describe("standalone phone editors", () => {
       await drawer.evaluate((el, v) => { el.scrollTop = v; }, y);
       await expect.poll(read, { timeout: BOOT_MS }).toEqual(cued);
     }
+  });
+});
+
+// #16352. Computed layout on Bryce phone windows — must fail when FOG WARM sits under DONE
+// or preset chips wrap below the --tap-paint floor (regression on head 7036f6da).
+function ltAtmosphereFogAboveDone() {
+  const rows = document.getElementById("lt-rows");
+  const foot = document.querySelector("#lighting-inner > .sheet-foot");
+  const inner = document.getElementById("lighting-inner");
+  const done = document.getElementById("lt-close");
+  const knob = document.getElementById("lt-in-fogTint");
+  const row = knob?.closest(".adv-item") || knob?.closest(".tune-row");
+  if (!rows || !foot || !row || !inner || !done) return { ok: false, reason: "missing-nodes" };
+  rows.scrollTop = 0;
+  const rb = rows.getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  const ft = foot.getBoundingClientRect();
+  const sheet = inner.getBoundingClientRect();
+  const clipBottom = Math.min(ft.top, rb.bottom);
+  const visTop = Math.max(rr.top, rb.top);
+  const visBottom = Math.min(rr.bottom, clipBottom);
+  const visibleInRows = visBottom > visTop + 2;
+  const fogOk = visibleInRows && visBottom <= ft.top + 1 && rr.bottom <= ft.top + 1 &&
+    rr.left >= rb.left - 1 && rr.right <= rb.right + 1;
+  const dr = done.getBoundingClientRect();
+  const cx = (dr.left + dr.right) / 2;
+  const cy = (dr.top + dr.bottom) / 2;
+  const doneOk = dr.height > 2 && dr.width > 2 &&
+    dr.top >= sheet.top - 1 && dr.bottom <= sheet.bottom + 1 &&
+    dr.top >= 0 && dr.bottom <= innerHeight && dr.left >= 0 && dr.right <= innerWidth &&
+    document.elementFromPoint(cx, cy) === done;
+  return {
+    ok: fogOk && doneOk,
+    fogOk,
+    doneOk,
+    fogBottom: Math.round(rr.bottom),
+    footTop: Math.round(ft.top),
+    rowsBottom: Math.round(rb.bottom),
+    fogTop: Math.round(rr.top),
+    rowsTop: Math.round(rb.top),
+    visTop: Math.round(visTop),
+    visBottom: Math.round(visBottom),
+    doneTop: Math.round(dr.top),
+    doneBottom: Math.round(dr.bottom),
+    sheetBottom: Math.round(sheet.bottom),
+    scrollTop: rows.scrollTop,
+  };
+}
+
+function camPresetChipGeometry() {
+  const inner = document.getElementById("camtune-inner");
+  if (!inner) return { ok: false, reason: "missing-inner", tapPx: 0, chips: [] };
+  const panel = inner.getBoundingClientRect();
+  const probe = inner.appendChild(document.createElement("div"));
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;width:0;height:0;min-width:var(--tap-paint);min-height:var(--tap-paint);";
+  const probeR = probe.getBoundingClientRect();
+  const tapPx = Math.min(probeR.width, probeR.height);
+  probe.remove();
+  const chips = [...document.querySelectorAll("#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn")]
+    .filter((el) => {
+      const label = el.textContent.trim().replace(/\s+/g, " ");
+      return /close\s*up/i.test(label) || /→/.test(label) || /\bfrom\b/i.test(label) ||
+        /^stock$/i.test(label) || /^calm$/i.test(label);
+    });
+  return {
+    tapPx,
+    chips: chips.map((el) => {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        label: el.textContent.trim().replace(/\s+/g, " ").slice(0, 24),
+        nowrap: cs.whiteSpace === "nowrap",
+        tapOk: r.width + 0.5 >= tapPx,
+        singleLine: r.height > 0 && el.scrollHeight <= el.clientHeight + 2,
+        inPanel: r.width > 0 && r.left >= panel.left - 1 && r.right <= panel.right + 1,
+      };
+    }),
+  };
+}
+
+function camChipLabelVisibility() {
+  const chips = [...document.querySelectorAll("#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn")];
+  const parseRgb = (value) => {
+    const m = String(value).match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (!m) return null;
+    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] };
+  };
+  const bgOf = (el) => {
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const c = parseRgb(getComputedStyle(node).backgroundColor);
+      if (c && c.a > 0.05) return getComputedStyle(node).backgroundColor;
+      node = node.parentElement;
+    }
+    return getComputedStyle(document.body).backgroundColor;
+  };
+  const clips = (node) => {
+    const cs = getComputedStyle(node);
+    return [cs.overflow, cs.overflowX, cs.overflowY].some((v) => v && v !== "visible");
+  };
+  return chips.map((el) => {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const label = el.textContent.trim().replace(/\s+/g, " ");
+    const chip = el.getBoundingClientRect();
+    if (!label) {
+      return { label, ok: false, reason: "empty-label" };
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    const inside = (outer, inner, pad = 1) =>
+      inner.left >= outer.left - pad && inner.right <= outer.right + pad &&
+      inner.top >= outer.top - pad && inner.bottom <= outer.bottom + pad;
+    const clippedBy = [];
+    let anc = el;
+    while (anc) {
+      if (clips(anc) && !inside(anc.getBoundingClientRect(), text)) clippedBy.push(anc.id || anc.className);
+      anc = anc.parentElement;
+    }
+    const cx = (text.left + text.right) / 2;
+    const cy = (text.top + text.bottom) / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    const color = getComputedStyle(el).color;
+    const background = bgOf(el);
+    const ok = text.width > 0 && text.height > 0 &&
+      inside(chip, text) && clippedBy.length === 0 &&
+      hit === el &&
+      color !== background;
+    return {
+      label,
+      ok,
+      textW: Math.round(text.width * 10) / 10,
+      textH: Math.round(text.height * 10) / 10,
+      insideChip: inside(chip, text),
+      clippedBy,
+      hit: hit ? (hit.id || hit.tagName) : null,
+      color,
+      background,
+    };
+  });
+}
+
+async function openLtAtmosphere(page) {
+  await page.evaluate(() => {
+    const tools = document.querySelector("#lighting-inner > .ew-tools");
+    const summary = tools?.querySelector("summary");
+    if (summary && !tools.open) summary.click();
+    const tab = document.getElementById("lt-tab-atmosphere") ||
+      document.querySelector('#lt-tabs [data-group="ATMOSPHERE"]');
+    tab?.click();
+    const rows = document.getElementById("lt-rows");
+    if (rows) rows.scrollTop = 0;
+  });
+  await page.waitForFunction(() => document.getElementById("lt-in-fogTint")?.offsetParent != null,
+    null, { polling: 100, timeout: BOOT_MS });
+}
+
+async function addBryceInsets(page, insets) {
+  await page.addInitScript(({ left, right, bottom, top }) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const s = document.documentElement.style;
+      s.setProperty("--sal", left + "px"); s.setProperty("--sar", right + "px");
+      s.setProperty("--sab", bottom + "px"); s.setProperty("--sat", (top || 0) + "px");
+    });
+  }, insets);
+}
+
+test.describe("#16352 phone landscape-852x393", () => {
+  const { width, height, insets } = WINDOWS.standalone;
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+
+  test("atmosphere FOG WARM sits above DONE at scroll top", async ({ page }) => {
+    await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await addBryceInsets(page, insets);
+    await openWorkspace(page, "lighting");
+    await openLtAtmosphere(page);
+    const geom = await page.evaluate(ltAtmosphereFogAboveDone);
+    await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-standalone.png") });
+    expect(geom.ok, JSON.stringify(geom)).toBe(true);
+    await page.locator("#lt-in-fogTint").focus();
+    await expect(page.locator("#lt-in-fogTint")).toBeFocused();
+    await page.locator("#lt-close").focus();
+    await expect(page.locator("#lt-close")).toBeFocused();
+  });
+
+  test("camera preset and copy chips keep tap width on one line", async ({ page }) => {
+    await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await addBryceInsets(page, insets);
+    await openWorkspace(page, "camtune");
+    await page.evaluate(() => {
+      const tools = document.querySelector("#camtune-inner > .ew-tools");
+      const summary = tools?.querySelector("summary");
+      if (summary && !tools.open) summary.click();
+    });
+    const data = await page.evaluate(camPresetChipGeometry);
+    expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
+    const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
+    const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    const stock = data.chips.find((c) => /^stock$/i.test(c.label));
+    const calm = data.chips.find((c) => /^calm$/i.test(c.label));
+    expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
+    expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
+    expect(stock, "STOCK preset chip").toBeTruthy();
+    expect(calm, "CALM preset chip").toBeTruthy();
+    for (const c of data.chips) {
+      expect(c.nowrap, c.label).toBe(true);
+      expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
+      expect(c.singleLine, c.label).toBe(true);
+      expect(c.inPanel, c.label).toBe(true);
+    }
+    const labels = await page.evaluate(camChipLabelVisibility);
+    expect(labels.length, "every preset and copy chip").toBeGreaterThan(0);
+    for (const row of labels) {
+      expect(row.ok, JSON.stringify(row)).toBe(true);
+    }
+    await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-standalone.png") });
+  });
+});
+
+async function enablePortraitRace(page) {
+  await page.addInitScript(() => { try { localStorage.setItem("apex26.portraitOk", "1"); } catch (_) { /* harness */ } });
+}
+
+test.describe("#16352 phone portrait-393x852", () => {
+  const { width, height, insets } = WINDOWS.portrait;
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+
+  test("atmosphere FOG WARM sits above DONE at scroll top", async ({ page }) => {
+    await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await enablePortraitRace(page);
+    await addBryceInsets(page, insets);
+    await openWorkspace(page, "lighting");
+    await openLtAtmosphere(page);
+    const geom = await page.evaluate(ltAtmosphereFogAboveDone);
+    await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-portrait.png") });
+    expect(geom.ok, JSON.stringify(geom)).toBe(true);
+    await page.locator("#lt-in-fogTint").focus();
+    await expect(page.locator("#lt-in-fogTint")).toBeFocused();
+    await page.locator("#lt-close").focus();
+    await expect(page.locator("#lt-close")).toBeFocused();
+  });
+
+  test("camera preset and copy chips keep tap width on one line", async ({ page }) => {
+    await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await enablePortraitRace(page);
+    await addBryceInsets(page, insets);
+    await openWorkspace(page, "camtune");
+    await page.evaluate(() => {
+      const tools = document.querySelector("#camtune-inner > .ew-tools");
+      const summary = tools?.querySelector("summary");
+      if (summary && !tools.open) summary.click();
+    });
+    const data = await page.evaluate(camPresetChipGeometry);
+    expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
+    const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
+    const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    const stock = data.chips.find((c) => /^stock$/i.test(c.label));
+    const calm = data.chips.find((c) => /^calm$/i.test(c.label));
+    expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
+    expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
+    expect(stock, "STOCK preset chip").toBeTruthy();
+    expect(calm, "CALM preset chip").toBeTruthy();
+    for (const c of data.chips) {
+      expect(c.nowrap, c.label).toBe(true);
+      expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
+      expect(c.singleLine, c.label).toBe(true);
+      expect(c.inPanel, c.label).toBe(true);
+    }
+    const labels = await page.evaluate(camChipLabelVisibility);
+    expect(labels.length, "every preset and copy chip").toBeGreaterThan(0);
+    for (const row of labels) {
+      expect(row.ok, JSON.stringify(row)).toBe(true);
+    }
+    await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-portrait.png") });
   });
 });
