@@ -9,6 +9,7 @@ import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
@@ -101,6 +102,7 @@ function load(fetchImpl, opts = {}) {
   Object.assign(sandbox, opts.globals || {});   // e.g. a fake GameAudio that records setMusicBackend
   seedGameAudioSignalBridge(sandbox);
   const ctx = vm.createContext(sandbox);
+  loadDom(ctx);     // Dom.rovingStep (#16339): dom.js loads long before this module
   seedStore(ctx);   // spotify.js keeps its keys through GameStore.store's raw lane, over the fake localStorage above
   vm.runInContext(AUTH_SRC, ctx, { filename: absSrc("js/audio/spotify-auth.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc("js/audio/spotify.js") });
@@ -3131,4 +3133,23 @@ test("Liked Songs says the library is empty only when Spotify answered with an e
     assert.deepEqual({ first, released, again: SpotifyMusic.status().message, likes, plays },
       { first: want + own, released: null, again: held ? want : want + own, likes: held ? 1 : 2, plays: 0 }, name);
   }
+});
+
+test("#16339: the player tabs wrap on Left/Right, jump on Home/End, move focus only and keep the key to themselves", () => {
+  const { element } = load(() => Promise.resolve(jsonResponse({})), { dom: "player" });
+  const tabs = ["library", "search", "queue"], n = tabs.length;
+  const focused = [];
+  for (const k of tabs) element("sp-tab-" + k).focus = () => focused.push(k);
+  for (let i = 0; i < n; i++) {
+    for (const [key, to] of [["ArrowRight", (i + 1) % n], ["ArrowLeft", (i - 1 + n) % n], ["Home", 0], ["End", n - 1], ["ArrowDown", null], ["Enter", null]]) {
+      const seen = []; focused.length = 0;
+      element("sp-tab-" + tabs[i]).keydown({ key, preventDefault: () => seen.push("prevent"), stopPropagation: () => seen.push("stop") });
+      assert.deepEqual(focused, to === null ? [] : [tabs[to]], `${key} on ${tabs[i]}`);
+      assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on ${tabs[i]}`);
+    }
+  }
+  // Alt/Ctrl/Meta+Arrow stays the browser's (Alt+Left is Back).
+  focused.length = 0;
+  element("sp-tab-library").keydown({ key: "ArrowLeft", altKey: true, preventDefault: () => assert.fail("swallowed Alt+Left"), stopPropagation() {} });
+  assert.deepEqual(focused, []);
 });

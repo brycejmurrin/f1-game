@@ -433,6 +433,9 @@ test("Saves & Data offers keyboard tab navigation and arrangeable actions only i
     assert.equal(pane.hidden, false);
     for (const region of visible) assert.ok(pane.querySelector(regions[region].selector), region + " in " + to);
   }
+  const first = dom.byId("pm-files-show-save");
+  dom.dispatch(first, { type: "keydown", key: "ArrowLeft", altKey: true, preventDefault() { assert.fail("swallowed Alt+Left, the browser's Back"); } });
+  assert.equal(dom.document.activeElement, first);
   assert.equal([...dom.document.querySelectorAll("input")].some((el) => el.type === "file"), false);   // SAVE FILE's checkboxes are inputs
   assert.equal(b.reloads(), 0);
 });

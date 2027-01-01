@@ -456,12 +456,11 @@ function activateCsCat(id, focus) {
 function csTabKey(id, e) {
   const tabs = Array.from($("cs-tabs").querySelectorAll('[role="tab"]'));
   const at = tabs.findIndex((tab) => tab.dataset.csCat === id);
-  let next = null;
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (at + 1) % tabs.length;
-  else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (at - 1 + tabs.length) % tabs.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = tabs.length - 1;
-  if (next == null || !tabs[next]) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  // Up/Down act as Left/Right.
+  const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key;
+  const next = Dom.rovingStep(key, at, tabs.length);
+  if (next === null || !tabs[next]) return;
   e.preventDefault(); e.stopPropagation();
   activateCsCat(tabs[next].dataset.csCat, true);
 }

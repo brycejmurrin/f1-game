@@ -296,9 +296,9 @@ const GarageLiveryDesignEditor = (function () {
     panes.forEach((p, i) => { p.tab.onclick = () => showTab(i, false); });
     tablist.onkeydown = (e) => {
       const at = panes.findIndex((p) => p.tab.getAttribute("aria-selected") === "true");
-      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: panes.length - 1 }[e.key];
-      if (to == null) return;
-      e.preventDefault(); showTab((to + panes.length) % panes.length, true);
+      const to = Dom.rovingStep(e, at, panes.length);
+      if (to === null) return;
+      e.preventDefault(); showTab(to, true);
     };
     let remembered = "";
     try { remembered = sessionStorage.getItem(TAB_KEY) || ""; } catch (_) { /* no storage */ }
