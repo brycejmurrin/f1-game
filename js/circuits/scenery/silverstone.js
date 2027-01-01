@@ -326,7 +326,7 @@
       // The two Hangar Straight stands sit in front of the RAF hangars.
       // Keep their single rakes and use the kit's exposed beam lines.
       stand(0.222, -1, 15, 48, { roof: "truss", suites: true, pylons: true });
-      stand(0.246, -1, 15, 44, { roof: "truss", pylons: true, endWalls: true });
+      stand(0.246, -1, 15, 44, { roof: "truss", pylons: true });
       if (circuitKit) {
         circuitKit.hospitality({
           id: "kit:silverstone:hangar-hospitality", frac: 0.204,
