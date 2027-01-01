@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { TYPES, gapsOf, audit, render, labelsJsonNames, main, ORCH_ADD_LABELS, guardOrchAdd, writePlan } from "../../tools/ci/issue-labels.mjs";
+import { TYPES, gapsOf, audit, render, labelsJsonNames, main, ORCH_ADD_LABELS, guardOrchAdd, writePlan, protectedOf } from "../../tools/ci/issue-labels.mjs";
 
 test("gaps: no type, two types and no area are each named; source/phone/needs-device are never required", () => {
   assert.deepEqual(gapsOf(["bug", "area:ui"]), []);
@@ -76,10 +76,10 @@ test("write: the call sequence is one POST per issue then one DELETE per removal
   assert.equal(writePlan({ remove: ["ready"], issues: ["5"] }).calls.length, 1, "remove only: no POST");
 });
 
-test("write: refuses hold and config-ok either way, priority and ratchet-raise adds, and bad input, before any call", () => {
+test("write: refuses hold either way, config-ok remove and a worker's config-ok add, priority and ratchet-raise adds, and bad input, before any call", () => {
   const seen = [];
   const api = (p, o = {}) => (seen.push(p), { json: [] });
-  const run = (argv) => main(argv, { api, log: () => {} });
+  const run = (argv) => main(argv, { api, log: () => {}, orch: false });
   for (const argv of [["--add", "hold"], ["--remove", "Hold"], ["--add", "config-ok"], ["--remove", "config-ok"],
     ["--add", "bug,priority"], ["--add", "ratchet-raise"], ["--add", "x", "--remove", "x"], []]) {
     assert.equal(run([...argv, "--issues", "5"]), 1, argv.join(" "));
@@ -115,6 +115,26 @@ test("write: refuses removing Bryce's brakes and adding the orchestrator-only pa
     assert.equal(r.error, undefined, what);
     assert.ok(r.calls.length > 0, what);
   }
+});
+
+test("write: the orchestrator adds config-ok on a routine PR and is refused on a PROTECTED path or unread files (D-042)", () => {
+  const routine = writePlan({ add: ["config-ok"], issues: ["5"], orch: true, protectedFiles: [] });
+  assert.equal(routine.error, undefined);
+  assert.deepEqual(routine.calls, [{ method: "POST", path: "issues/5/labels", body: { labels: ["config-ok"] } }]);
+  assert.equal(writePlan({ add: ["config-ok"], issues: ["5"], orch: true, protectedFiles: ["tools/ci/merge-gate.mjs"] }).error,
+    "refused: config-ok on a PROTECTED config path is Bryce's own tap (D-034): tools/ci/merge-gate.mjs.");
+  assert.equal(writePlan({ add: ["config-ok"], issues: ["5"], orch: true, protectedFiles: null }).error,
+    "refused: config-ok: the PR's files could not be read, so a PROTECTED path cannot be ruled out (fail closed).");
+  assert.equal(writePlan({ add: ["config-ok"], issues: ["5"], orch: false, protectedFiles: [] }).error?.includes("config-ok"), true);
+  assert.equal(writePlan({ remove: ["config-ok"], issues: ["5"], orch: true, protectedFiles: [] }).error?.includes("removed only by Bryce"), true);
+  const files = (name) => (p) => ({ json: p.includes("/files") ? [{ filename: name }] : [] });
+  assert.deepEqual(protectedOf(files("tools/ci/pick-tests.mjs"), ["5"]), []);
+  assert.deepEqual(protectedOf(files("tools/ci/merge-gate.mjs"), ["5"]), ["tools/ci/merge-gate.mjs"]);
+  assert.equal(protectedOf(() => ({ json: [] }), ["5"]), null, "empty file list fails closed");
+  const seen = [];
+  const api = (p, o = {}) => (seen.push([o.method || "GET", p]), { json: p.includes("/files") ? [{ filename: "tools/ci/issue-labels.mjs" }] : [] });
+  assert.equal(main(["--add", "config-ok", "--issues", "5"], { api, log: () => {}, orch: true }), 0);
+  assert.deepEqual(seen.filter(([m]) => m === "POST"), [["POST", "issues/5/labels"]]);
 });
 
 test("write: stops at the first failure and names what it did not do; --dry-run calls nothing", () => {

@@ -98,7 +98,9 @@ top-down and stops at the first row the counts refuse; the status page prints th
    evidence. Missing, incomplete or conflicting evidence leaves a claim held. A label-only case needs GitHub claim
    history showing there is no live claim. `admit` (`admitOf` in `status-board.mjs`, which prints it) is
    `clamp(round(2 h × R) − landing − active
-   drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
+   drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out); parked drafts, quiet drafts (head
+   at least an hour old and the owner gone) and `land` PRs waiting on Bryce (a PROTECTED `config-ok`) are not
+   counted, and the admit line names them by number; an empty
    pipe admits at least 1. At `admit 0` launch only red-fix (`redFix: true`) or finisher `CONTINUE PR`s and read-only
    TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
    whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
