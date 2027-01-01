@@ -31,7 +31,7 @@ function bindingsFor({ ua = "", search = "", stored = {} } = {}) {
   const sb = {
     Math, Object, Array, Number, isFinite, JSON, Map, Set, String, RegExp, Promise, URLSearchParams,
     navigator: { userAgent: ua }, location: { search },
-    localStorage: { getItem: (k) => (k in stored ? stored[k] : null), setItem: (k, v) => { stored[k] = String(v); } },
+    localStorage: { getItem: (k) => (k in stored ? stored[k] : null), setItem: (k, v) => { stored[k] = String(v); }, removeItem: (k) => { delete stored[k]; } },
     document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } },
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
   };
@@ -47,19 +47,18 @@ test("TV detection: every Fire TV UA, Silk on a TV, ?tv=1 — and never a phone,
   const { detect } = bindingsFor().IB.tv;
   for (const ua of [UA.fireTvStick4k, UA.fireTvCube, UA.silkTv]) assert.equal(detect({ ua }).tv, true, ua);
   for (const ua of [UA.iphone15, UA.macbook, UA.pixel, UA.fireTablet, ""]) assert.equal(detect({ ua }).tv, false, ua);
-  assert.deepEqual(plain(detect({ ua: UA.macbook, search: "?tv=1" })), { tv: true, source: "param", persist: "1" });
+  assert.deepEqual(plain(detect({ ua: UA.macbook, search: "?tv=1" })), { tv: true, source: "param", persist: null }, "off a TV the link is not saved");
+  assert.deepEqual(plain(detect({ ua: UA.fireTvStick4k, search: "?tv=1" })), { tv: true, source: "param", persist: "1" });
   assert.deepEqual(plain(detect({ ua: UA.fireTvStick4k, search: "?tv=0" })), { tv: false, source: "param", persist: "0" }, "?tv=0 beats the UA");
-  assert.equal(detect({ ua: UA.macbook, stored: "1" }).tv, true, "a stored ?tv=1 survives a reload without the param");
+  assert.equal(detect({ ua: UA.macbook, stored: "1" }).tv, false, "a stored ?tv=1 is ignored off a TV");
+  assert.deepEqual(plain(detect({ ua: UA.fireTvStick4k, stored: "1" })), { tv: true, source: "stored", persist: null });
   assert.equal(detect({ ua: UA.fireTvStick4k, stored: "0" }).tv, false);
 });
 
-test("boot: a Fire TV marks <html data-tv>; ?tv=1 persists; an iPhone 15 and a MacBook boot exactly as before", () => {
+test("boot: a Fire TV marks <html data-tv>; an iPhone 15 and a MacBook boot exactly as before", () => {
   const tv = bindingsFor({ ua: UA.fireTvStick4k });
   assert.equal(tv.IB.tv.on, true);
   assert.ok("data-tv" in tv.attrs);
-  const param = bindingsFor({ ua: UA.macbook, search: "?tv=1" });
-  assert.equal(param.IB.tv.on, true);
-  assert.equal(param.stored["apex26.tv"], "1");
   for (const ua of [UA.iphone15, UA.macbook]) {
     const { IB, attrs, stored } = bindingsFor({ ua });
     assert.equal(IB.tv.on, false, ua);
@@ -67,6 +66,37 @@ test("boot: a Fire TV marks <html data-tv>; ?tv=1 persists; an iPhone 15 and a M
     assert.deepEqual(stored, {}, "nothing written");
     assert.deepEqual(plain(IB.holdModeDefaults()), { throttle: "hold", lookBack: "hold" }, "GAS stays HOLD");
   }
+});
+
+test("?tv=1 off a TV lasts one visit: nothing saved, and an old saved 1 is ignored and removed (#16380)", () => {
+  for (const ua of [UA.iphone15, UA.macbook]) {
+    const stored = {};
+    const link = bindingsFor({ ua, search: "?tv=1", stored });
+    assert.equal(link.IB.tv.on, true, ua);
+    assert.ok("data-tv" in link.attrs);
+    assert.deepEqual(stored, {}, "nothing written");
+    const next = bindingsFor({ ua, stored });
+    assert.equal(next.IB.tv.on, false, "the next visit without the link is normal");
+    assert.deepEqual(next.attrs, {});
+    for (const search of ["", "?tv=1"]) {
+      const old = bindingsFor({ ua, search, stored: { "apex26.tv": "1", "apex26.keep": "x" } });
+      assert.equal(old.IB.tv.on, search === "?tv=1", "the old saved 1 does not decide");
+      assert.deepEqual(old.stored, { "apex26.keep": "x" }, "the old saved 1 is removed, and only it");
+    }
+  }
+});
+
+test("?tv= on a Fire TV, and ?tv=0 anywhere, are saved as before", () => {
+  for (const ua of [UA.fireTvStick4k, UA.fireTvCube, UA.silkTv]) {
+    const stored = {};
+    for (const [search, on, saved] of [["?tv=0", false, "0"], ["", false, "0"], ["?tv=1", true, "1"], ["", true, "1"]]) {
+      assert.equal(bindingsFor({ ua, search, stored }).IB.tv.on, on, `${search} ${ua}`);
+      assert.equal(stored["apex26.tv"], saved);
+    }
+  }
+  const mac = bindingsFor({ ua: UA.macbook, search: "?tv=0", stored: { "apex26.tv": "1" } });
+  assert.equal(mac.IB.tv.on, false);
+  assert.equal(mac.stored["apex26.tv"], "0");
 });
 
 test("remote keys: Back as GoBack / BrowserBack / keyCode 4; media keys by key or keyCode; desktop codes untouched", () => {
