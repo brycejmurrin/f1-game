@@ -60,13 +60,14 @@
     ],
     // OpenF1 2024 qualifying, session 9646: Verstappen lap 21, checked
     // against Russell lap 23. Additive cosine coefficients in metres.
-    // Offset converts racing-lap stations to this circuit's authoring origin.
+    // Offset converts racing-lap stations to this circuit's authoring origin: sceneryStartFrac less the built
+    // _sceneryShift (0.695487). Move it with either, or the profile slides along the road.
     elevations: [
       0.86, -0.42, 0.56, -0.92, 1.12, -1.58, 1.49, -1.2,
       0.57, -1.28, 0.61, 0.04, 0.37, 0.94, 0.64, 0.55,
       0.08, 0.48, -0.01, 1.28, 0.43, 1.59, -0.51, 1.95,
       0.87, 2.1, -0.02, 1.56, 0.53, 2.73, 0.7, 0.45,
-    ].map((rise, i) => ({ s: (i / 32 + 0.104663) % 1, halfM: 336.88, rise })),
+    ].map((rise, i) => ({ s: (i / 32 + 0.116013) % 1, halfM: 336.88, rise })),
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
     // sectors/turns as RACING-LAP fractions (post startFrac/reverse), never

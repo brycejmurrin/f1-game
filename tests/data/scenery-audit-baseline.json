@@ -141,13 +141,13 @@
       ],
       "qatar": [
         "addFrustum@-93.7,-2.7,-1188.8",
-        "addFrustum@422.0,-3.0,-58.4",
-        "addFrustum@452.9,-2.5,22.9",
+        "addFrustum@422.0,-3.1,-58.4",
+        "addFrustum@452.9,-2.6,22.9",
         "addFrustum@453.4,-2.7,126.1",
-        "addFrustum@473.3,-3.8,-521.4",
-        "addFrustum@510.1,-4.0,-472.5",
-        "addFrustum@535.5,-2.6,-58.0",
-        "addFrustum@671.3,-4.0,-183.5"
+        "addFrustum@473.3,-3.9,-521.4",
+        "addFrustum@510.1,-4.1,-472.5",
+        "addFrustum@535.5,-2.5,-58.0",
+        "addFrustum@671.3,-4.1,-183.5"
       ],
       "redbull": [
         "addFrustum@-231.4,-3.0,22.9",

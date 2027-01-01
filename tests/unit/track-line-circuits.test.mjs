@@ -169,6 +169,16 @@ for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], [
   });
 }
 
+// The surveyed heights are authored in the scenery frame, so moving that origin slides them along the road (#16490).
+test("qatar: the 32 surveyed heights sit at i/32 of the racing lap", () => {
+  const def = build("qatar").def;
+  assert.equal(def.elevations.length, 32);
+  def.elevations.forEach((e, i) => {
+    const d = e.s + def._sceneryShift - i / 32, off = Math.abs(d - Math.round(d));
+    assert.ok(off < 0.001, `height ${i} is ${(off * 5389).toFixed(0)} m from its station`);
+  });
+});
+
 // One AI car alone on the road at PACE 1: [s, km/h] per tick of one flying lap.
 // Baku T15 by its curated turn (fraction 0.603 of the lap).
 const T15 = [3500, 3700];

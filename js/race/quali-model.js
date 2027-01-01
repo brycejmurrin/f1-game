@@ -80,7 +80,7 @@ const Quali = (function () {
     interlagos: 0.9949, istanbul: 0.9977, jacarepagua: 0.9990, jeddah: 1.0163, jerez: 1.0076, korea: 0.9923,
     kyalami: 1.0005, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0116, miami: 0.9978, monaco: 1.0035,
     mont_tremblant: 1.0190, montreal: 1.0238, monza: 1.0161, mosport: 1.0195, mugello: 1.0308, nurburgring: 0.9981,
-    okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0166, redbull: 1.0121, sepang: 1.0166,
+    okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0167, redbull: 1.0121, sepang: 1.0166,
     shanghai: 1.0009, silverstone: 0.9981, singapore: 1.0130, sochi: 1.0093, spa: 1.0193, suzuka: 1.0148,
     vegas: 1.0068, watkins_glen: 1.0245, zandvoort: 1.0132, zolder: 0.9983,
   };
