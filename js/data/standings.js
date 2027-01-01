@@ -8,7 +8,7 @@ const DataStandings = (function () {
     function rowTeam(row, teamName) {
       const t = findTeam(teamName);
       if (!t || !t.color) return;
-      row.style.setProperty("--row-team", cssColor(DataTabUtils.teamShade(t.color, t)));
+      row.style.setProperty("--row-team", cssColor(Teams.ink(t)));
     }
 
     // `name` can be null independently of `code` (api.js maps both from

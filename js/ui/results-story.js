@@ -14,9 +14,6 @@ const ResultsStory = (function () {
   // stop, a classified mechanical DNF included (#4931).
   const placeLabel = (c, why, pos) => (why === "eliminated" && c.classified && !c.dsq ? "P" + pos + " · ELIMINATED" : null);
 
-  // Podium bar >= 3:1 on --carbon (#14016)
-  const podiumBar = (t) => t && t.color ? [t.color, t.color2].find((c) => c && .21 * c[0] ** 2.2 + .72 * c[1] ** 2.2 + .07 * c[2] ** 2.2 > .13) || [1, 1, 1] : null;
-
   function summary(order, options) {
     const o = options || {}, out = o.dnfOf || ((c) => c.dsq ? "DSQ" : c.retired ? c.dnf || "DNF" : null);
     const points = o.points || [];
@@ -54,7 +51,8 @@ const ResultsStory = (function () {
       for (const p of data.podium) {
         const car = p.car, tile = el("li");
         tile.style.setProperty("--podium-place", String(p.pos));
-        if (car.team && car.team.color) tile.style.setProperty("--career-team", G.cssCol(podiumBar(car.team)));
+        const ink = Teams.ink(car.team);
+        if (ink) tile.style.setProperty("--career-team", G.cssCol(ink));
         tile.append(el("span", "", "P" + p.pos), el("strong", "", car.code || car.name),
           el("span", "", car.name || ""), el("small", "", car.team ? car.team.name || "" : ""));
         podium.appendChild(tile);
@@ -64,6 +62,6 @@ const ResultsStory = (function () {
     return story;
   }
 
-  return { summary, render, outLabel, placeLabel, podiumBar };
+  return { summary, render, outLabel, placeLabel };
 })();
 Object.freeze(ResultsStory);

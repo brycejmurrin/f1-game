@@ -21,7 +21,7 @@ function boot() {
   results.hidden = true;
   dom.document.body.appendChild(results);
   const ctx = vm.createContext({
-    document: dom.document,
+    document: dom.document, Teams: { ink: (t) => t && t.color },
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
   });
   for (const rel of [
