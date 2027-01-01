@@ -232,6 +232,26 @@ test("#10803: lane:cursor/codex/grok/antigravity on an issue reserves it for tha
     "RESERVED #53 lane:grok (that host launches it, not Claude) — Task 53", "RESERVED #55 lane:antigravity (that host launches it, not Claude) — Task 55"]);
 });
 
+test("#16371: a RESERVED row obeys the launch rule: each excluded case is dropped, Claude's rows do not move", () => {
+  const codex = (n, labels = [], body = "") => ({ ...issue(n, ["ready", "lane:codex", ...labels]), body });
+  const prs = [{ number: 900, body: "Closes #61" }, { number: 901, body: "Refs #1" }];
+  const run = (more) => sweep({ issues: [issue(50, ["ready"]), codex(60), ...more], prs, landed: 5 }, tree);
+  const base = run([]);
+  assert.deepEqual(base.reserved.map((u) => u.number), [60]);
+  for (const [why, more] of [
+    ...["claimed", "blocked", "needs-decision", "epic", "batched", "tracking", "needs-device"].map((l) => [l, [codex(70, [l])]]),
+    ["a second lane", [codex(70, ["lane:cursor"])]],
+    ["an open PR", [codex(61)]],
+    ["an open dependsOn PR", [codex(70, [], "dependsOn: #901")]],
+    ["a member of a batch", [codex(70), { ...issue(71, ["batch"]), body: "## Members\n- #70 — x\n" }]],
+  ]) {
+    const r = run(more);
+    assert.deepEqual(r.reserved.map((u) => u.number), [60], why);
+    assert.deepEqual([r.launchable, r.waiting, r.counts.launchable], [base.launchable, [], 1], `${why}: Claude's rows`);
+  }
+  assert.deepEqual(run([codex(70, [], "dependsOn: #902")]).reserved.map((u) => u.number), [60, 70], "a merged dependency holds nothing");
+});
+
 // #13116 m1: the landed window is a full UTC timestamp on the deploy base, and a train PR is not counted.
 test("the landed query carries the time, the deploy base and leaves train/* PRs out", () => {
   const NOW = Date.parse("2026-12-17T23:07:41.512Z");
