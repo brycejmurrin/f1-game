@@ -53,7 +53,7 @@ test("GLX cited shaders rewrite descending smoothstep and guard horizon pow (#16
   const sky = src("js/render/glx/shaders/glsl-sky.js");
   const fx = src("js/render/glx/shaders/glsl-fx.js");
   const leftover = [];
-  if (/smoothstep\([^,\n]+,\s*0\.0,/.test(lit)) leftover.push("glsl-lit descending smoothstep(..., 0.0, ...)");
+  if (/(?<!1\.0 - )smoothstep\(((?:[^()]|\([^()]*\))*),\s*0\.0,/.test(lit)) leftover.push("glsl-lit descending smoothstep(..., 0.0, ...)");
   if (lit.indexOf("1.0 - smoothstep(0.0, 0.05, abs(fract(y / 1.25) - 0.5) - 0.46)") === -1) leftover.push("glsl-lit concrete seam");
   if (sky.indexOf("mix(horizonO, zenithO, pow(up, uSkyGrad))") !== -1) leftover.push("glsl-sky unguarded pow(up, uSkyGrad)");
   if (sky.indexOf("pow(max(up, 1e-4), uSkyGrad)") === -1) leftover.push("glsl-sky missing horizon pow guard");
@@ -62,5 +62,23 @@ test("GLX cited shaders rewrite descending smoothstep and guard horizon pow (#16
   if (fx.indexOf("smoothstep(1.0, 0.4, abs(vUV.x))") !== -1) leftover.push("glsl-fx descending MARK_FS x");
   if (fx.indexOf("1.0 - smoothstep(0.4, max(1.0, 1e-5), abs(vUV.x))") === -1) leftover.push("glsl-fx missing ascending MARK_FS x");
   if (fx.indexOf("1.0 - smoothstep(0.3, max(1.0, 1e-5), abs(vUV.y))") === -1) leftover.push("glsl-fx missing ascending MARK_FS y");
+  assert.deepEqual(leftover, []);
+});
+
+test("GLX post, TLX SSAO and lit finishes rewrite remaining descending smoothstep (#16219 U3)", () => {
+  const post = src("js/render/glx/shaders/glsl-post.js");
+  const lit = src("js/render/glx/shaders/glsl-lit.js");
+  const tsl = src("js/render/three/tsl-post.js");
+  const leftover = [];
+  if (post.indexOf("smoothstep(radius, radius * 0.4, len)") !== -1) leftover.push("glsl-post descending SSAO range");
+  if (post.indexOf("1.0 - smoothstep(radius * 0.4, max(radius, 1e-4), len)") === -1) leftover.push("glsl-post missing ascending SSAO range");
+  if (tsl.indexOf("smoothstep(radius, radius.mul(0.4), len)") !== -1) leftover.push("tsl-post descending SSAO range");
+  if (tsl.indexOf("smoothstep(radius.mul(0.4), max(radius, float(1e-4)), len)") === -1) leftover.push("tsl-post missing ascending SSAO range");
+  if (lit.indexOf("smoothstep(3.0, 1.5, fvPer)") !== -1) leftover.push("glsl-lit flovis descending fvPer");
+  if (lit.indexOf("smoothstep(1.4, 0.2, vObjPos.z)") !== -1) leftover.push("glsl-lit flovis descending z");
+  if (lit.indexOf("1.0 - smoothstep(1.5, max(3.0, 1e-5), fvPer)") === -1) leftover.push("glsl-lit flovis missing ascending fvPer");
+  if (lit.indexOf("1.0 - smoothstep(0.2, max(1.4, 1e-5), vObjPos.z)") === -1) leftover.push("glsl-lit flovis missing ascending z");
+  if (/smoothstep\(sfR \+ sfW, sfR - sfW,/.test(lit)) leftover.push("glsl-lit silverfade descending dot");
+  if (lit.indexOf("1.0 - smoothstep(sfR - sfW, max(sfR + sfW, 1e-5),") === -1) leftover.push("glsl-lit silverfade missing ascending dot");
   assert.deepEqual(leftover, []);
 });

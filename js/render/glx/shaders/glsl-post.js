@@ -237,7 +237,7 @@ void main() {
       float len = length(V);
       // Occluder must rise above the tangent plane (dot>bias) and be within radius.
       float ndv = max(dot(N, V / max(len, 1e-4)) - 0.10, 0.0);
-      float range = smoothstep(radius, radius * 0.4, len);
+      float range = 1.0 - smoothstep(radius * 0.4, max(radius, 1e-4), len);
       occ += ndv * range;
     }
   }
