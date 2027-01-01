@@ -237,6 +237,7 @@ const DataResults = (function () {
         const th = el("th", null, h[0]);
         if (h[1]) th.setAttribute("data-col", h[1]);
         if (h[2]) th.setAttribute("data-align", h[2]);
+        if (h[3]) th.style.width = h[3];
         hr.appendChild(th);
       });
       thead.appendChild(hr);
@@ -343,7 +344,9 @@ const DataResults = (function () {
     // OVERALL: the classification, with a band wherever the field thinned.
     function qualiTable(meta, rows, byNum) {
       const t = el("table", "dh-table");
-      t.appendChild(tableHead([["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
+      // POS is sized for two digits; "DSQ" there runs under the driver chip on a wide screen, so make room for it.
+      const posWidth = rows.some(function (r) { return r.dsq; }) ? "calc(var(--fs-3) * 2.2 + var(--gap))" : null;
+      t.appendChild(tableHead([["POS", "pos", null, posWidth], ["DRIVER", "driver"], ["TEAM", "team"],
                           [qLabel(meta, 0), null, "right"], [qLabel(meta, 1), null, "right"], [qLabel(meta, 2), null, "right"]]));
       const tbody = el("tbody");
       let prev = null;
@@ -367,8 +370,8 @@ const DataResults = (function () {
         }
         prev = dp;
         const tr = el("tr");
-        podium(tr, r.pos);
-        tr.appendChild(el("td", "dh-td-pos", r.pos !== null ? r.pos : "—"));
+        if (!r.dsq) podium(tr, r.pos);
+        tr.appendChild(el("td", "dh-td-pos", r.dsq ? "DSQ" : r.pos !== null ? r.pos : "—"));
         driverCells(tr, r, byNum);
         for (let i = 0; i < 3; i++) {
           tr.appendChild(el("td", "dh-td-time", fmtLap(qSlot(r, i)) || "—"));
@@ -401,11 +404,12 @@ const DataResults = (function () {
       const tbody = el("tbody");
       ran.forEach(function (r, n) {
         const tr = el("tr");
-        podium(tr, n + 1);
+        // Keep the recorded pace order, but a retained lap cannot hide a disqualification.
+        if (!r.dsq) podium(tr, n + 1);
         tr.appendChild(el("td", "dh-td-pos", n + 1));
         driverCells(tr, r, byNum);
         tr.appendChild(el("td", "dh-td-time", fmtLap(qSlot(r, i))));
-        tr.appendChild(el("td", "dh-td-time", Dom.fmtGap(qGap(r, i)) || "—"));
+        tr.appendChild(el("td", "dh-td-time", r.dsq ? "DSQ" : Dom.fmtGap(qGap(r, i)) || "—"));
         tbody.appendChild(tr);
         if (n === lastThrough) {
           const nx = ran[n + 1];
