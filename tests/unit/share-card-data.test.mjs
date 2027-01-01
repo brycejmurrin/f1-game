@@ -45,11 +45,11 @@ test("fromDaily returns a frozen JSON-safe model with only the card schema", () 
   );
   assert.deepEqual(Object.keys(model), Array.from(data._test.MODEL_KEYS));
   assert.equal(model.kind, "daily");
-  assert.equal(model.trackName, "Spa -Francorchamps");
+  assert.equal(model.trackName, "Spa-Francorchamps");
   assert.equal(model.hero.value, "1:21.345");
   assert.equal(model.hero.medal, "GOLD");
   assert.equal(model.hero.streak, 4);
-  assert.equal(model.display.name, "DRIVER 7");
+  assert.equal(model.display.name, "DRIVER 7", "C0 controls are stripped, not replaced with spaces");
   assert.equal(model.secret, undefined);
   assert.ok(Object.isFrozen(model) && Object.isFrozen(model.hero) && Object.isFrozen(model.display));
   assert.deepEqual(JSON.parse(JSON.stringify(model)), JSON.parse(JSON.stringify(model)));
@@ -325,6 +325,17 @@ test("fromGhost alone draws one trace; a broken lap yields no chart", () => {
 });
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+const CTRL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+
+test("text strips control and bidi characters from card copy (#16310)", () => {
+  const data = load();
+  const plan = { day: "2026-12-18", trackId: "monza", trackName: "Mon\u202Eza\u0007", weather: "dry", tod: "day" };
+  const model = data.fromDaily(plan, { best: 90 }, null, 0, { displayName: "\u200B\u202EA\u0007L" });
+  assert.ok(!CTRL_OR_BIDI.test(model.trackName));
+  assert.ok(!CTRL_OR_BIDI.test(model.display.name));
+  assert.equal(model.trackName, "Monza");
+  assert.equal(model.display.name, "AL");
+});
 
 test("text trim keeps a trailing emoji whole at the track-name cap (#13507 m2)", () => {
   const data = load();

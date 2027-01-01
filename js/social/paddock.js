@@ -13,9 +13,11 @@ const Paddock = (function () {
   const MEDAL_TO = Object.freeze({ gold: "g", silver: "s", bronze: "b", platinum: "p" });
   const MEDAL_FROM = Object.freeze({ g: "gold", s: "silver", b: "bronze", p: "platinum" });
 
+  // C0/C1, zero-width and bidi format chars — aligned with js/data/teams.js + ZWSP (#16310).
+  const CTRL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
   function cleanName(text) {
-    const s = String(text || "").trim().replace(/\s+/g, " ");
-    return s.slice(0, MAX_NAME);
+    const s = String(text || "").replace(CTRL, "").replace(/\s+/g, " ").trim();
+    return Array.from(s).slice(0, MAX_NAME).join("");
   }
   function nameTag(name) {
     return cleanName(name).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, MAX_TAG) || "DRV";

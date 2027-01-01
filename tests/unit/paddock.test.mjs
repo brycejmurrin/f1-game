@@ -33,6 +33,23 @@ function harness(fnv1a) {
   return { ctx, Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
 }
 
+const CTRL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+test("a crafted invite link decodes a league name without control or bidi characters (#16310)", () => {
+  const { Paddock } = harness();
+  const crafted = "\u202E" + "TRAP\u0007\u200B" + " Club ";
+  const enc = Paddock.encodeLink("abc12", crafted);
+  assert.equal(enc.ok, true);
+  const dec = Paddock.decodeLink(enc.code);
+  assert.equal(dec.ok, true);
+  assert.ok(!CTRL_OR_BIDI.test(dec.name));
+  assert.ok(!LONE_SURROGATE.test(dec.name));
+  assert.equal(dec.name, "TRAP Club");
+  const again = Paddock.decode(Paddock.encodeLink(dec.leagueId, dec.name).url);
+  assert.equal(again.name, dec.name);
+});
+
 test("paddock invite link round-trip", () => {
   const { Paddock } = harness();
   const enc = Paddock.encodeLink("abc12", "Sunday Club");
@@ -97,8 +114,8 @@ test("an old two-field code still joins, and a mangled or half-emoji name never 
   assert.equal(Paddock.joinLeague(store, old, "Bob").league.name, "SUNDAYNI");
   assert.equal(Paddock.encodeLink("abc12", "SUNDAYNI").code, "APXP0.l.abc12~SUNDAYNI", "a name equal to its tag keeps the old form");
   assert.equal(Paddock.decode("APXP0.l.abc12~SUNDAYNI~%E0%A4%A").name, "SUNDAYNI");
-  const cut = Paddock.createLeague(store, "x".repeat(31) + "🏁", "Al");   // the 32-char cut lands inside the emoji
-  assert.equal(Paddock.decode(cut.link.code).name, "x".repeat(31));
+  const cut = Paddock.createLeague(store, "x".repeat(31) + "🏁", "Al");   // 32 code points: emoji stays whole (#16310)
+  assert.equal(Paddock.decode(cut.link.code).name, "x".repeat(31) + "🏁");
 });
 
 function sheet() {
