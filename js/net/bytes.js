@@ -77,12 +77,12 @@ const NetBytes = (function () {
 
   // THE ONE CHECK for a private relay address (#16336), saved or QR-provided; null = refused. It is a security boundary:
   // the relay gets opaque room ids and encrypted handshake payloads, so credentials, a query or a hash may not change
-  // the request target, and plain HTTP is for local development only.
+  // the request target (read off href: a bare ? or # leaves search/hash empty), and plain HTTP is for local development only.
   function relayUrl(raw) {
     try {
       const u = new URL(String(raw));
       const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-      if (u.username || u.password || u.search || u.hash ||
+      if (u.username || u.password || /[?#]/.test(u.href) ||
           !(u.protocol === "https:" || (u.protocol === "http:" && loopback))) return null;
       return u.href.replace(/\/+$/, "");
     } catch (e) { return null; }
