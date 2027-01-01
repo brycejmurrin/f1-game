@@ -345,7 +345,7 @@ var PitLane = (function () {
      *  the wrong tread for the conditions, a cheaper stop under caution (PitStrategy.cheapStop), or the
      *  second dry compound still owed in the last COMPOUND_WARN_LAPS (#5775 R1). A used set waits for the plan's stop
      *  unless it is worn out, and only an owed compound is worth the car's own last lap (#16303: planInfo's rules).
-     *  The cue's own gate and the minimap's (js/ui/hud.js), so the map's marker and the HUD's words never disagree. */
+     *  The cue's own gate and the minimap's (js/ui/hud-minimap.js), so the map's marker and the HUD's words never disagree. */
     function worthStopping(c) {
       if (!enabled() || !c || RaceControl.isOut(c)) return false;
       if ((G.lapsTarget > 0 && lapsToFlag(c) <= 1) || flagNow()) return compoundDue(c);
