@@ -856,7 +856,7 @@ test("a failed TRACK DESIGNER open from the title is announced and retries (#162
     load: () => { calls++; return calls === 1 ? Promise.resolve(false) : Promise.resolve(true); },
   });
   await door.onclick();
-  assert.deepEqual(said, ["COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY"]);
+  assert.deepEqual(said, ["COULD NOT OPEN TRACK DESIGNER"]);
   assert.deepEqual(opened, []);
   await door.onclick();
   assert.equal(calls, 2);
@@ -872,7 +872,7 @@ test("a failed TRACK DESIGNER open from the title is announced and retries (#162
     load: () => (++c2 === 1 ? Promise.reject(new Error("net")) : Promise.resolve(true)),
   });
   await door2.onclick();
-  assert.deepEqual(said2, ["COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY"]);
+  assert.deepEqual(said2, ["COULD NOT OPEN TRACK DESIGNER"]);
 });
 
 test("delayed title designer respects newer navigation, race ownership and repeated taps", async () => {

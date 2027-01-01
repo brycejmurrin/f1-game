@@ -751,24 +751,15 @@ const CustomTracks = (function () {
   }
   function create(G, hooks) {
     _G = G; _hooks = hooks || {};
-    // The TRACK DESIGNER title door is handed in as an element (game.js `$()`),
-    // not looked up by id here: the shell gains it with the screen (PR4), and
-    // the shell-id guard holds every literal lookup to an id that exists.
     const door = _hooks.door || null;
     let doorGeneration = 0;
-    const doorLoadFailed = (generation, owner, cancelled, layers) => {
-      if (cancelled || generation !== doorGeneration) return;
-      if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
-      say("COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY");
-    };
     if (door) door.onclick = () => {
       if (G.soundOn && typeof GameAudio !== "undefined") GameAudio.uiSelect();
       const generation = ++doorGeneration;
       const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
       const owner = layers && layers.top ? layers.top() : null;
       let cancelled = false;
-      // Loading is only preparation: another navigation owns the next screen.
-      // Remember an intervening click even if that screen closes before load.
+      const okSay = () => !cancelled && generation === doorGeneration && !(layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner)));
       const cancel = (event) => {
         if (event.type === "keydown" ? event.key === "Escape" : event.target !== door && !(door.contains && door.contains(event.target))) cancelled = true;
       };
@@ -779,7 +770,7 @@ const CustomTracks = (function () {
       }
       return ensureEditor().then((ok) => {
         if (cancelled || generation !== doorGeneration) return;
-        if (!ok || typeof TrackDesigner === "undefined") { doorLoadFailed(generation, owner, cancelled, layers); return; }
+        if (!ok || typeof TrackDesigner === "undefined") { if (okSay()) say("COULD NOT OPEN TRACK DESIGNER"); return; }
         if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
         if (_lostLink && !/[#&]track=/.test(String(location.hash || ""))) {
           const rest = String(location.hash || "").replace(/^#/, ""), link = _lostLink.replace(/^#/, "").split("&").filter((p) => p.startsWith("track="))[0];
@@ -788,7 +779,7 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).catch((e) => { doorLoadFailed(generation, owner, cancelled, layers); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
+      }).catch((e) => { if (okSay()) say("COULD NOT OPEN TRACK DESIGNER"); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);
