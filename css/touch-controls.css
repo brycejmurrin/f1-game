@@ -1251,7 +1251,8 @@ body.hud-hidden #hud-restore::after {
      --tap-hud in portrait, so the picker sits flush under #btn-cam without a dead gap (#16249). */
   top: calc(8px + var(--hud-chrome-h) + var(--sat));
   right: calc(10px + var(--hud-chrome-h) + var(--hud-chrome-gap) + var(--sar));
-  z-index: var(--z-transport);
+  /* Above the touch docks (--z-dock 40) so an open picker does not sit under BRAKE. */
+  z-index: var(--z-popup);
   display: flex; flex-wrap: wrap;
   --balance-basis: 84px; --balance-min: 84px;
   /* The room left of its own right offset: a bare 100vw - 20px ran 46px off an upright phone (#15763). */

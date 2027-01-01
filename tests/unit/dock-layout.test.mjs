@@ -875,6 +875,7 @@ test("match size and align a button against a reference within the active notch 
   assert.equal(buttonPrefs().y, 0.05);
   assert.equal(sets.length, 0);
   field("done").onclick();
+  field("done").onclick();
   assert.equal(bodyAttrs["data-hud-edit-island"], undefined);
   assert.equal(sets[0][1].byIsland.right.buttons.controls["btn-throttle"].y, 0.05);
 });
@@ -2132,4 +2133,41 @@ test("an unplaced TEAR keeps off the input trace and the radio card, and does no
 test("the lighting tuner hides TEAR with the other race buttons (#16040)", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
   assert.equal(rules.find(r => r.selector.endsWith("body.lt-open #tear-off-btn"))?.decls.get("display"), "none");
+});
+
+test("DONE warns when controls overlap and Separate unstacks them without rewriting an untouched layout (#16351)", () => {
+  const { dock, el: brake } = dockWithButton("btn-brake", 220, 300, 80, 50);
+  const { el: boost } = dockWithButton("btn-boost", 230, 310, 40, 40, dock);
+  for (const el of [brake, boost]) el.setAttribute = el.removeAttribute = () => {};
+  dock.querySelectorAll = () => [brake, boost];
+  const { api, els, made, sets } = bootCreate({
+    saved: {},
+    els: { "btn-brake": brake, "btn-boost": boost, "dock-right": dock },
+  });
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const bar = made[0], field = key => bar.querySelector("[data-k=" + key + "]");
+  const status = bar.children.find(el => el.id === "dock-edit-status");
+  const original = api.bag();
+  const overlaps = () => {
+    const a = brake.getBoundingClientRect(), b = boost.getBoundingClientRect();
+    return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  };
+  assert.equal(overlaps(), true, "precondition: BOOST sits on BRAKE");
+  field("done").onclick();
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "Controls overlap.");
+  assert.equal(field("separate").hidden, false);
+  assert.deepEqual(api.bag(), original, "DONE itself does not move the saved layout");
+  assert.equal(sets.length, 0);
+  field("separate").onclick();
+  assert.equal(overlaps(), false, "one tap separates the overlapping controls");
+  field("done").onclick();
+  assert.equal(sets.length, 1);
+});
+
+test("the open camera picker stacks above the touch docks (#16351)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/touch-controls.css"), "utf8"));
+  const picker = rules.find(r => r.selector === "#campicker");
+  assert.equal(picker?.decls.get("z-index"), "var(--z-popup)");
 });
