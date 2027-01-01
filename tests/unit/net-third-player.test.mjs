@@ -116,6 +116,17 @@ test("guest A's retirement LAP is relayed to guest B with the retired reason", (
   net.stop();
 });
 
+test("guest A's time penalty is relayed to guest B with its reason (#16372 n2)", () => {
+  const { G, net, a, b } = hostWith2();
+  const carA = G.cars[net.status().remotes.find((r) => r.driverId === "drv1").wire] || G.cars[1];
+  a.deliver(EV.LAP, { lap: 2, time: null, best: null, driverId: carA.driverId, code: carA.code, invalid: true, pen: 5, pw: "track limits" });
+  const relay = sentOf(b, EV.LAP);
+  assert.equal(relay.length, 1);
+  assert.equal(relay[0].d.pen, 5);
+  assert.equal(relay[0].d.pw, "track limits");
+  net.stop();
+});
+
 test("guest A's STRATEGY is relayed to guest B with the tyre log when the owner sent one", () => {
   const { G, net, a, b } = hostWith2();
   const model = a.sent.find((m) => m.t === EV.MODEL).d;
