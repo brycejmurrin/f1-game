@@ -28,7 +28,7 @@ const PLAYER_CORNER = Math.sqrt(parseFloat(tune.match(/PLAYER_GRIP: ([0-9.]+)/)[
 // Measured ratio of each level's flying lap to the reference lap, per circuit (see the note). Band: +-0.4 %.
 const BANDS = {
   monza: { hard: 1.0109, normal: 1.0263, easy: 1.0710 },     // ref 112.900 s (#8470 Bryce pick A, linked fast esses, then pick 2 c7394335278: NORMAL corner 1.0 -> 0.995 keeps HARD->NORMAL >= 1.3 %; re-centred same width, was hard 1.0087, normal 1.0292, easy 1.0714 at ref 116.867 s; 2026-11-25; HARD was 1.0272 at corner 1.00; #6565 AI1: NORMAL was 1.0886, EASY 1.1346)
-  redbull: { hard: 1.0090, normal: 1.0280, easy: 1.0645 },   // ref 86.900 s (#15215 AI wing pays top speed, a deliberate pace change: EASY re-centred same width, was 1.0694; #8470 Bryce pick A + pick 2 NORMAL corner 0.995, re-centred same width: was hard 1.0089, normal 1.0227, easy 1.0613 at ref 87.550 s; #8151 Bryce pick A DOWNFORCE 1.3, re-centred same width c7336202421: was hard 1.0102, normal 1.0308, easy 1.0727 at ref 89.817 s; HARD was 1.0323; AI1: NORMAL was 1.0867, EASY 1.1297)
+  redbull: { hard: 1.0090, normal: 1.0231, easy: 1.0645 },   // ref 88.050 s (#16376 a car alone stays on its line in esses: NORMAL re-centred same width, was 1.0280; #15215 AI wing pays top speed, a deliberate pace change: EASY re-centred same width, was 1.0694; #8470 Bryce pick A + pick 2 NORMAL corner 0.995, re-centred same width: was hard 1.0089, normal 1.0227, easy 1.0613 at ref 87.550 s; #8151 Bryce pick A DOWNFORCE 1.3, re-centred same width c7336202421: was hard 1.0102, normal 1.0308, easy 1.0727 at ref 89.817 s; HARD was 1.0323; AI1: NORMAL was 1.0867, EASY 1.1297)
 };
 const TOL = 0.004;
 

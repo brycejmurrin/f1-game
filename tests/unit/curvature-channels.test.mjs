@@ -130,7 +130,7 @@ const GAME_SITES = [
 ];
 const GAME_TOKENS = {
   "<top>": 9, frenetH: 1, freeTrackMeshes: 1, drivingLineApi: 4,   // wiring, geometry, the drawn line
-  updateCar: 11, updateCarBrakePlan: 8, updateCarLateral: 32,      // AI arms and the kCur cache
+  updateCar: 11, updateCarBrakePlan: 9, updateCarLateral: 32,      // AI arms and the kCur cache
   updateCarBicycle: 8,                                             // kPath: multiplied by ROAD_FOLLOW (ships 0)
   updateCarAdvance: 1, coast: 1,
 };
@@ -239,7 +239,7 @@ const TOKENS = {
   "js/circuits/scenery/kyalami.js": 1, "js/circuits/scenery/qatar.js": 1, "js/circuits/scenery/singapore.js": 1,
   "js/circuits/scenery/suzuka.js": 1, "js/circuits/scenery/vegas.js": 1, "js/data/telemetry-view.js": 1,
   "js/editor/designer.js": 2, "js/editor/followup-tools.js": 1, "js/editor/insight.js": 8, "js/editor/randomise.js": 2,
-  "js/editor/scenery-preview.js": 2, "js/editor/track-themes.js": 1, "js/editor/validate.js": 9, "js/game.js": 67,
+  "js/editor/scenery-preview.js": 2, "js/editor/track-themes.js": 1, "js/editor/validate.js": 9, "js/game.js": 68,
   "js/garage/exterior-geometry.js": 3, "js/input/adaptive-assists.js": 1, "js/learn-drills/aero.js": 3, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
   "js/learn-drills/grip.js": 2, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 8,
   "js/learn-drills/sim-drill.js": 1,

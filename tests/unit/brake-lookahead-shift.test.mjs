@@ -65,22 +65,26 @@ for (const track of ["bahrain", "monza"]) {
   });
 }
 
-test("monza: the brake plan uses the line when it passed over the car in the last 0.4 s, and the road when it stayed off to one side (#14132)", { timeout: 300_000 }, async () => {
+test("monza: the brake plan uses the line when it passed over the car in the last 0.4 s, and the road when it stayed off to one side (#14132); a car alone also counts the line 0.4 s ahead and 0.6 s back (#16376)", { timeout: 300_000 }, async () => {
   const { g, ai } = await boot("monza");
   try {
     const TL = g.sandbox.TrackLine, track = g.G.track;
-    let crossed = 0, off = 0;
+    const seen = { pack: { on: 0, off: 0 }, solo: { on: 0, off: 0 } };
     for (let f = 0; f < 3000; f++) {
-      const pre = ai.map((c) => [TL.at(track, c.s).x - c.x, TL.at(track, c.s - c.speed * 0.4).x - c.x]);
+      const at = (c, t) => TL.at(track, c.s + c.speed * t).x - c.x;
+      const pre = ai.map((c) => ({ now: at(c, 0), b4: at(c, -0.4), b6: at(c, -0.6), ahead: at(c, 0.4), solo: c.laneClr > 0.5 }));
       g.step(1, DT);
       ai.forEach((c, i) => {
-        const [now, back] = pre[i];
-        if (!c._lk || Math.abs(now) < 1.5 || Math.abs(back) < 1.5) return;   // near the line: the older rule
-        const sides = `car ${i} frame ${f}: line ${now.toFixed(2)} m now, ${back.toFixed(2)} m back`;
-        if (now * back < 0) { crossed++; assert.equal(c._lk.on, true, `${sides}: crossed, but planned on the road`); }
-        else { off++; assert.equal(c._lk.on, false, `${sides}: off to one side, but planned on the line`); }
+        if (!c._lk) return;
+        const p = pre[i], solo = p.solo;
+        if (solo !== c.laneClr > 0.5) return;   // the clear-air weight crossed the threshold inside this step
+        const e = solo ? [p.now, p.b6, p.ahead] : [p.now, p.b4];
+        if (e.some((x) => Math.abs(x) < 1.5)) return;   // near the line: the older rule
+        const on = e.some((x) => x * p.now < 0), row = seen[solo ? "solo" : "pack"];
+        row[on ? "on" : "off"]++;
+        assert.equal(c._lk.on, on, `car ${i} frame ${f} (${solo ? "alone" : "in traffic"}): line offsets ${e.map((x) => x.toFixed(2)).join(" / ")} m`);
       });
     }
-    assert.ok(crossed > 50 && off > 1000, `both cases seen (crossed ${crossed}, off ${off})`);
+    assert.ok(seen.pack.on > 20 && seen.pack.off > 500 && seen.solo.on > 20 && seen.solo.off > 20, `every case seen (${JSON.stringify(seen)})`);
   } finally { g.close(); }
 });
