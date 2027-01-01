@@ -1,0 +1,13 @@
+{
+  "files": {
+    "js/game.js": {
+      "lines": 2
+    },
+    "js/track/scenery/build-props.js": {
+      "lines": 1
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 29
+  }
+}

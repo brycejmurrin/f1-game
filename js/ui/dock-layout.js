@@ -514,10 +514,10 @@ const DockLayout = (function () {
       const H = typeof HudLayout !== "undefined" && HudLayout, root = document.documentElement;
       if (!H?.screenBounds || hud.hidden) return;
       const b = H.screenBounds(root.clientWidth || innerWidth, root.clientHeight || innerHeight, 0);
-      const n = H.ELEMENTS.filter(([id, , sel]) => {
+      const ids = H.ELEMENTS.filter(([id, , sel]) => {
         const el = document.querySelector(sel), r = el && !el.closest("[hidden]") && H.maxRect(id, el);
         return r && r.right > r.left && r.bottom > r.top && !hit(r, b);
-      }).length;
+      }).map(([id]) => id), n = ids.length;
       if (!n) return drop();
       if (!chip) {
         chip = hud.appendChild(document.createElement("button"));
@@ -526,8 +526,8 @@ const DockLayout = (function () {
         chip.style.cssText = "position:absolute;left:50%;top:calc(var(--sat) + 42%);transform:translateX(-50%);min-height:var(--tap);"
           + "padding:0 var(--gap);border:0;border-radius:var(--r-md);background:var(--plate-strong);color:var(--text);"
           + "font-size:var(--fs-micro);font-weight:700;letter-spacing:var(--ls-3);pointer-events:auto";
-        chip.onclick = () => { drop(); Promise.resolve(recover()).then(m => m && G.announce?.(m, 3, "info")); };
       }
+      chip.onclick = () => { drop(); Promise.resolve(recover(ids)).then(m => m && G.announce?.(m, 3, "info")); };
       chip.textContent = "Bring into view (" + n + ")";
       chip.setAttribute("aria-label", "Bring into view: " + n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen");
       chip.hidden = false;
@@ -735,7 +735,7 @@ const DockLayout = (function () {
       isSavedSide: side => !!side && savedSide(document.documentElement?.getAttribute?.("data-hud-island")) === side,
     });
     arrangeController = arrange;
-    raceStartOffer(G, () => arrange?.recover?.());
+    raceStartOffer(G, ids => arrange?.recover?.(ids));
 
     // BUTTON SHAPE row, injected under BUTTON OPACITY (the shell's node count is
     // at its ceiling, so new SETTINGS chrome is built here, like REPOSITION).
@@ -1014,7 +1014,7 @@ const DockLayout = (function () {
       display.parentNode.insertBefore(arrange, display.nextSibling);
     }
     // #14055: the race-start offer's tap — the HUD editor's own Bring Into View, never beside an open session.
-    const recover = () => session ? "" : loadHud().then(ed => ed ? ed.recoverOffScreen() : "Could not open ARRANGE HUD. Open it from Pause to bring items into view.");
+    const recover = ids => session ? "" : loadHud().then(ed => ed ? ed.recoverOffScreen(ids) : "Could not open ARRANGE HUD. Open it from Pause to bring items into view.");
     return touch ? { open, close, switchMode, recover } : btn;
   }
 

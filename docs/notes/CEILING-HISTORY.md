@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #16519 (claude/livery-camera-practice-hint-16458): livery tabs frame their area, and the checkpoint hint (#16458)
+
+`(tree) eagerCodeBytes` 4174968 → **4175115** (+147). Deliberate raise past the absorb: the checkpoint panel's hint naming ARM PRACTICE, in `js/ui/experience.js` (#16458 m3).
+Fragment: `ratchets.d/claude--livery-camera-practice-hint-16458.json`.
+
 ## 2026-12-31 — PR #16467 (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
 
 `(tree) assertPinsAll` 11754 → **11755** (+1). Deliberate raise past the absorb: one assert in the new free-cam a11y unit test (#16322).

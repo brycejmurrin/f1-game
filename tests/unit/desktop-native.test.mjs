@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const require = createRequire(import.meta.url);
 const HTML = readFileSync(join(ROOT, "index.html"), "utf8");
@@ -309,7 +310,7 @@ test("cross-device links use public HTTPS in wrappers and preserve web deploymen
     };
     let pairingUi;
     Object.assign(sandbox, {
-      PhysicsConsts: {}, CamModes: { CAM_MODES: [] },
+      I18n: i18nStub(), PhysicsConsts: {}, CamModes: { CAM_MODES: [] },
       document: { createElement: () => ({ setAttribute() {} }) },
       PhonePad: { padUrl: pad.padUrl, host: (ui) => { pairingUi = ui; return { cancel() {} }; } },
       LobbyCodes: { paintQr: (_wrap, _canvas, url) => qrs.push(url) },

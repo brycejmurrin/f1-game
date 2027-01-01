@@ -24,10 +24,12 @@ function load(stored = {}, opts = {}) {
       remove(c) { classes.delete(c); },
     },
   };
+  const lifted = new Set(opts.lifted || []);
   const doc = {
     body,
     readyState: "complete",
     getElementById: () => null,
+    querySelector: (sel) => lifted.has(sel) ? { hasAttribute: (k) => k === "data-hl-user" || k === "data-hl-bottom", closest: () => null } : null,
     addEventListener() {},
   };
   const ctx = {
@@ -344,4 +346,66 @@ test("Show in survives an on/off edit and a reload, and ignores junk in the stor
   assert.equal(H.sessionShows("map"), true);
   H.setSession("race");
   assert.equal(H.sessionShows("map"), false);
+});
+
+const PIECES = ["pos", "lap", "time", "best", "delta", "lastout", "sectors", "limits", "gear", "speed", "energy", "tyre", "ot", "aero", "bb", "damage", "rel", "strat", "inputs"];
+
+function cssHidden(style, layout, tv, portrait, lifted) {
+  const hidden = new Set();
+  if (style === "minimal") for (const id of ["best", "energy", "ot", "aero", "bb", "sectors", "damage", "rel", "strat", "inputs"]) hidden.add(id);
+  if (style === "broadcast") hidden.add("best");
+  if (tv) {
+    for (const id of ["gear", "ot", "energy", "limits"]) hidden.add(id);
+    if (style !== "broadcast") hidden.add("sectors");
+    for (const id of ["aero", "bb", "damage", "rel", "strat", "inputs"]) hidden.add(id);
+    if (style === "broadcast" && (portrait || lifted)) { hidden.add("speed"); hidden.add("tyre"); }
+  }
+  if (layout === "timing" || layout === "compact") for (const id of ["energy", "ot", "aero", "bb", "tyre"]) hidden.add(id);
+  if (layout === "driver" || layout === "compact") { hidden.add("sectors"); hidden.add("best"); }
+  return hidden;
+}
+
+test("every piece a HUD style, LAYOUT or TV camera hides says so in the checklist, before any race has painted a class (#16319)", () => {
+  const ALL_ON = { rel: "on", strat: "on", inputs: "on", speed: "on", gear: "on", energy: "on", ot: "on", aero: "on", bb: "on" };
+  const DRIVING = { state: "race", tyreWear: true };
+  const view = { innerWidth: 1280, innerHeight: 800, matchMedia: (q) => ({ matches: false }) };
+  for (const hudProfile of ["standard", "minimal", "broadcast"]) {
+    for (const hudMetricsLayout of ["auto", "full", "timing", "driver", "compact"]) {
+      for (const tv of [false, true]) {
+        const H = load({ hudProfile, hudMetricsLayout, hudElements: ALL_ON }, { window: view }).HudElements;
+        const say = (id) => H.effective(id, { ...DRIVING, profile: hudProfile, broadcastCamera: tv });
+        const want = cssHidden(hudProfile, hudMetricsLayout === "auto" ? "full" : hudMetricsLayout, tv, false, false);
+        const got = PIECES.filter((id) => say(id).status === "hidden");
+        assert.deepEqual(got.filter((id) => want.has(id)).sort(), [...want].filter((id) => PIECES.includes(id)).sort(),
+          [hudProfile, hudMetricsLayout, tv ? "TV" : "chase"].join(" / ") + " missing hide");
+        for (const id of PIECES) {
+          if (want.has(id)) assert.equal(say(id).text.startsWith("Hidden by "), true, id + " " + say(id).text);
+          else if (say(id).status === "hidden") assert.equal(want.has(id), true, id + " hidden without a CSS hide");
+        }
+      }
+    }
+  }
+  const text = (stored, id) => load({ ...stored, hudElements: ALL_ON }, { window: view }).HudElements.effective(id, DRIVING).text;
+  assert.equal(text({ hudMetricsLayout: "driver" }, "sectors"), "Hidden by Driver HUD layout");
+  assert.equal(text({ hudMetricsLayout: "timing" }, "tyre"), "Hidden by Timing HUD layout, except during a pit call");
+  assert.equal(text({ hudProfile: "broadcast" }, "best"), "Hidden by Broadcast HUD style");
+  assert.equal(load({ hudMetricsLayout: "driver", hudElements: ALL_ON }, { window: view }).HudElements.effective("sectors", DRIVING).page, null);
+});
+
+test("BROADCAST on a TV camera hides SPEED and TYRES upright or once placed; the landscape strip keeps them (#16319)", () => {
+  const say = (opts, profile = "broadcast") => ["speed", "tyre"].map((id) =>
+    load({ hudProfile: profile, hudElements: { speed: "on", tyre: "on" } }, opts).HudElements.effective(id, { state: "race", tyreWear: true, broadcastCamera: true }).status);
+  const view = (portrait) => ({ innerWidth: portrait ? 800 : 1280, innerHeight: portrait ? 1280 : 800, matchMedia: (q) => ({ matches: portrait && q === "(orientation: portrait)" }) });
+  assert.deepEqual(say({ window: view(false) }), ["enabled", "enabled"]);
+  assert.deepEqual(say({ window: view(true) }), ["hidden", "hidden"]);
+  assert.deepEqual(say({ window: view(false), lifted: ["#hud-speed"] }), ["hidden", "enabled"]);
+  assert.deepEqual(say({ window: view(true) }, "standard"), ["enabled", "enabled"]);
+});
+
+test("changing LAYOUT repaints the checklist at once (#16319)", () => {
+  const ctx = load();
+  let applied = 0;
+  ctx.GameHud = { invalidateFit() { applied++; } };
+  ctx.GameStore.store.set("hudMetricsLayout", "compact");
+  assert.equal(applied, 1);
 });

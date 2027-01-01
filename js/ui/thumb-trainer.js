@@ -689,6 +689,7 @@ const ThumbTrainer = (function () {
       cue.textContent = "Your STEERING INPUT is not BUTTONS, so no arrows show. Use your steering keys (← →) on a keyboard, or set BUTTONS in SETTINGS › CONTROLS.";
     } else idle();
     root.hidden = false;
+    nodes["tt-go"].focus({ preventScroll: true });   // selfFocus in js/ui/layers.js: TopModal leaves this layer's focus to us
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKey, true);
     window.addEventListener("blur", dropKeys);

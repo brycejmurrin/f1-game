@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 const read = p => fs.readFileSync(new URL('../../'+p, import.meta.url), 'utf8');
 const flush = async () => { for(let i=0;i<20;i++) await Promise.resolve(); };
 const ps = read('js/ui/platform-session.js');
@@ -12,7 +13,7 @@ function section(name) { const start=ps.indexOf('(function '+name+'()');return p
 for (const native of [true,false]) test(`web install guidance native=${native}`, () => {
  const els=Object.fromEntries(['ios-install','ios-install-x','install-chip','pm-install'].map(k=>[k,{hidden:true,addEventListener(){}}]));
  const events=new Map();
- const sb={Native:{isNative:()=>native},$:k=>els[k],store:{get:()=>false,set(){}},navigator:{userAgent:'iPhone'},window:{matchMedia:()=>({matches:false}),addEventListener:(k,f)=>events.set(k,f)},setTimeout(){},UiLayers:{inRace:()=>false}};
+ const sb={I18n:i18nStub(),Native:{isNative:()=>native},$:k=>els[k],store:{get:()=>false,set(){}},navigator:{userAgent:'iPhone'},window:{matchMedia:()=>({matches:false}),addEventListener:(k,f)=>events.set(k,f)},setTimeout(){},UiLayers:{inRace:()=>false}};
  vm.runInNewContext(section('iosInstallNudge'),sb); vm.runInNewContext(section('installChip'),sb);
  assert.equal(els['ios-install'].hidden,native);assert.equal(events.has('beforeinstallprompt'),!native);
  if(!native){events.get('beforeinstallprompt')({preventDefault(){}});assert.equal(els['pm-install'].hidden,false);}
@@ -63,7 +64,7 @@ function offlineNote({ observer = true } = {}) {
  const anchor={parentNode:{insertBefore(){}},nextSibling:null};
  const controller={postMessage:(m,tr)=>{posts.push(m.type);tr[0].postMessage({type:'apex-offline-status',known:true,coreReady:true,optionalTotal:2,optionalMissing:0});}};
  class Channel{constructor(){const a={close(){},onmessage:null},b={close(){},postMessage:d=>queueMicrotask(()=>a.onmessage&&a.onmessage({data:d}))};this.port1=a;this.port2=b;}}
- const sb={Native:{isNative:()=>false},$:k=>k==='pm-install'?anchor:null,document:{createElement:el},MessageChannel:Channel,setTimeout,clearTimeout,
+ const sb={I18n:i18nStub(),Native:{isNative:()=>false},$:k=>k==='pm-install'?anchor:null,document:{createElement:el},MessageChannel:Channel,setTimeout,clearTimeout,
   navigator:{serviceWorker:{controller,addEventListener:(k,f)=>swEvents.set(k,f)}}};
  if(observer) sb.IntersectionObserver=class{constructor(cb){io=cb}observe(){}};
  vm.runInNewContext(section('offlineReadiness'),sb,{filename:absSrc('js/ui/platform-session.js')});

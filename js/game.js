@@ -6681,7 +6681,9 @@ function updateCarAdvance(c, dt, ranked, S) {
     // rate, each tick's rate clamped so a teleport (rescue, reset) is not read as a surge.
     const vs = vStd(c.speed); let gs = _beachGain.get(c); if (!gs) _beachGain.set(c, gs = { v: vs, a: 0 });   // set once, not every step (#9052)
     if (dt > 0) gs.a = dampS(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
-    const beached = beachedAt(c) && gs.a < 1;
+    // ...and NOT REVERSING (#16383): holding reverse to back out of the run-off is a driver working, and a negative
+    // speed is always under the gate, so 3 s of it was teleported to x = 0. Parked with no input is still rescued.
+    const beached = beachedAt(c) && gs.a < 1 && !(braking && vStd(c.speed) < 0);
     // A car serving a stop is not stuck: it is held in its box at 0 with the
     // throttle down (touch auto-gas holds it for you), and creep-in plus the
     // 2.4 s hold crossed the 3 s gate — the rescue teleported it to x = 0
