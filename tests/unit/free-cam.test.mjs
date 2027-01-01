@@ -20,6 +20,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays fail deepStrictEqual on prototype
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
@@ -557,4 +558,18 @@ test("__apex.freeCam cmd() sets the grid and DOF the UI sets; an unknown grid is
   FC.cmd({ dofBlur: 0.3 });
   const n = FC.cmd({ dofFocus: null, dofBlur: "" });
   assert.equal(n.dofFocus, 1); assert.equal(n.dofBlur, 0.3, "null and empty leave DOF unchanged");
+});
+
+// #16297 P3: CAMERA CONTROLS only moves keyboard focus to the WASD hint, so a touch-only phone hides it from sight.
+// It stays focusable (an iPad with a keyboard and no trackpad, VoiceOver), and :focus, not :focus-visible, brings it
+// back: a gamepad moves focus by script.
+test("CAMERA CONTROLS is visually hidden on a touch-only device until it has focus", () => {
+  const hits = cssRules(src("css/hud.css")).filter((r) => r.selector.startsWith("#pc-bar > #pc-focus-camera:not("));
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].selector, "#pc-bar > #pc-focus-camera:not(:focus)");
+  assert.deepEqual(hits[0].context.filter((c) => c.startsWith("@media")), ["@media (not (any-pointer: fine))"]);
+  const d = Object.fromEntries(hits[0].decls);
+  assert.deepEqual([d.position, d.width, d.height, d["min-width"], d["min-height"], d["clip-path"]],
+    ["absolute", "1px", "1px", "0", "0", "inset(50%)"]);
+  assert.ok(!("display" in d) && !("visibility" in d), "still in the tab order and the accessibility tree");
 });
