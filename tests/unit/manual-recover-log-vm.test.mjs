@@ -46,6 +46,24 @@ test("RECOVER in the pit lane logs the refusal, not a recovery", () => {
   assert.ok(rows.includes("manual recover refused: pit"), `the refused row, got ${JSON.stringify(rows)}`);
 });
 
+test("RECOVER in the pit lane and in the box tells the player it was refused (#16332)", () => {
+  const p = g.G.player, prev = p.pitState;
+  let now = vm.runInContext("performance.now()", g.ctx);
+  const shown = () => g.ctx.document.getElementById("announce-text").textContent;
+  try {
+    for (const [state, want] of [["lane", "NO RECOVERY IN PIT LANE"], ["box", "NO RECOVERY IN PIT BOX"]]) {
+      p.pitState = state;
+      const x = p.x;
+      pressRecover();
+      assert.ok(Math.abs(p.x - x) < 1, `${state}: still refused, x ${x} -> ${p.x}`);
+      p.pitState = prev;
+      // The banner drains on rendered frames: the second refusal waits for the first card to go.
+      for (let i = 0; i < 400 && !shown().includes(want); i++) g.pumpFrame(now += 1000 / 60);
+      assert.ok(shown().includes(want), `${state}: the banner reads ${JSON.stringify(shown())}`);
+    }
+  } finally { p.pitState = prev; }
+});
+
 test("free practice: RECOVER after SAVE STARTING POINT still goes to the saved point (#14513 moves it in LEARN drills only)", () => {
   const p = g.G.player;
   g.G.practice = true;
