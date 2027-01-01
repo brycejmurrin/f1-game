@@ -145,7 +145,7 @@ test("an AI car's faster lap reaches the guest with the RESULT, so its own best 
   const rows = JSON.parse(JSON.stringify(host.s.sent.find((e) => e.t === "result").d));
   const badge = (order) => {
     let got;
-    vm.runInNewContext(fnSource(src("js/ui/results-sheet.js"), "function awardBadges(order, duel)") + "\nawardBadges(order, false);", {
+    vm.runInNewContext(fnSource(src("js/ui/results-sheet.js"), "function awardBadges(order, duel, placed)") + "\nawardBadges(order, false, true);", {
       order, G: { player: guest.G.cars[1] }, dep: { Badges: { onRace: (r) => { got = r; return []; } } },
     }, { filename: absSrc("js/ui/results-sheet.js") });
     return got.fastest;
