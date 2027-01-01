@@ -1709,6 +1709,9 @@ const NetPlay = (function () {
     // next race builds a new deps.cars — and never after this side quit.
     function lastResult() { return (!active && isFollower() && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null; }
 
+    // The link of THIS race ended with no result from the host, before the guest's sheet opened (#16372 n2).
+    function unshared() { return !active && isFollower() && lastReason !== "local" && deps.cars === resultCars && !peerResult; }
+
     // THE CLASSIFICATION IS THE HOST'S (endRace's race order, #9690). Both peers can see both human cars, but
     // only the host sees every AI finish first-hand, and two independently-sorted orders disagree exactly when
     // it matters — a close finish. Every "keep our own order" reason returns the caller's array unchanged.
@@ -1763,7 +1766,7 @@ const NetPlay = (function () {
       hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, hostLeaves, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
-      peerResult: () => peerResult, lastResult, netOrder, onLateResult, applyVerdict,
+      peerResult: () => peerResult, lastResult, unshared, netOrder, onLateResult, applyVerdict,
       // updateCar() consults this: a car posed from the network must not also
       // be simulated locally, or the two fight every frame. A membership test
       // now rather than an identity one, the same shape incidentSim.owns has.

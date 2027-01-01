@@ -531,7 +531,8 @@ function buildResults(order, race) {
   const late = (race && race.late) || null;
   const provisional = !late && !!G.netPlay?.onLateResult && ResultsLate.watch(G, order, { award, redraw: (o, l) => buildResults(o, Object.assign({}, race, { late: l, runBack: null })) });
   const badges = late ? late.badges : provisional ? [] : award(order);
-  if (late || provisional) ResultsLate.label(els.resultsTable, late, tr);
+  const unshared = !late && !!G.netPlay?.unshared?.();   // the link ended before this sheet opened
+  if (late || provisional || unshared) ResultsLate.label(els.resultsTable, late || (unshared ? { shared: false } : null), tr);
   // On a GUEST the order is the host's (NetPlay.netOrder, js/net/netplay.js) but `retired`/`dnf`
   // were still this peer's own: each peer arms reliability off its OWN seed
   // and race counter (game.js armReliability), so the guest parked different

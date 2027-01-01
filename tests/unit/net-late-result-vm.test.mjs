@@ -55,6 +55,18 @@ test("the link ends first: the sheet says so and the badges come from the guest'
   assert.equal(s.badge, true);
 }));
 
+test("the link ends before the guest's sheet opens: that sheet says so, with its badges", () => lastLap(async (r) => {
+  r.stall = true;
+  r.fine(r.host, 5);
+  await r.until(() => r.guest.G.player.finished, "the guest home", 40);
+  assert.equal(r.guest.G.state, "race");
+  r.pair[0].close();
+  await r.until(() => r.guest.G.state === "results", "the guest's sheet", 40);
+  const s = screen(r.guest);
+  assert.equal(s.card, "NOT SHARED WITH YOUR FRIEND");
+  assert.ok(badges(r.guest).length);
+}));
+
 test("a guest that leaves a provisional sheet keeps its badges", () => lastLap(async (r) => {
   await provisional(r);
   r.guest.G.quitToMenu();
