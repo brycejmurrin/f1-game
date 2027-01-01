@@ -7,7 +7,7 @@ import { brycePhone, seedStoreInPage } from "../../tools/lib/bryce-phone.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT } from "../helpers/root.mjs";
+import { galleryPath } from "../helpers/output-paths.js";
 // BUDGETS, FROM A MEASUREMENT. Every wait below was under the worst case this
 // class of box actually posts: measured idle (loadavg 0.00, three cold boots,
 // scratch/perf/boot-budget.mjs) the page needs up to 24.6 s to publish __apex
@@ -649,7 +649,7 @@ test.describe("#16352 phone landscape-852x393", () => {
     await openLtAtmosphere(page);
     const geom = await page.evaluate(ltAtmosphereFogAboveDone);
     expect(geom.ok, JSON.stringify(geom)).toBe(true);
-    await page.screenshot({ path: path.join(ROOT, "artifacts/16352-gallery/after-lightingtuner-atmosphere__bryce-standalone.png") });
+    await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-standalone.png") });
     await page.locator("#lt-in-fogTint").focus();
     await expect(page.locator("#lt-in-fogTint")).toBeFocused();
     await page.locator("#lt-close").focus();
@@ -668,7 +668,7 @@ test.describe("#16352 phone landscape-852x393", () => {
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
     }
-    await page.screenshot({ path: path.join(ROOT, "artifacts/16352-gallery/after-cameratuner-presets__bryce-standalone.png") });
+    await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-standalone.png") });
   });
 });
 
@@ -683,7 +683,7 @@ test.describe("#16352 phone portrait-393x852", () => {
     await openLtAtmosphere(page);
     const geom = await page.evaluate(ltAtmosphereFogAboveDone);
     expect(geom.ok, JSON.stringify(geom)).toBe(true);
-    await page.screenshot({ path: path.join(ROOT, "artifacts/16352-gallery/after-lightingtuner-atmosphere__bryce-portrait.png") });
+    await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-portrait.png") });
     await page.locator("#lt-in-fogTint").focus();
     await expect(page.locator("#lt-in-fogTint")).toBeFocused();
     await page.locator("#lt-close").focus();
@@ -702,6 +702,6 @@ test.describe("#16352 phone portrait-393x852", () => {
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
     }
-    await page.screenshot({ path: path.join(ROOT, "artifacts/16352-gallery/after-cameratuner-presets__bryce-portrait.png") });
+    await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-portrait.png") });
   });
 });
