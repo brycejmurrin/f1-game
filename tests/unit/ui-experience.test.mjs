@@ -10,10 +10,10 @@ import { loadDom } from '../helpers/dom-vm.mjs';
 import { gameSource } from '../helpers/game-source.mjs';
 const code = fs.readFileSync(new URL('../../js/ui/experience.js', import.meta.url), 'utf8');
 const ctx = vm.createContext({}); loadDom(ctx); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
-test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
+// The Home doors over a mini DOM: UiExperience evaluated with the real mastery store and a stub coach.
+function bootDoors() {
   const dom = makeDom({ tagFor: id => id === 'practice-goal' ? 'select' : 'div' });
-  let selected = 'lap', opens = 0;
-  const coach = { paint() {}, practiceGoal: () => selected, setPracticeGoal(id) { selected = id; return true; } };
+  const coach = { goal: 'lap', paint() {}, practiceGoal: () => coach.goal, setPracticeGoal(id) { coach.goal = id; return true; } };
   const sandbox = { document: dom.document, MutationObserver: class { observe() {} },
     HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
     GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => 'on' },
@@ -24,6 +24,11 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
+  return { dom, coach, local };
+}
+test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
+  const { dom, coach, local } = bootDoors();
+  let opens = 0;
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   local.api.create(G, { coach, trackReady: () => true, openPractice: () => opens++ });
   const goal = dom.byId('practice-goal'), button = dom.byId('mb-practice');
@@ -34,17 +39,28 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   assert.equal(local.api.isPracticePick(), true);
   Object.assign(G, { timeTrial: true, player: { lap: 1 }, track: { def: { name: 'Monza' } } });
   assert.match(local.api.raceBrief(G).detail, /^PRACTICE · LAP 1 · VALID LAPS SAVED$/);
-  goal.value = 'corner'; goal.onchange(); assert.equal(selected, 'corner');
+  goal.value = 'corner'; goal.onchange(); assert.equal(coach.goal, 'corner');
   coach.setPracticeGoal('sector'); button.onclick(); assert.equal(goal.value, 'sector');
-  coach.setPracticeGoal('overtake'); button.onclick(); assert.equal(goal.value, 'free'); assert.equal(selected, 'free');
+  coach.setPracticeGoal('overtake'); button.onclick(); assert.equal(goal.value, 'free'); assert.equal(coach.goal, 'free');
   assert.equal(dom.byId('practice-brief').hidden, false);
   local.api.leavePracticePick();
   assert.equal(local.api.isPracticePick(), false);
   assert.equal(dom.byId('practice-brief').hidden, true, 'Daily or another door must drop the Practice Session plate');
   // #15541: the results sheet's PRACTICE THIS opens the same door without the title button.
   const before = opens; coach.setPracticeGoal('corner'); local.api.openPractice();
-  assert.equal(opens, before + 1); assert.equal(goal.value, 'corner'); assert.equal(selected, 'corner');
+  assert.equal(opens, before + 1); assert.equal(goal.value, 'corner'); assert.equal(coach.goal, 'corner');
   assert.equal(local.api.isPracticePick(), true); assert.equal(dom.byId('practice-brief').hidden, false);
+});
+test('WEEKLY CUP and EVENING RUN drop the practice choice, as the other title doors do (#16381 w1)', () => {
+  const { dom, coach, local } = bootDoors();
+  local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { coach, trackReady: () => true, openPractice() {} });
+  for (const id of ['mb-weekly', 'mb-evening', 'mb-tt', 'mb-race', 'mb-daily', 'mb-season', 'mb-career', 'mb-continue']) {
+    dom.byId('mb-practice').onclick();
+    assert.equal(local.api.isPracticePick(), true, 'precondition: a practice was chosen');
+    dom.dispatch(dom.byId(id), { type: 'click', bubbles: true });
+    assert.equal(local.api.isPracticePick(), false, id + ' must not open as PRACTICE');
+    assert.equal(dom.byId('practice-brief').hidden, true, id + ' takes the practice brief down');
+  }
 });
 test('pause context reads live classification and distinguishes online practice', () => {
   const p = {lap: 2}, G = { player:p, ranked:[{},p], track:{def:{name:'Monza'}}, session:'race', lapsTarget:12, practice:true, netPlay:{active:()=>true} };
@@ -691,6 +707,30 @@ test('WATCH and HIGHLIGHTS pause omit driving strategy copy, STRATEGY and RECOVE
   assert.equal(dom.byId('pm-strategy').hidden, false);
   assert.equal(dom.byId('pm-strategy').disabled, false);
   assert.match(Array.from(dom.byId('pm-race-context').children, el => el.textContent).join(' '), /AUTO will fit/);
+});
+test('#16458 m3: PRACTICE CHECKPOINTS says how to switch practice on while it can be, else repeats the coach', () => {
+  const dom = makeDom(), observers = [];
+  let can = true, state = 'Arming practice makes the rest of this session unscored and unlocks checkpoints and rewind.';
+  const sandbox = { document: dom.document,
+    MutationObserver: class { constructor(fn) { this.fn = fn; } observe(node) { observers.push([node, this.fn]); } },
+    HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
+    GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => 'on' },
+    AppearanceStudio: { scene: () => ({ mode: 'garage', motion: 'still' }), homeCamera: () => 'auto', onSceneChange() {} },
+    addEventListener() {} };
+  sandbox.window = sandbox;
+  sandbox.MasteryStore = { DRILLS: {}, needsRivals: () => false };
+  const local = vm.createContext(sandbox);
+  loadDom(local);
+  vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
+  const player = { lap: 2 }, G = { $: dom.byId, state: 'race', player, ranked: [player], track: { def: { name: 'Monza' } }, lapsTarget: 53, tyres: { on: () => false } };
+  // as DrivingCoach.paint(): ARM PRACTICE shows only while practice can be switched on
+  const coach = { paint() { dom.byId('pm-practice-arm').hidden = !can; dom.byId('pm-practice-state').textContent = state; }, practiceGoal: () => 'free' };
+  local.api.create(G, { coach, trackReady: () => true });
+  const refresh = observers.find(([node]) => node === dom.byId('pausemenu'))[1], hint = () => dom.byId('pm-checkpoint-state').textContent;
+  dom.byId('pausemenu').hidden = false; refresh();
+  assert.equal(hint(), 'To use these, open PRACTICE and press ARM PRACTICE. The rest of this session is then unscored.');
+  can = false;
+  for (state of ['Practice active. Laps and ghosts will not be saved.', 'Daily challenges score valid laps.']) { refresh(); assert.equal(hint(), state); }
 });
 test('pause LINE tile cycles the DRIVING LINE in-race, saves it like the RACE SETTINGS row and sits in the tray', () => {
   const dom = makeDom({ tagFor: id => id === 'practice-goal' ? 'select' : id === 'pm-checkpoint' ? 'details' : 'div' });

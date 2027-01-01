@@ -502,10 +502,11 @@ const CarDraw = (function () {
     let _decalTexTick = 0;
     // The LRU is bounded by BYTES as well as slots: a desktop player's hi-res atlas
     // is ~26.7 MB, a rival's half-tier one ~1.7 MB, and 36 slots of the former was
-    // up to ~960 MB of GPU while a garage browsed liveries. The live set (player
-    // hi-res + the field + photo mode's six) is ~110 MB, so 160 MB evicts only the
-    // browsed-away ones. A canvas with no numeric size counts 0 (tests, stubs).
-    const DECAL_TEX_BYTES_MAX = 160 * 1024 * 1024;
+    // up to ~960 MB of GPU while a garage browsed liveries. The live set must fit, or
+    // every car repaints every frame (#16448). Up to HIGH (player hi-res, 23 rivals, photo's
+    // six) it is ~110 MB: 160. ULTRA+ rivals are ~6.7 MB each: 180 MB, +2 parked previews: 196.
+    // Never on a phone. A canvas with no numeric size counts 0 (tests, stubs).
+    const maxB = () => (!LiveryTex.IS_PHONE && LiveryTex.liveryHiUsed?.() ? 196 : 160) << 20;   // MB
     const _decalTexBytes = {};   // key -> estimated GPU bytes (RGBA + mip chain)
     let _near = null;   // CarHero.nearAtlases (desktop EXTREME): the nearest rivals' 2048 atlases; 0 without CarHero
     const atlasBytes = (canvas) => canvas && canvas.width > 0 && canvas.height > 0
@@ -515,8 +516,8 @@ const CarDraw = (function () {
     function trimDecalCache(keep) {
       for (;;) {
         let bytes = _hi ? _hi.graveBytes() : 0;
-        for (let i = 0; i < _decalTexOrder.length; i++) bytes += _decalTexBytes[_decalTexOrder[i]] || 0;
-        if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= DECAL_TEX_BYTES_MAX + (_near ? _near.b : 0))) return;
+        for (const k of _decalTexOrder) bytes += _decalTexBytes[k] || 0;
+        if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= maxB() + (_near ? _near.b : 0))) return;
         let oi = -1, ot = Infinity;
         for (let i = 0; i < _decalTexOrder.length; i++) {
           if (_decalTexOrder[i] === keep) continue;
@@ -1540,9 +1541,11 @@ const CarDraw = (function () {
       for (let k = 0; k <= 9; k++) { d(getGearDigit(k), _rigFx); for (let j = 0; j < 3; j++) d(getSpeedDigit(k), _rigFx); }
       const ws = CockpitOpts.wheel();
       if (CockpitOpts.wheelHasScreen(ws)) for (let lit = 0; lit <= 9; lit++) d(getLedStrip(lit, ws), _rigFx);
-      d(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; d(getErsBar(), _rigFxA);
-      d(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; d(getOtLamp(true), _rigFxA);
-      for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; d(pin(CarMesh.getErsLight()), _ersLightOpts); }
+      // These and the flame at the cars' mirrored basis (#16427): at Z they primed pipelines no car uses, and the first BOOST drew its own.
+      const late = (mesh, opts) => d(mesh, opts, _primeMirror);
+      late(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; late(getErsBar(), _rigFxA);
+      late(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; late(getOtLamp(true), _rigFxA);
+      for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; late(pin(CarMesh.getErsLight()), _ersLightOpts); }
       if (CarMesh.primeWheelExtras) { CarMesh.primeWheelExtras(Z); n += 9; }
       if (ws === "retro" && CarMesh.primeRetroDigits) { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
@@ -1583,7 +1586,7 @@ const CarDraw = (function () {
             _ringOpts.emissive = 1;
             for (const a of [0.5, 1]) { _ringOpts.alpha = a; for (let k = 0; k < 4; k++) d(getBrakeRing(), _ringOpts); }
           }
-          _flameOpts.alpha = 0.5; d(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
+          _flameOpts.alpha = 0.5; late(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
           // Rear-light set and mirror lamps, once per car as game.js draws them (#6665: geometry #494-#496, built and
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;

@@ -1134,8 +1134,14 @@ test("B14: a texture .value swapped between render() calls is the one bound by t
   const next = new THREE.DataArrayTexture(new Uint8Array(17 * 4), 1, 1, 17); next.needsUpdate = true;
   lit.setMaterialMaps({ albedo: next });
   frame();
-  const fresh = bound.filter((x) => !before.has(x));
-  assert.ok(fresh.length >= 1, "the swapped material array is bound in the next render");
+  const afterAlbedo = new Set(bound);
+  const freshA = bound.filter((x) => !before.has(x));
+  assert.ok(freshA.length >= 1, "the swapped albedo array is bound in the next render");
+  const nextN = new THREE.DataArrayTexture(new Uint8Array(17 * 4), 1, 1, 17); nextN.needsUpdate = true;
+  lit.setMaterialMaps({ normal: nextN });
+  frame();
+  const freshN = bound.filter((x) => !afterAlbedo.has(x));
+  assert.ok(freshN.length >= 1, "the swapped normal array is bound in the next render");
   assert.ok(fg.counts.texImage3D || fg.counts.texStorage3D || fg.counts.texSubImage3D, "and uploaded");
 });
 

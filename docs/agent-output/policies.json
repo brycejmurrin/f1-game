@@ -36,21 +36,6 @@
       "presentation": "shared-levels",
       "preserve": "Literal argv, no command-argument persistence, no implicit timeout, child cancellation ownership, separate stream retention, --read cursor/limits, full-mode compatibility."
     },
-    "tools/agent/assess-shepherd.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/agent/build-f1-dev-tools.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/agent/hunter-state.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
     "tools/agent/output.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -60,11 +45,6 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Child stdio choice and original exit/signal, timeout and cleanup outcomes."
-    },
-    "tools/android/check-firetv.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
     },
     "tools/assets/gltf-check.mjs": {
       "action": "keep-native",
@@ -156,26 +136,6 @@
       "presentation": "shared-levels",
       "preserve": "Generated fitted-zone/source output when requested, original photo provenance and exact mappings."
     },
-    "tools/car/lib/carview-capture.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/car/lib/customization-plan.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/car/lib/fit-checks.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/car/lib/fit-geom.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/car/livery-contrast.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -216,230 +176,35 @@
       "presentation": "native",
       "preserve": "DOM controls, canvas display, generated markers and visible error messages."
     },
-    "tools/check/ai-band.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-field.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-human.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-line.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-pace.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-solo.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/corner-speeds.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-spread.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
     "tools/check/ai-race.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Native exit status, stdout/stderr distinction, JSON schema and exact machine-mode bytes; units, thresholds, warnings and unavailable/skipped evidence. Child inherited stdout/stderr and child exit status must remain accessible."
-    },
-    "tools/check/ai-ratings.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-strategy-census.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/ai-stuck.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
     },
     "tools/check/ai-tactics-ab.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Before/after AI racecraft A/B: runs ai-tactics on N circuits x seeds, saves a baseline, and prints the median deltas of contact, swap-backs, lap-1 bunching, att"
     },
-    "tools/check/ai-tactics.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/audio-test.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/autopilot-matrix.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/bloat-scan.mjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/check/boot-wall.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: eagerScriptsOf / wallNow / wallAt boot-wall counts (scripts, raw bytes, stripped code bytes) for the eager* tree ratchets; CLI prints one JSON line, or with --growth [--days=N] the wall's change over N days (the weekly report)"
-    },
-    "tools/check/brake-cue-calibrate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/car-field-writes.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/check-gctx.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/check-js-types.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/check-physics.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/class-usage.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
     },
     "tools/check/compound-rule-probe.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Two-compound rule probe (VM): real tyre wear, a race of N laps, optionally a second compound fitted, finishRace(), then the DSQ / penalty lines and the player's"
     },
-    "tools/check/cross-file-paths.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/defend-duel.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/destructure-usage.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
     "tools/check/determinism-bisect.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Exit 0 on match, 1 on unexpected divergence; first-divergent step and field names; --json machine result."
     },
-    "tools/check/doctor.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/dup-functions.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/dup-keys.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/episode-diff.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/evaluate-scope-lint.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/extract-module.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/font-digits.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/g-owners.json": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/html-sink-lint.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/check/i18n-lint.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Native exit status, locale/key and source locations, placeholder/plural failures, missing-key coverage and length warnings, guard parse errors and stale allow entries; retain exact --json evidence."
-    },
-    "tools/check/lifecycle-census.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/lockup-bench.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/lod-kinds.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/merge-hygiene.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/occlusion-estimate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/offline-precache-check.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
     },
     "tools/check/physics-ab-sweep.mjs": {
       "action": "keep-native",
@@ -451,55 +216,10 @@
       "presentation": "native",
       "preserve": "Native exit status, stdout/stderr distinction, JSON schema and exact machine-mode bytes; units, thresholds, warnings and unavailable/skipped evidence. Artifact special-number encoding and determinism."
     },
-    "tools/check/physics-tune-sweep.mjs": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/player-dyn.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/quali-calibrate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/quick-validate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/ratchets.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/reject-lint.mjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/check/route-subset.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Routing A/B subset: copies the named skills' phone.json rows plus their `near` neighbours into scratch/route-prompts.json."
-    },
-    "tools/check/scan-globals.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/shader-validate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/shell-ids.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
     },
     "tools/check/skill-budget.mjs": {
       "action": "keep-native",
@@ -511,35 +231,10 @@
       "presentation": "native",
       "preserve": "Skills audit: missing tools/ paths on node/bash lines and bare backticked script basenames."
     },
-    "tools/check/skill-routing-eval.py": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/check/tolerance-diff.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
     "tools/check/track-oracle.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Native exit status, stdout/stderr distinction, JSON schema and exact machine-mode bytes; units, thresholds, warnings and unavailable/skipped evidence. Artifact special-number encoding and determinism."
-    },
-    "tools/check/tree-counts.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/trim-comments.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/check/twin-fidelity.mjs": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
     },
     "tools/check/vm-filename-lint.mjs": {
       "action": "keep-native",
@@ -551,11 +246,6 @@
       "presentation": "native",
       "preserve": "VM loader hunt: tests/helpers + tests/unit files that name a js/ file, and whether each mentions the missing global."
     },
-    "tools/check/vm-portable.mjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/check/vstd-lint.mjs": {
       "action": "page-results",
       "presentation": "shared-levels",
@@ -566,11 +256,6 @@
       "presentation": "native",
       "preserve": "Native exit status, stdout/stderr distinction, JSON schema and exact machine-mode bytes; units, thresholds, warnings and unavailable/skipped evidence. Report-only CLI always exits 0; do not reinterpret findings as a failed gate."
     },
-    "tools/check/workflow-lint.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
     "tools/ci/apt-cached-install.sh": {
       "action": "protocol-only",
       "presentation": "native",
@@ -580,6 +265,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Declared/live distinction; capture-harness exemptions; swallowed rejections and parse errors"
+    },
+    "tools/ci/auto-sync.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
     },
     "tools/ci/base-green.sh": {
       "action": "protocol-only",
@@ -606,15 +296,15 @@
       "presentation": "native",
       "preserve": "the one `= board-log appended|unchanged|dry-run` line and any refusal; exit 0 written, unchanged or dry-run, 1 usage or refused, 3 API error"
     },
-    "tools/ci/bot-pr-body.mjs": {
-      "action": "protocol-only",
-      "presentation": "native",
-      "preserve": "The PR body verbatim: the Plan the merge gate parses, the land item last"
-    },
     "tools/ci/boot-pack.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "tip, ahead/behind, dirty tree, issue body, last 5 claim comments, optional PR files, pick-tests preview, skill and rule paths, PR-body reminder; exit 2 usage, 3 cannot judge"
+    },
+    "tools/ci/bot-pr-body.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "The PR body verbatim: the Plan the merge gate parses, the land item last"
     },
     "tools/ci/branch-audit.mjs": {
       "action": "artifact-first",
@@ -655,76 +345,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Every DEAD child and every PARK/RELAUNCH/NONE row with its cause and reset; exit 1 when a PR has a dead owner; read-only"
-    },
-    "tools/ci/gfx-shard.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the [gfx-shard] piece line (spec count, measured seconds of every piece), then run-playwright.mjs output and exit code; --print lists the piece's specs; usage exit 2"
-    },
-    "tools/ci/gh-body.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "each changed body line as `- was` / `+ now`, the refusal with every candidate line on 0 or 2+ matches, the #n updated line; --print dumps the current body; exit 0 written or dry-run, 1 refused, 3 API error"
-    },
-    "tools/ci/gh-post.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the posted comment URL (or the --dry-run body) and any refusal line; exit 0 posted, 1 refused, 3 API error"
-    },
-    "tools/ci/lib/arg-hint.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Library: editDistance / suggestFlag / formatUnknownArgument / usageLine for unknown CLI flags; no CLI output"
-    },
-    "tools/ci/lib/write-guard.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Library: OWNER_ONLY_LABELS, bodyRefusal / labelRefusal, withFooter, parseArgs, sessionOwner for the PR write CLIs; no CLI output"
-    },
-    "tools/ci/codex-admission.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the written launch's row, the refusal line verbatim, the UNKNOWN line with its --txn command, status rows and notes then = codex-admission status: N open at <tip>, --json whole; exit 0, 1 refused, 3 git error or unknown outcome"
-    },
-    "tools/ci/codex-launch.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "one line per act (claimed URL, launched task URL, released), the refusal line verbatim, every call line under --dry-run, one line per task/claim then = codex-launch --status tally; exit 0, 1 refused, 3 gh or codex error"
-    },
-    "tools/ci/open-pr.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "one line per act (opened or already-open PR, lane label, claim comment, claimed label), the stand-down refusal and the PR URL last; exit 0, 1 refused, 3 API error"
-    },
-    "tools/ci/orch-cycle.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One ### <step> exit=<code> <secs>s header per step with only its act lines (full output in <dir>/<step>.log), then one = orch-cycle tally; exit 3 when a step failed or timed out"
-    },
-    "tools/ci/orch-launch.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one ARCHIVE line of UNOWNED/finished session ids then one = orch-launch archive tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result; prep adds REG-MISSING / +REG / REG-PROTECTED lines before an issue's PREP line"
-    },
-    "tools/ci/owned-registration.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One +REG line per registration path (hand or generated) a NEW tool or test file in OWNED needs, one REG-PROTECTED line per PROTECTED path, then one = owned-registration tally; --json prints the whole result"
-    },
-    "tools/ci/orch-restore.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One = orch-restore line naming every file written; each warning (no --sessions, missing comment, mirror over 8 KB); read-only on GitHub"
-    },
-    "tools/ci/orch-successor.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One ```text paste block (ROLE, HAND-OFF, LINEAGE, CARRY, GRANTS, NEVER) or --json; read-only on GitHub; exit 3 when no block"
-    },
-    "tools/ci/status-board.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One summary line naming the written board.html; read-only on GitHub; exit 2 without state.json"
     },
     "tools/ci/ci-coverage.mjs": {
       "action": "targeted-summary",
@@ -781,6 +401,16 @@
       "presentation": "native",
       "preserve": "every offending line verbatim (PR, line number, keyword ref, quoted body line) and the = closing-refs verdict; exit 1 on a ref that would close an open PR, 3 when it cannot judge"
     },
+    "tools/ci/codex-admission.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the written launch's row, the refusal line verbatim, the UNKNOWN line with its --txn command, status rows and notes then = codex-admission status: N open at <tip>, --json whole; exit 0, 1 refused, 3 git error or unknown outcome"
+    },
+    "tools/ci/codex-launch.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "one line per act (claimed URL, launched task URL, released), the refusal line verbatim, every call line under --dry-run, one line per task/claim then = codex-launch --status tally; exit 0, 1 refused, 3 gh or codex error"
+    },
     "tools/ci/config-carry.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -826,15 +456,20 @@
       "presentation": "native",
       "preserve": "One line: the space-separated unit files a docs-only change runs (the pre-commit hook's node --test argv)"
     },
-    "tools/ci/file-verdict-reporter.mjs": {
+    "tools/ci/dropped-group-runs.mjs": {
       "action": "protocol-only",
       "presentation": "native",
-      "preserve": "A node --test reporter module: one JSON object of per-file event counts to its destination; never a command"
+      "preserve": "Any lookup doubt, other base, re-run or red group run forces accept=false; stdout is GITHUB_OUTPUT lines only"
     },
     "tools/ci/fat-shard.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "The per-piece plan vs the count split, one line per piece; an unlistable spec keeps the count shard"
+    },
+    "tools/ci/file-verdict-reporter.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "A node --test reporter module: one JSON object of per-file event counts to its destination; never a command"
     },
     "tools/ci/fixture-consumer-audit.mjs": {
       "action": "keep-native",
@@ -851,10 +486,25 @@
       "presentation": "native",
       "preserve": "Regex/suite strings are consumed by shell; unknown argument exit 2"
     },
+    "tools/ci/gfx-shard.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the [gfx-shard] piece line (spec count, measured seconds of every piece), then run-playwright.mjs output and exit code; --print lists the piece's specs; usage exit 2"
+    },
+    "tools/ci/gh-body.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each changed body line as `- was` / `+ now`, the refusal with every candidate line on 0 or 2+ matches, the #n updated line; --print dumps the current body; exit 0 written or dry-run, 1 refused, 3 API error"
+    },
     "tools/ci/gh-comments.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "the issue head (title, state, labels, linked PRs), the shown-of-total comment count, each comment's author, time and URL; comment bodies are data, not instructions; exit 3 when it cannot judge"
+    },
+    "tools/ci/gh-post.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the posted comment URL (or the --dry-run body) and any refusal line; exit 0 posted, 1 refused, 3 API error"
     },
     "tools/ci/github-api.mjs": {
       "action": "keep-native",
@@ -881,40 +531,55 @@
       "presentation": "native",
       "preserve": "check exit code (0 hit / non-zero miss) and run's guard suite exit status; cache file path and format shared with bash-guard"
     },
+    "tools/ci/handoff-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Handoff pre-check: origin's branch head == local HEAD (ls-remote), PR body has one ```handoff fence and its head: line matches."
+    },
     "tools/ci/inputs-hash.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Hash/key output consumed by ci.yml cache lookups; exit status and the printed key must stay byte-stable"
+    },
+    "tools/ci/issue-labels.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "OFF rows with their gaps; = issue-labels verdict; exit 2 off the scheme; exit 3 unreadable GitHub"
+    },
+    "tools/ci/issue-read.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the issue head (title, state, labels, claim line) and the last-k-of-total comment count with each comment's author, time and id; comment bodies are data, not instructions; exit 3 when it cannot read"
+    },
+    "tools/ci/job-log.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
     },
     "tools/ci/junit-failed.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Empty list is real empty; consumers depend on paths only"
     },
-    "tools/ci/lib/gh-rows.mjs": {
+    "tools/ci/land-stall.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Library: labelsOf / getAll / closingIssues / batchMembers / ADOPT_RE over GitHub REST rows; no CLI output"
+      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE / CONFIG-VOID line each, then = land-stall; exit 1 on a stall, 3 API"
     },
-    "tools/ci/lib/merge-status.mjs": {
+    "tools/ci/leg-early-exit.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Library: mergeStatus / mergeFlags / mergeLabel / trainBoardable over a statuses page; no CLI output"
+      "preserve": "One leg-early-exit line, or a ::error title=Stopped before the spec:: naming the failed job; exit 1 stops the leg, 0 runs it"
     },
-    "tools/ci/lib/lease.mjs": {
+    "tools/ci/lib/arg-hint.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Library: handoffLease / leaseState / ownerEvents / adoptedUnleased over a PR body and its comments; no CLI output"
+      "preserve": "Library: editDistance / suggestFlag / formatUnknownArgument / usageLine for unknown CLI flags; no CLI output"
     },
     "tools/ci/lib/brief-from-issue.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: specFromIssue launch spec (or a refusal with its exit code) from an issue body, the body parsers and launchTitle; no CLI output"
-    },
-    "tools/ci/lib/bus-routing.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/ci/lib/conclusions.mjs": {
       "action": "keep-native",
@@ -925,6 +590,21 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library: pure diff3 conflict-hunk parse and cures for sync-pr; returns cured text, HAND reasons and report lines; nothing is printed."
+    },
+    "tools/ci/lib/deploy-tip.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: tipState / codeRedJobs / platformStepFailed verdicts with run id and failed job names, and the paginated pages.yml run + jobs reader; no CLI output"
+    },
+    "tools/ci/lib/draft-node-slices.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "ci.yml plan filter: GITHUB_OUTPUT key=value lines (slices, any_node) for a draft's vm rows; no human output"
+    },
+    "tools/ci/lib/gh-rows.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: labelsOf / getAll / closingIssues / batchMembers / ADOPT_RE over GitHub REST rows; no CLI output"
     },
     "tools/ci/lib/github-fetch.mjs": {
       "action": "no-direct-output",
@@ -951,10 +631,15 @@
       "presentation": "native",
       "preserve": "Land post reads one verified terminal conclusion on stdout or no output for unmatched or pending evidence; read errors remain nonzero with stderr."
     },
-    "tools/ci/lib/deploy-tip.mjs": {
+    "tools/ci/lib/lease.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Library: tipState / codeRedJobs / platformStepFailed verdicts with run id and failed job names, and the paginated pages.yml run + jobs reader; no CLI output"
+      "preserve": "Library: handoffLease / leaseState / ownerEvents / adoptedUnleased over a PR body and its comments; no CLI output"
+    },
+    "tools/ci/lib/merge-status.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: mergeStatus / mergeFlags / mergeLabel / trainBoardable over a statuses page; no CLI output"
     },
     "tools/ci/lib/node-floor.mjs": {
       "action": "keep-native",
@@ -971,11 +656,6 @@
       "presentation": "native",
       "preserve": "Library: resolveRole / findEnvLiterals / parseOrchestratorBlocks problems / reapActs disable lines for brief.mjs role and reap; no CLI output"
     },
-    "tools/ci/lib/draft-node-slices.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "ci.yml plan filter: GITHUB_OUTPUT key=value lines (slices, any_node) for a draft's vm rows; no human output"
-    },
     "tools/ci/lib/tip-gate.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -991,15 +671,10 @@
       "presentation": "native",
       "preserve": "Library: extractPage / parseJson / kindOf / bodyOf / runtimeSessionId / byTypeOf / maxByType for session-transcript, transcript-digest and retro-stats; no CLI output"
     },
-    "tools/ci/land-stall.mjs": {
+    "tools/ci/lib/write-guard.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE / CONFIG-VOID line each, then = land-stall; exit 1 on a stall, 3 API"
-    },
-    "tools/ci/leg-early-exit.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One leg-early-exit line, or a ::error title=Stopped before the spec:: naming the failed job; exit 1 stops the leg, 0 runs it"
+      "preserve": "Library: OWNER_ONLY_LABELS, bodyRefusal / labelRefusal, withFooter, parseArgs, sessionOwner for the PR write CLIs; no CLI output"
     },
     "tools/ci/live-run-check.mjs": {
       "action": "keep-native",
@@ -1035,6 +710,36 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Fail-safe all; skipped reasons; circuit-scoped plan versus execution"
+    },
+    "tools/ci/open-pr.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "one line per act (opened or already-open PR, lane label, claim comment, claimed label), the stand-down refusal and the PR URL last; exit 0, 1 refused, 3 API error"
+    },
+    "tools/ci/orch-cycle.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One ### <step> exit=<code> <secs>s header per step with only its act lines (full output in <dir>/<step>.log), then one = orch-cycle tally; exit 3 when a step failed or timed out"
+    },
+    "tools/ci/orch-launch.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one ARCHIVE line of UNOWNED/finished session ids then one = orch-launch archive tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result; prep adds REG-MISSING / +REG / REG-PROTECTED lines before an issue's PREP line"
+    },
+    "tools/ci/orch-restore.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One = orch-restore line naming every file written; each warning (no --sessions, missing comment, mirror over 8 KB); read-only on GitHub"
+    },
+    "tools/ci/orch-successor.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One ```text paste block (ROLE, HAND-OFF, LINEAGE, CARRY, GRANTS, NEVER) or --json; read-only on GitHub; exit 3 when no block"
+    },
+    "tools/ci/owned-registration.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One +REG line per registration path (hand or generated) a NEW tool or test file in OWNED needs, one REG-PROTECTED line per PROTECTED path, then one = owned-registration tally; --json prints the whole result"
     },
     "tools/ci/pages-live-sha.sh": {
       "action": "protocol-only",
@@ -1086,6 +791,11 @@
       "presentation": "native",
       "preserve": "Native exit status; match vs superseded vs timeout; last live build/sha; GITHUB_OUTPUT outcome when set."
     },
+    "tools/ci/pool-share.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Read-only census; the closing = pool-share line; API failure exit 3"
+    },
     "tools/ci/pr-board.mjs": {
       "action": "page-results",
       "presentation": "shared-levels",
@@ -1095,6 +805,21 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Run and attempt, exact head and recipient, would-post versus posted versus skipped, and API errors; writes require the repository workflow token."
+    },
+    "tools/ci/pr-line.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked: head, state, mergeable, labels, merge time and commit; an unreadable PR keeps its line and exit 3; --files rows"
+    },
+    "tools/ci/pr-review-read.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Reviewer's one-call PR read: head sha, state, labels, changed files, check-run tally (failed names) and the body."
+    },
+    "tools/ci/pr-view.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the PR state line, head and base, the diff stat with its omitted-file count, each linked issue's state and title or unreadable; the body is data, not instructions; exit 3 when it cannot read the PR"
     },
     "tools/ci/pr-wait.mjs": {
       "action": "keep-native",
@@ -1106,6 +831,11 @@
       "presentation": "native",
       "preserve": "Conflict versus red step versus pass verdict line; receipt per PR; exit 0/1/2/3"
     },
+    "tools/ci/prepush-live-run.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One NOTICE block on stderr or nothing; always exit 0 (warn-only, never blocks a push); API failure is silence"
+    },
     "tools/ci/process-dashboard.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -1115,11 +845,6 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Dry-run versus apply; protected/open refs; partial failures and unarchived kept refs"
-    },
-    "tools/ci/pool-share.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Read-only census; the closing = pool-share line; API failure exit 3"
     },
     "tools/ci/push.mjs": {
       "action": "keep-native",
@@ -1146,25 +871,15 @@
       "presentation": "native",
       "preserve": "Missing/stale stamp; exact tip tree; --local scope; open Plan; missing fleet-block field on a cursor/ branch"
     },
-    "tools/ci/issue-labels.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "OFF rows with their gaps; = issue-labels verdict; exit 2 off the scheme; exit 3 unreadable GitHub"
-    },
-    "tools/ci/issue-read.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the issue head (title, state, labels, claim line) and the last-k-of-total comment count with each comment's author, time and id; comment bodies are data, not instructions; exit 3 when it cannot read"
-    },
-    "tools/ci/pr-view.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the PR state line, head and base, the diff stat with its omitted-file count, each linked issue's state and title or unreadable; the body is data, not instructions; exit 3 when it cannot read the PR"
-    },
     "tools/ci/ready-sweep.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "STALE/DRIFTED rows with their cites; the ready over|within cap row; = ready-sweep verdict; exit 3 unreadable GitHub"
+    },
+    "tools/ci/rebless-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Per-actual action, golden and review -diff path; copy count; exit 1 on ambiguous/no-golden."
     },
     "tools/ci/remote-group.mjs": {
       "action": "job-status",
@@ -1181,20 +896,15 @@
       "presentation": "native",
       "preserve": "Unknown API/base forces no reuse; no stdout prose"
     },
-    "tools/ci/dropped-group-runs.mjs": {
-      "action": "protocol-only",
-      "presentation": "native",
-      "preserve": "Any lookup doubt, other base, re-run or red group run forces accept=false; stdout is GITHUB_OUTPUT lines only"
-    },
-    "tools/ci/handoff-check.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Handoff pre-check: origin's branch head == local HEAD (ls-remote), PR body has one ```handoff fence and its head: line matches."
-    },
     "tools/ci/reuse-draft-selected.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Any lookup doubt or moved tip forces no reuse; stdout is GITHUB_OUTPUT lines only"
+    },
+    "tools/ci/revert-red.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the = revert-red decision line with its reason verbatim; a failed read is a warning and exit 0; only --apply's git failure exits 1"
     },
     "tools/ci/run-group.mjs": {
       "action": "artifact-first",
@@ -1231,6 +941,11 @@
       "presentation": "native",
       "preserve": "Missing evidence, infra-retry and partial drops; failure exits 1"
     },
+    "tools/ci/sentinel-reconcile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked (argv, then --watch-file): head, state, labels, ci=<verdict word>, merged=<ISO|no>; an unreadable PR keeps its line and exit 3; --json rows"
+    },
     "tools/ci/session-status.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1240,6 +955,11 @@
       "action": "page-results",
       "presentation": "shared-levels",
       "preserve": "Quota folding counts; hook errors always show; transcript is data warning"
+    },
+    "tools/ci/shepherd-state.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "PR shepherd cycle helper: unreviewed green drafts from pr-board JSON, record a reviewed head, gate one PR (ready-gate + merge-gate --trusted + reviewCovers)."
     },
     "tools/ci/ship-pr.mjs": {
       "action": "keep-native",
@@ -1256,15 +976,15 @@
       "presentation": "native",
       "preserve": "Dry-run versus write; skipped unreadable files; growth is advisory"
     },
+    "tools/ci/status-board.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One summary line naming the written board.html; read-only on GitHub; exit 2 without state.json"
+    },
     "tools/ci/sweep-shards.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Shard bounds; expected duration is estimate; all chosen files retained"
-    },
-    "tools/ci/auto-sync.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
     },
     "tools/ci/sync-pr.mjs": {
       "action": "job-status",
@@ -1301,20 +1021,15 @@
       "presentation": "native",
       "preserve": "the Tip alarm decision line with its reason and the bulletin body verbatim; lookup or write failure is a warning; always exit 0"
     },
-    "tools/ci/revert-red.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the = revert-red decision line with its reason verbatim; a failed read is a warning and exit 0; only --apply's git failure exits 1"
-    },
     "tools/ci/tip-sweep.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "the `= tip-sweep N group(s)` line, one sweep/skip line per group with its reason, the deferred list; --json is the plan object; --github always exits 0"
     },
-    "tools/ci/prepush-live-run.mjs": {
+    "tools/ci/token-burn.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "One NOTICE block on stderr or nothing; always exit 0 (warn-only, never blocks a push); API failure is silence"
+      "preserve": "the `= token-burn` header line (runs, logs read, skipped, without the line), the hourly table, the per-event step table labelled ESTIMATE and its `!` error lines; --json is the report object; a list or log read failure is exit 3"
     },
     "tools/ci/tooling-fast-select.mjs": {
       "action": "keep-native",
@@ -1351,50 +1066,20 @@
       "presentation": "native",
       "preserve": "The = transcript-digest summary line with its unread count; each = leak line naming the file and patterns; exit 3 on a leak (nothing written); usage errors exit 2"
     },
-    "tools/ci/sentinel-reconcile.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One PR line per number in the order asked (argv, then --watch-file): head, state, labels, ci=<verdict word>, merged=<ISO|no>; an unreadable PR keeps its line and exit 3; --json rows"
-    },
-    "tools/ci/pr-line.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "One PR line per number in the order asked: head, state, mergeable, labels, merge time and commit; an unreadable PR keeps its line and exit 3; --files rows"
-    },
-    "tools/ci/token-burn.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "the `= token-burn` header line (runs, logs read, skipped, without the line), the hourly table, the per-event step table labelled ESTIMATE and its `!` error lines; --json is the report object; a list or log read failure is exit 3"
-    },
-    "tools/ci/job-log.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
-    },
-    "tools/ci/pr-review-read.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Reviewer's one-call PR read: head sha, state, labels, changed files, check-run tally (failed names) and the body."
-    },
-    "tools/ci/rebless-baseline.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Per-actual action, golden and review -diff path; copy count; exit 1 on ambiguous/no-golden."
-    },
-    "tools/ci/shepherd-state.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "PR shepherd cycle helper: unreviewed green drafts from pr-board JSON, record a reviewed head, gate one PR (ready-gate + merge-gate --trusted + reviewCovers)."
+    "tools/ci/twinned-specs.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "VM coverage is test-for-test; drift exit remains 1"
     },
     "tools/ci/unowned-check.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One line per PR (#<n> head sha, draft, labels, non-plain config paths only) then one = unowned-check tally; read-only gh api REST; exit 3 when a PR cannot be read"
     },
-    "tools/ci/twinned-specs.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "VM coverage is test-for-test; drift exit remains 1"
+    "tools/ci/unit-entry.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "The entry file tooling-fast hands node --test for each unit file (APEX_UNIT_FILE); TAP on stdout, never a command"
     },
     "tools/ci/vendor-doctor.mjs": {
       "action": "keep-native",
@@ -1406,11 +1091,6 @@
       "presentation": "native",
       "preserve": "Source and selected-file fingerprints, log identity, historical verdict versus current/stale/unknown applicability; advisory evidence, never permission."
     },
-    "tools/ci/verify-paths.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "OK or MISSING (did you mean) per path, path:line accepted, optional index.html script index; exit 1 when any path is MISSING"
-    },
     "tools/ci/verify-change.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -1420,6 +1100,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "checked entries and errors; base URL/runtime root; non-ok exits 1, missing URL exits 2"
+    },
+    "tools/ci/verify-paths.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "OK or MISSING (did you mean) per path, path:line accepted, optional index.html script index; exit 1 when any path is MISSING"
     },
     "tools/ci/wait-for.mjs": {
       "action": "keep-native",
@@ -1436,45 +1121,10 @@
       "presentation": "native",
       "preserve": "Worker message protocol and code/map bytes, task error provenance, bounded thread lifecycle and cleanup; imported helper and worker only."
     },
-    "tools/desktop/minify.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/desktop/pack-dry-run.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/desktop/stage-files.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/desktop/stage.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/docs/gen-agent-index.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/docs/gen-coverage-table.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
     "tools/docs/hunt-note.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Note markdown or the written path; refuses overwrite."
-    },
-    "tools/docs/knowledge-gc.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
     },
     "tools/docs/remeasure-alert.mjs": {
       "action": "keep-native",
@@ -1495,11 +1145,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Dependency failures and repair commands, process identity and lifecycle state; process presence is not native chat readiness."
-    },
-    "tools/env/cloud-agent-install.sh": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c9"
     },
     "tools/env/codex-cloud-gateway.py": {
       "action": "keep-native",
@@ -1536,315 +1181,40 @@
       "presentation": "native",
       "preserve": "Folder id and URL lines, one OK line per uploaded file, Drive error status, failure exits; never the token."
     },
-    "tools/env/ensure-mcp-ready.sh": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/env/install-blender.sh": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/env/install-browsers.sh": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c9"
-    },
-    "tools/env/install-lint-bins.sh": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c9"
-    },
-    "tools/env/mirror-skills.sh": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
     "tools/env/with-subreaper.py": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Foreground command arguments, standard streams, exit status and termination signal."
-    },
-    "tools/garage-angles-fetch.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/garage/arrival-poses.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
     },
     "tools/garage/arrival-snap.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Garage arrival snap check (Node VM): samples GarageArrival poses per dir x angle and flags a final step (last stepped pose -> finish pose) far larger than the c"
     },
-    "tools/garage/author-crew-motion.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/garage/author-departure.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/assets.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/bake-elevation.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/bake-flyby.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/blender/assemble-entrance-camera.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/gen/blender/crew-actions.json": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Crew action IDs, lead sides, channel order and normalized motion samples."
-    },
-    "tools/gen/blender/crew-body.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/crew-choreo.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage-camera-rigs.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage-entrance-camera.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage-entrance.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage-light-cues.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage-previz.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/gen/blender/garage_entrance_camera_export.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
     },
     "tools/gen/bundle-shell.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library for tools/desktop/stage.mjs: no stdout of its own; build refusals are thrown Error messages naming the file."
     },
-    "tools/gen/compress-audio.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/ensure-built.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/garage-defaults.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-arch-table.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-changelog.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-circuit-meta.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-roster.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-codex-agents.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-cursor-agents.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-cursor-rules.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-flags-table.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-hooks-table.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-ladder-figures.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
     "tools/gen/gen-lib.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Caller-visible stdout status, 160-character differing-line excerpts, --check failure=1, argument error=2, and written bytes."
-    },
-    "tools/gen/gen-locales.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-output-surface.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-mcp-configs.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-quali-calib.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-shell.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-slider-doc.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-test-groups.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/gen-tools-readme.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/import-models.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/move-tree.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/gen/new-kind.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/gen/settings-defaults.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
     },
     "tools/gen/targets.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Every generated path, delimiters, JSON array shape and successful exit."
     },
-    "tools/gen/title-art.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/track-stills.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/trees/bake-trees.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/trees/caps.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/gen/trees/install-trees.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/vendor-three.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/voice-audition.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
     "tools/gen/voice-corpus.json": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Phrase keys, speaker collections and ordering."
-    },
-    "tools/gen/voice-corpus.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/gen/voicepack.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
     },
     "tools/gfx/batch-visible-probe.mjs": {
       "action": "targeted-summary",
@@ -1906,11 +1276,6 @@
       "presentation": "native",
       "preserve": "MB units, actual mobile/desktop workload and optional --json destination; do not suppress the largest allocations."
     },
-    "tools/gfx/gpu-mem-webgpu.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/gfx/knob-ab.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1925,11 +1290,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "= mem-census line, raw JSONL/heap snapshots and max-growth limit semantics."
-    },
-    "tools/gfx/mem-cycles-lib.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/gfx/pass-census-lib.mjs": {
       "action": "keep-native",
@@ -1976,36 +1336,6 @@
       "presentation": "native",
       "preserve": "Real Dawn versus static validation, frame count and failure count/exit."
     },
-    "tools/hooks/hook-path.py": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/hooks/readonly-bash.sh": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/hooks/scratch-md-only.sh": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/hooks/surveyor-scope.sh": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/ai-ratings-math.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/browser-workers.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/lib/bryce-phone.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2016,130 +1346,20 @@
       "presentation": "native",
       "preserve": "Library: overCaps / lowerCaps return rows; the audits that call them own all printing."
     },
-    "tools/lib/census-entry.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/census-hooks.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/centreline-kinks.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/changed-files.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/lib/chromium-path.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Single-line executable/cache protocol, flavor validation and exit status."
-    },
-    "tools/lib/circuit-features.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/circuit-scope.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/cli-args.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/lib/cursor-account-key.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Returns env names and keys to callers; never prints a value"
     },
-    "tools/lib/conflict-cure.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/css-source.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/cursor-transcript.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/custom-survey-locations.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/deploy-status.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/flicker-metric.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/flyby-audit.cjs": {
+    "tools/lib/function-crossings.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/lib/frame-fleet.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/frame-math.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/game-vm-pool.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/lib/geo-trace.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/game-vm.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c4"
-    },
-    "tools/lib/gate-receipt.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/generated-paths.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/gh-cli.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/git-run.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
+      "preserve": "Ranks a file's top-level functions by boundary crossings (outer names used + outside references), for `extract-module.mjs --rank`."
     },
     "tools/lib/harness-receipts.mjs": {
       "action": "no-direct-output",
@@ -2151,285 +1371,40 @@
       "presentation": "native",
       "preserve": "Dead DISPLAY warning, injectable logger, teardown and launch handle contracts."
     },
-    "tools/lib/hud-geometry.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/hud-survey-matrix.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/impact-map.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/frontmatter.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/function-crossings.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Ranks a file's top-level functions by boundary crossings (outer names used + outside references), for `extract-module.mjs --rank`."
-    },
-    "tools/lib/is-main.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/lib/junit.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: testcases / normaliseSpec / unescapeXml / attr / testcaseCount over Playwright junit XML; no CLI output"
-    },
-    "tools/lib/stats.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/walk-source.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/js-strip.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/lint-bins.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/lib/lint-cache.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: cachedResult / linterVersion / cacheRoot, a content-sha-keyed disk cache of linter results; no CLI output"
     },
-    "tools/lib/mem-census.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/node-compile-cache.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/output-paths.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/over-road-scan.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/pack-assets.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/lib/paint-floor.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library: raw painted boxes, the paint block, its one-line summary and the ceiling failures are returned, never printed."
-    },
-    "tools/lib/pr-snapshot.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/presentation.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/proc-stat-reader.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/process-tree.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/proxy-fetch.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/reaper.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/repo.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/road-position-checks.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/run-pid.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/screenshot-gallery.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/session-contracts.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/lib/shot-match.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library: match rows and the summary are returned, never printed."
     },
-    "tools/lib/solid-in-road.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/stale-rows.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/stuck-census.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/survey-scenarios.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/sw-stamped.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/track-build-vm.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/lib/track-shot-survey.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Progress terminal state, timestamp, findings and index paths plus resume validity."
-    },
-    "tools/lib/tumftm.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/ui-device-profile.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/ui-mock-core.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/vm-debug-preload.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/vm-sandbox.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lib/vm-script-cache.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/lib/webgpu-chrome-args.cjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "All launch flags and JSON keys; unknown-mode failure."
     },
-    "tools/lib/work-tree-id.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/lighting/ab-lighting.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c2"
-    },
-    "tools/lighting/lighting-tuner-sweep.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/lighting/look-survey-n10.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/lighting/look-survey-n10.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/lighting/look-survey-sheet.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/lighting/preset-validation.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/lighting/resolve-knob.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Per-knob layer table, resolved value and winning layer."
-    },
-    "tools/lighting/slider-effect-live.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c2"
-    },
-    "tools/lighting/slider-effect-view.py": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/lighting/slider-effect.mjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/manifest.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/mcp/apex-claude-agents.mjs": {
       "action": "no-direct-output",
@@ -2441,6 +1416,16 @@
       "presentation": "native",
       "preserve": "Provider and alias scoped credential status and approval links; Claude codes use a private local socket"
     },
+    "tools/mcp/apex-claude-cloud-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
+    },
+    "tools/mcp/apex-cursor-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped Cursor agent and run identifiers, delivery receipts, and uncertain write outcomes."
+    },
     "tools/mcp/apex-evidence-compare.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2451,30 +1436,10 @@
       "presentation": "native",
       "preserve": "Ordered evidence, pinned original reads, contact sheet previews, export receipts and offline verification verdicts"
     },
-    "tools/mcp/apex-cursor-control.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "Scoped Cursor agent and run identifiers, delivery receipts, and uncertain write outcomes."
-    },
     "tools/mcp/apex-extras.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
-    },
-    "tools/mcp/apex-harness-claude-export.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "Operator-registered account and session scope, private redacted transcript pages, stable cursors, and partial replay coverage."
-    },
-    "tools/mcp/apex-harness-claude-local.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
-    },
-    "tools/mcp/apex-claude-cloud-control.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
     },
     "tools/mcp/apex-grok-control.mjs": {
       "action": "no-direct-output",
@@ -2486,15 +1451,15 @@
       "presentation": "native",
       "preserve": "Account aliases and readiness, provider-specific secret bindings and private profile paths. Discovery returns aliases without binding values."
     },
-    "tools/mcp/apex-harness-inbox.mjs": {
+    "tools/mcp/apex-harness-claude-export.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
-      "preserve": "Scoped bus comments, stable cursor and malformed-message diagnostics."
+      "preserve": "Operator-registered account and session scope, private redacted transcript pages, stable cursors, and partial replay coverage."
     },
-    "tools/mcp/apex-harness-issue.mjs": {
+    "tools/mcp/apex-harness-claude-local.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
-      "preserve": "Open F1 issue context and per-page transcript reference counts."
+      "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
     "tools/mcp/apex-harness-codex.mjs": {
       "action": "no-direct-output",
@@ -2515,6 +1480,16 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Per-account bot summaries, setup and redacted chat pages with seq cursors; never the key or session token."
+    },
+    "tools/mcp/apex-harness-inbox.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped bus comments, stable cursor and malformed-message diagnostics."
+    },
+    "tools/mcp/apex-harness-issue.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Open F1 issue context and per-page transcript reference counts."
     },
     "tools/mcp/apex-harness-sessions.mjs": {
       "action": "no-direct-output",
@@ -2551,11 +1526,6 @@
       "presentation": "native",
       "preserve": "Native Apex tool names and the configured stdio/HTTP routes"
     },
-    "tools/mcp/browserstack.mcp.json": {
-      "action": "protocol-only",
-      "presentation": "native",
-      "preserve": "The opt-in browserstack stdio launch line (#9419)"
-    },
     "tools/mcp/apex-tools-mcp.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -2585,6 +1555,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Pinned native launch and JSON-RPC stdout; configured gateway controls tool-result presentation. Credentials come from the environment only and are never echoed; `status` prints set/NOT set, never values."
+    },
+    "tools/mcp/browserstack.mcp.json": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "The opt-in browserstack stdio launch line (#9419)"
     },
     "tools/mcp/capture-pilot.mjs": {
       "action": "no-direct-output",
@@ -2670,11 +1645,6 @@
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "Limits and unsupported GPU/leak interpretations"
-    },
-    "tools/mcp/doctor-catalog.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/mcp/fast-verification-receipt.mjs": {
       "action": "no-direct-output",
@@ -2821,16 +1791,6 @@
       "presentation": "shared-levels",
       "preserve": "Meaningful nonempty-result check and exit"
     },
-    "tools/mcp/mcp-stdio-host.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/mcp/member-check.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/mcp/npx-pin.sh": {
       "action": "keep-native",
       "presentation": "native",
@@ -2871,11 +1831,6 @@
       "presentation": "native",
       "preserve": "Exact call envelope, semantic exit status, quiet-mode failures, source/path limits and endpoint authentication."
     },
-    "tools/mcp/workflow-harness-core.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
     "tools/mcp/workflow-harness.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -2886,55 +1841,10 @@
       "presentation": "native",
       "preserve": "Data Hub probe: Jolpica `/<year>/driverstandings.json` via the agent proxy; season served, rows, verdict."
     },
-    "tools/net/nostr-local.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/net/nostr-probe.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/net/rtc-e2e-3p.mjs": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/net/rtc-e2e-room.mjs": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
-    "tools/net/rtc-e2e.mjs": {
-      "action": "job-status",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/net/triage-snapshot.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "VS FRIEND / pad triage: a page expression snapshotting net, lobby, SDP, ICE, TURN, logs; one-layer classifier."
-    },
-    "tools/perf/baselines/hot-bench.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/perf/baselines/vm-alloc.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/perf/boost-press-census.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/perf/cpuprofile-summary.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
     },
     "tools/perf/devicefarm-host.mjs": {
       "action": "keep-native",
@@ -2961,11 +1871,6 @@
       "presentation": "native",
       "preserve": "The window and process-limit lines, one row per game-page WebContent footprint dump (time, pid, event, footprint, internal, compressed, resident), the peak-versus-limit line and the kill, SIGKILL and buffer-failure counts; --json prints the same as one object."
     },
-    "tools/perf/diagnostics.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c1"
-    },
     "tools/perf/first-race-census.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -2980,16 +1885,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One line per bench (name, ms/call, window samples, spread). --update also prints the baseline path and the benches JSON. Exit status is the process status."
-    },
-    "tools/perf/idle-pipeline-census.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/perf/lib.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
     },
     "tools/perf/lit-wgsl-census.mjs": {
       "action": "keep-native",
@@ -3006,45 +1901,25 @@
       "presentation": "native",
       "preserve": "The two markdown tables (bytes per manifest group, the P0–P4 load ladder), the final `= load-census` summary line and the --json census."
     },
-    "tools/perf/p0-census.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "The `= p0-census` summary line, the --json definitionOnly list and the shrink-only --write data file."
-    },
     "tools/perf/lod-census.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Exact per-channel triangle, instance and batch counts per circuit x detail; the --json schema and the --write data file."
-    },
-    "tools/perf/mesh-census-lib.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
     },
     "tools/perf/mesh-census.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Stubbed/real link qualification, measured-frame denominator, distance band, the `= mesh-census` summary JSON line and the --json / --md artifacts."
     },
+    "tools/perf/p0-census.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The `= p0-census` summary line, the --json definitionOnly list and the shrink-only --write data file."
+    },
     "tools/perf/profile.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "Native exit status, stdout/stderr distinction, JSON schema and exact machine-mode bytes; units, thresholds, warnings and unavailable/skipped evidence. Child inherited stdout/stderr and child exit status must remain accessible."
-    },
-    "tools/perf/query.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c1"
-    },
-    "tools/perf/runtime-memory.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
-    },
-    "tools/perf/session-budgets.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c8"
     },
     "tools/perf/vm-alloc-census.mjs": {
       "action": "keep-native",
@@ -3061,66 +1936,6 @@
       "presentation": "native",
       "preserve": "Server URL line"
     },
-    "tools/shot/ab-gallery.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/agent.mjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/apex-capture.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/apex-eval.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/backend-compare.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/baked-scenery.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/shot-gallery.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/cam-corners.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/cam-motion.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/capture-benchmark.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/capture-contract.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/capture-diagnostics.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/shot/capture-fallbacks.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -3131,205 +1946,35 @@
       "presentation": "native",
       "preserve": "Image hash failures, exact source/status receipts, native-versus-geometry counts and output path; no capture or upload implied."
     },
-    "tools/shot/capture-job.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/capture-options.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/capture-runtime.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/shot/capture-set.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "Per-cell capture verdicts, verified image metadata, report path and cleanup state"
-    },
-    "tools/shot/design-matrix.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
     },
     "tools/shot/export-history-evidence.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library return and historical-origin manifest, selected source commit and paths, Git blob/SHA256 identities, missing/unsafe selection failures; exported stored bytes do not prove the rendered revision."
     },
-    "tools/shot/flicker-gate.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/flyby.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/frame-report.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/garage-angles.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/garage-before.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/garage-frame.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/garage-interior.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/garage-tap.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/gen-scenery-locations.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/helmet-lid-frame.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/hud-live-sample.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/hud-mock.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/hud-survey.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/lib/camera-rig.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/shot/lib/design-matrix-run.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/lib/design-matrix.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/lib/garage-camera-catalog.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/lib/survey-runner.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/lib/wx-grid.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/loading-probe.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/motion-capture.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/pit-shots.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c2"
-    },
     "tools/shot/policy-run.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Closed-loop policy runner in the Node VM: seeded reset, `world({detail:\"brief\"})` → `act()` until `terminal().done`, laps or `--seconds`; prints off-track entri"
-    },
-    "tools/shot/probe-page.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/profile-gameloop.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
     },
     "tools/shot/publish-evidence.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "Keep prepared versus published state, receipt path, source/dirty provenance, file and asset counts, checksums and URLs. Retrieval must never repeat a publication action."
     },
-    "tools/shot/replay-camera-probe.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
     "tools/shot/replay-probe-summary.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Summarise a `replay-camera-probe.mjs` result: per phase (entry/seek/follow/reentry) the boundary eye jump, within-phase max/median eye step, and render/overlay "
     },
-    "tools/shot/repro-shot.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/shot/run-capture-request.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Validated cell count, native backend, producer failures and artifact locations; planning does not prove capture."
-    },
-    "tools/shot/scenery-source-hash.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/shot-jobs.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/shot/shot-survey.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/shot/shot.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
     },
     "tools/shot/steer-triage.mjs": {
       "action": "keep-native",
@@ -3338,16 +1983,6 @@
     },
     "tools/shot/track-session.mjs": {
       "action": "protocol-only",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/shot/visor-lab-export.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c4"
-    },
-    "tools/shot/wx-grid.mjs": {
-      "action": "keep-native",
       "presentation": "native",
       "preserve": "@c5"
     },
@@ -3360,11 +1995,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Baseline/warning distinctions, ms and check count, real failure exit."
-    },
-    "tools/track/barrier-jumps.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c6"
     },
     "tools/track/build-gallery.cjs": {
       "action": "keep-native",
@@ -3381,55 +2011,15 @@
       "presentation": "shared-levels",
       "preserve": "All gate regressions, measured baseline and explicit omissions with complete JSON available."
     },
-    "tools/track/clip-baseline.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
     "tools/track/coplanar-audit.cjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Facing-dot tolerance, every grown circuit and JSON precision."
     },
-    "tools/track/coplanar-baseline.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
     "tools/track/corner-frames.cjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Every offender row with its circuit, kind, stable key and offset metres; --baseline JSON is the test's shrink-only allowlist."
-    },
-    "tools/track/corner-names/jerez.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/corner-names/kyalami.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/corner-names/magny_cours.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/corner-names/mexico.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/corner-names/miami.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/corner-names/montreal.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
     },
     "tools/track/designer-code.mjs": {
       "action": "keep-native",
@@ -3441,20 +2031,10 @@
       "presentation": "shared-levels",
       "preserve": "Severity and all grown circuits, actual ground distances, precise full JSON and diagnostic source sites."
     },
-    "tools/track/float-baseline.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
     "tools/track/footprint-rejected.cjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Every NEW and STALE row with its circuit and modelGroup id, and the exact --json baseline map."
-    },
-    "tools/track/footprint-support.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c6"
     },
     "tools/track/graph-parity.cjs": {
       "action": "targeted-summary",
@@ -3491,25 +2071,15 @@
       "presentation": "shared-levels",
       "preserve": "Full geometry JSON and exact shot evidence; no inferred track safety pass."
     },
-    "tools/track/merge-surveyor.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/track/new-circuit-checklist.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "New-circuit checklist: def + scenery pair, CIRCUITS, CIRCUIT_MAP + geojson, shell count, flag, golden hash, tyre count, baselines; `--capture-golden`."
     },
-    "tools/track/osm-circuits.json": {
-      "action": "no-direct-output",
+    "tools/track/official-corners.cjs": {
+      "action": "keep-native",
       "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/props-tris-baseline.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
+      "preserve": "Fetch/read-cache split, fit RMS line and per-turn frac table."
     },
     "tools/track/props-tris.cjs": {
       "action": "targeted-summary",
@@ -3520,11 +2090,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Explicit network mutation, source provenance and confirmation of write; no extra progress by default."
-    },
-    "tools/track/official-corners.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Fetch/read-cache split, fit RMS line and per-turn frac table."
     },
     "tools/track/rotate-markings.cjs": {
       "action": "keep-native",
@@ -3556,16 +2121,6 @@
       "presentation": "native",
       "preserve": "Closed-ring topology, source OSM IDs, length tolerance and explicit output file."
     },
-    "tools/track/survey-gallery-lib.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c6"
-    },
-    "tools/track/survey-gallery-page.cjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c6"
-    },
     "tools/track/survey-packet.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -3576,15 +2131,15 @@
       "presentation": "shared-levels",
       "preserve": "All imagery, original scene/camera coordinates, missing shots and no false visual sign-off."
     },
-    "tools/track/surveyor-scope.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c6"
+    "tools/track/track-model-usage.cjs": {
+      "action": "page-results",
+      "presentation": "shared-levels",
+      "preserve": "Source revision, declared pack metadata, lookup and placement counts, limitation and page position"
     },
-    "tools/track/track-accuracy-validator.mjs": {
-      "action": "no-direct-output",
+    "tools/track/track-sweep.cjs": {
+      "action": "keep-native",
       "presentation": "native",
-      "preserve": "@c6"
+      "preserve": "Evaluate one `__apex` expression (`a`) on a list of circuits or `--all`, sequentially in the Node VM; one line or JSON row per circuit."
     },
     "tools/track/track-verts.cjs": {
       "action": "protocol-only",
@@ -3595,21 +2150,6 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "LGPL attribution, imported status/IDs and actual write receipts; prose currently accompanies --json."
-    },
-    "tools/track/verify-track-baseline.json": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c7"
-    },
-    "tools/track/track-model-usage.cjs": {
-      "action": "page-results",
-      "presentation": "shared-levels",
-      "preserve": "Source revision, declared pack metadata, lookup and placement counts, limitation and page position"
-    },
-    "tools/track/track-sweep.cjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Evaluate one `__apex` expression (`a`) on a list of circuits or `--all`, sequentially in the Node VM; one line or JSON row per circuit."
     },
     "tools/track/turn-frac.mjs": {
       "action": "keep-native",
@@ -3641,16 +2181,6 @@
       "presentation": "native",
       "preserve": "The preset lines or JSON, every read-back mismatch and the final = bryce-phone verdict line."
     },
-    "tools/ui/circuit-axis.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/css-play.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
     "tools/ui/design-evidence.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -3661,85 +2191,10 @@
       "presentation": "native",
       "preserve": "Outcome line with layer, door and focus; JSON with --json."
     },
-    "tools/ui/explorer.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/ui/explorer/audit-evidence.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/browser.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/catalog.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/core.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/css-evidence.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
     "tools/ui/explorer/fault-schedule.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Validated bounded fault scenarios, exact held-request terminal transfers, failure evidence and unconditional owned-route cleanup; application readiness remains an explicit oracle."
-    },
-    "tools/ui/explorer/inspector.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/modes.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/report.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/summary.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/explorer/transitions.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/fit-audit.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/ui/flows.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/ui/flows/core.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/flows/probes.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
     },
     "tools/ui/issue-shots.mjs": {
       "action": "keep-native",
@@ -3750,46 +2205,6 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Atomic receipt path, elapsed milliseconds, active/completed/failed phase distinctions and best-effort persistence."
-    },
-    "tools/ui/layout-audit.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/ui/look-diff.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "@c5"
-    },
-    "tools/ui/look-diff/core.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/menu-capture.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/menu-mock.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/ui/menu-readiness.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/menu-screen-ids.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/menu-screens.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
     },
     "tools/ui/phone-shot-diff.mjs": {
       "action": "keep-native",
@@ -3810,46 +2225,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Artifact path or explicit input/budget/containment failure; no browser action or inferred UI verdict."
-    },
-    "tools/ui/tap-floor.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/theme-axis.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/ui-reset.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/ui/ui-scale-axis.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/viewer/build-viewer.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "@c5"
-    },
-    "tools/viewer/viewer-data.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/viewer/viewer-shots.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
-    },
-    "tools/viewer/viewer.html": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c2"
     }
   }
 }

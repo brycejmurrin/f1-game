@@ -813,6 +813,87 @@ test("the first DELETE tap arms only that circuit's button (#16216)", () => {
   assert.equal(b.C.list().length, 2, "the first tap deletes nothing");
 });
 
+test("looking at two saved circuits keeps the unsaved one in the previous-draft slot (#16388 P2)", () => {
+  const b = bootPersistedScreen(); openGreen(b);
+  const [A, B] = [7, 11].map((seed) => { b.D.randomise(seed); b.D.preview(); const r = b.D.save(); assert.equal(r.ok, true); return b.C.get(r.id); });
+  b.D.randomise(5); b.D.setTheme("alpine");   // W: drawn, never saved
+  const W = plain(b.D.state().design.pts);
+  b.D.load(A, "library", A.id); b.D.preview();
+  assert.deepEqual(plain(b.C.draftPrev().pts), W);
+  b.D.load(B, "library", B.id); b.D.preview();
+  assert.deepEqual(plain(b.C.draftPrev().pts), W, "A was only looked at: it never takes the drawing's place");
+  b.D.setWidth(6);
+  b.D.load(A, "library", A.id);
+  assert.deepEqual([b.C.draftPrev().originId, b.C.draftPrev().baseHW], [B.id, 6], "an EDITED saved circuit is unsaved work, and is kept");
+  b.D.close();
+});
+
+test("a drawing storage refused to copy stays in UNDO while saved circuits are looked at (#16388 P2)", () => {
+  const b = bootPersistedScreen(); openGreen(b);
+  const [A, B] = [7, 11].map((seed) => { b.D.randomise(seed); b.D.preview(); const r = b.D.save(); assert.equal(r.ok, true); return b.C.get(r.id); });
+  b.D.randomise(5); b.D.setTheme("alpine");
+  const W = plain(b.D.state().design.pts);
+  b.blockWrites(true);
+  b.D.load(A, "library", A.id); b.D.preview();
+  b.D.load(B, "library", B.id); b.D.preview();
+  assert.equal(b.D.undo(), true, "UNDO is the only copy, so it is not cleared");
+  assert.deepEqual(plain(b.D.state().design.pts), W);
+  b.D.close();
+});
+
+test("opening the same shared link twice keeps the unsaved circuit in the previous-draft slot (#16388 P1)", () => {
+  const disk = new Map();
+  const visit = (shared) => {
+    const b = bootPersistedScreen(disk);
+    b.D.init(b.G, { custom: b.C, root: b.root });
+    b.D.open(shared ? { design: shared, shared: true } : undefined);
+    return b;
+  };
+  const a = visit(); a.D.randomise(7); a.D.setTheme("alpine"); a.flushDraft();
+  const D = plain(a.D.state().design.pts), S = a.C.sanitize(design({ name: "FRIEND", theme: "oasis" }));
+  for (let i = 0; i < 3; i++) {
+    const b = visit(S); b.D.preview(); b.flushDraft();
+    assert.equal(b.C.draft().name, "FRIEND");
+    assert.deepEqual(plain(b.C.draftPrev().pts), D, "visit " + (i + 1) + ": the drawing is still there to recover");
+  }
+  // One edit to the friend's circuit, a rename included, makes it the player's work.
+  const c = visit(); c.D.setName("MINE NOW"); c.flushDraft();
+  const d = visit(S);
+  assert.equal(d.C.draftPrev().name, "MINE NOW");
+  // The mark is this device's note: an exported or saved design never carries it.
+  assert.equal("asLoaded" in d.C.sanitize(d.D.state().design), false);
+});
+
+test("RANDOMISE, TRACK OF THE DAY, START FROM and USE keep the unsaved circuit after the page closes (#16388 P4)", async () => {
+  const ways = {
+    randomise: (D) => D.randomise(11),
+    totd: (D) => D.trackOfTheDay(),
+    from: (D) => D.startFrom("monza"),
+    use: async (D) => { assert.equal(await D.designed("FAST", 4242), true); return D.useCandidate(0); },
+  };
+  for (const [how, replace] of Object.entries(ways)) {
+    const b = bootPersistedScreen();
+    if (how === "use") b.ctx.setTimeout = setTimeout;
+    openGreen(b); b.D.setTheme("alpine");
+    const W = plain(b.D.state().design.pts), undos = b.D.state().undo;
+    assert.equal(await replace(b.D), true, how);
+    assert.equal(b.D.state().undo, undos + 1, how + ": one UNDO entry");
+    for (let i = 0; i < 3; i++) assert.equal(b.D.randomise(20 + i), true);
+    b.D.close();
+    const next = bootPersistedScreen(b.disk);
+    next.D.init(next.G, { custom: next.C, root: next.root }); next.D.open();
+    assert.deepEqual(plain(next.C.draftPrev().pts), W, how + ": repeated presses never push the drawing out");
+    next.D.showPane("library"); chipsIn(next.root, "RECOVER PREVIOUS DRAFT")[0].click();
+    assert.deepEqual([plain(next.D.state().design.pts), next.D.state().design.theme], [W, "alpine"], how);
+    next.D.close();
+  }
+  // A generated loop the player then changed is work, and is kept like a drawing.
+  const b = bootPersistedScreen(); openGreen(b); b.D.setWidth(6);
+  b.D.randomise(11);
+  assert.equal(b.C.draftPrev().baseHW, 6);
+  b.D.close();
+});
+
 test("recovering after reload keeps a name-only edit to a saved circuit in undo", () => {
   const b = bootScreen(); openGreen(b);
   b.D.setName("Previous A"); b.D.setTheme("alpine");
@@ -3379,7 +3460,16 @@ test("the draft warning exports a red design IMPORT can read back, and says so w
   b.ctx.NativeDownload = { viable: () => true, saveBlob: async (blob, name) => { files.push([JSON.parse(await blob.text()), name]); } };
   b.D.init(b.G, { custom: b.C, root: b.root });
   b.blockWrites(true);
-  const press = async () => { b.dom.byId("td-close").click(); chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30)); };
+  const press = async () => {
+    const n = files.length;
+    b.dom.byId("td-close").click();
+    chipsIn(draftCard(b), "EXPORT")[0].click();
+    const until = Date.now() + 2000;
+    while (files.length < n + 1) {
+      if (Date.now() >= until) assert.fail("EXPORT did not add a file within 2 s");
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
   b.D.open({ design: design({ name: "RED", pts: ellipse(36, 1600, 1100) }) });
   assert.equal(b.D.preview().ok, false, "over 7 km: red, and the normal EXPORT refuses it");
   assert.equal(await b.D.exportEnvelope(), null);
@@ -3389,7 +3479,13 @@ test("the draft warning exports a red design IMPORT can read back, and says so w
   b.D.randomise(5); assert.equal(await b.D.loadFrom(JSON.stringify(files[0][0])), true);
   assert.deepEqual(plain(b.D.state().design.pts), pts, "the file brings the work back");
   b.D.load(design({ pts: ellipse(36, 4000, 3200) }), "import"); b.D.preview();
-  chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30));
+  chipsIn(draftCard(b), "EXPORT")[0].click();
+  const refused = "IMPORT could not read this design back — fix the red issues, then EXPORT";
+  const refuseUntil = Date.now() + 2000;
+  while (msgText(b) !== refused) {
+    if (Date.now() >= refuseUntil) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
   assert.equal(files.length, 1);
   assert.equal(msgText(b), "IMPORT could not read this design back — fix the red issues, then EXPORT");
   b.D.close();

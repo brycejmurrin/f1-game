@@ -367,10 +367,11 @@ const HudReadouts = (function () {
       dltT[i] = ok ? SPLIT_DELTA_MS : 0;
     }
     const lastOut = lastOutChip(G, io);
-    function paintDelta(player) {
+    function paintDelta(player, shown = true) {
       lastOut.paint(player);   // the LAST OUT box sits after DELTA and paints on the same tick
       const box = rx.delta;   // static in index.html (.hud-top) — no injected markup
       if (!box) return;
+      if (!shown) { hHidden(box, false); return; }   // off in HUD ELEMENTS: nobody reads its number; the box stays for ARRANGE HUD and the fit key
       const n = rx.deltaN || box;
       // Prefer a ghost reference (PB or rival). Without one, the player's own best
       // lap THIS RACE (lapTrace, sampled per frame in updateHud); with

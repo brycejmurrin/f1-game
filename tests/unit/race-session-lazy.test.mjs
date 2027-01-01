@@ -230,7 +230,7 @@ function runStartRaceBody({ sessionOk = true, conflict = false, ctxLost = false,
     banner: obj, raceMessageHistory: null, announcer: {}, hud: {}, _menuGate: {},
     loadTrack: fn, trackIdx: 0, drills: null, gfxContextLost: () => ctxLost, releaseFieldScratch: fn, makeCars: fn, garageBuild: { prepare: fn }, coach: obj, PerfGov: obj,
     cars: [], player: {}, raceLaps: 5, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, applyRaceSettings: fn, lapRec: {}, frame: {},
-    isWetRoad: () => false, Particles: obj, gridFromQuali: () => needsQuali, quali: { order: () => null },   // #12405 G1: a required grid, no stored order
+    isWetRoad: () => false, Particles: obj, gridFromQuali: () => needsQuali, runBackOrder: () => null, quali: { order: () => null },   // #12405 G1: a required grid, no stored order
     openQuali: async () => log.push("openQuali"), G: {}, LastOut: { start: () => { throw STOP; } },
   });
   vm.runInContext(symbolSource("async function startRaceBody()") + "\nglobalThis.__run = startRaceBody;", ctx, { filename: "vm-slice:startRaceBody" });
@@ -283,7 +283,7 @@ test("countT holds at 0 while the cockpit rig warms, then counts", async () => {
     setState(st) { known.state = st; }, isCareer: () => false, gfxContextLost: () => false, LastOut: undefined,
     ensureRaceSession: async () => true, ensureAudio: async () => true, lazyBundles: { ensureResultsSheet: async () => true },
     SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n }, Career: { inCareer: () => false, conflicted: () => false },
-    gridFromQuali: () => false, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, isWetRoad: () => false, realRace: { status: () => ({ active: false }), isWatch: () => false },
+    gridFromQuali: () => false, runBackOrder: () => null, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, isWetRoad: () => false, realRace: { status: () => ({ active: false }), isWatch: () => false },
     els: { hud: {}, lights: { children: [], classList: any }, pausebtn: {} },
     RaceEntryProfile: { lap: fn, mark: fn, span: (n, f) => f(), spanAsync: (n, f) => f(), requestWarm: fn, raiseHandoff: fn },
     carDraw: { warmCockpitRig: () => rig }, mirrorPass: { prepareRace: async () => {} }, carWarmed: async (f) => f(), warmCarAssetsAsync: async () => {},

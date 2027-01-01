@@ -23,6 +23,7 @@ const TABLE = Object.freeze({
   asphalt: 16,                  // the id that takes the weak blend
   blendAsphalt: 0.10, blendOther: 0.55,
   fadeStart: 22, fadeSpan: 58,  // vd reach of the baked normal (the procedural bump's)
+  colourRecentre: 2.0,          // mid-grey scan * 2 leaves albedo unchanged
 });
 
 const GLSL = "js/render/glx/shaders/glsl-lit.js";
@@ -39,6 +40,8 @@ const ROWS = [
     () => [TABLE.fadeStart, TABLE.fadeSpan]],
   [GLSL, "baked normal blend", String.raw`float amt = \(mid == ${N} \? ${N} : ${N}\) \* uMatTexMix`,
     () => [TABLE.asphalt, TABLE.blendAsphalt, TABLE.blendOther]],
+  [GLSL, "baked colour recentre", String.raw`albedo = mix\(albedo, albedo \* t\.rgb \* ${N}, k\);`,
+    () => [TABLE.colourRecentre]],
 
   [WGSL, "matTexUV id range", String.raw`mid <= ${N} \|\| mid > ${N}\) \{ return false; \}`,
     () => [TABLE.packMin - 1, TABLE.packMax]],
@@ -48,6 +51,8 @@ const ROWS = [
     () => [TABLE.packMin, TABLE.packMax, ...TABLE.flat], 2],
   [WGSL, "baked normal blend", String.raw`let amt = select\(${N}, ${N}, mid == ${N}\) \* F\.params8\.w`,
     () => [TABLE.blendOther, TABLE.blendAsphalt, TABLE.asphalt]],
+  [WGSL, "baked colour recentre", String.raw`albedo = mix\(albedo, albedo \* (?:litPack|t)\.rgb \* ${N}, k\);`,
+    () => [TABLE.colourRecentre], 2],
 
   [TSL, "procedural relief range", String.raw`mid\.greaterThan\(${N}\)\.and\(mid\.lessThan\(${N}\)\)\s*\.and\(mid\.notEqual\(${N}\)\)\.and\(mid\.notEqual\(${N}\)\)`,
     () => [TABLE.packMin - 0.5, TABLE.packMax + 0.5, ...TABLE.flat]],
@@ -60,6 +65,8 @@ const ROWS = [
     () => [TABLE.fadeStart, TABLE.fadeSpan], 1, ["const applyMaterialTexNormal = ", "const applyMaterialTexNormalHd = "]],
   [TSL, "baked normal blend", String.raw`const amt = select\(mid\.equal\(${N}\), float\(${N}\), float\(${N}\)\)`,
     () => [TABLE.asphalt, TABLE.blendAsphalt, TABLE.blendOther]],
+  [TSL, "baked colour recentre", String.raw`albedo\.assign\(mix\(albedo, albedo\.mul\(t\.xyz\)\.mul\(${N}\), k\)\);`,
+    () => [TABLE.colourRecentre], 2],
 
   ["js/render/glx/materials.js", "GLX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
   ["js/render/webgpu/wgx.js", "WGX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],

@@ -6,12 +6,34 @@ const SelectDaily = Object.freeze((function () {
   const KINDS = { weekly: ["WEEKLY CUP", "Weekly Cup", "This week's cup ("], evening: ["EVENING RUN", "Evening Run", "Tonight's run ("] };
   const kindOf = (p) => p && (p.weekly ? KINDS.weekly : p.evening ? KINDS.evening : null);
 
+  // What the challenge brings: weather, its own hour ("default" keeps the circuit's), its lap count. The chip and the
+  // circuit card (js/ui/select-screen.js) print these words (#16366).
+  function conditions(p) {
+    const bits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase()];
+    if (p.tod && p.tod !== "default") bits.push(p.tod.toUpperCase());
+    if (p.laps) bits.push(p.laps + " LAPS");
+    return bits;
+  }
+
+  // The same words beside the circuit's name on the card. css/select.css shows them only where the chip hides its own
+  // (a phone held sideways, #16366). `cap`: the picker's caption row; `p`: the challenge staged on its circuit, or null.
+  function paintCard(cap, p) {
+    let line = cap?.querySelector("#sel-preview-challenge");
+    if (!line) {
+      if (!p || !cap) return;
+      line = document.createElement("span");
+      line.id = "sel-preview-challenge";
+      cap.appendChild(line);
+    }
+    line.textContent = p ? conditions(p).join(" · ") : "";
+    line.hidden = !p;
+  }
+
   // Caption, detail span, label and title all from one plan, so a cleared chip never keeps a variant's words.
   function paint(b, p, selected, done, fmtTime) {
     const kind = kindOf(p);
     b.classList.toggle("active", selected);
-    const extraBits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase(), p.tod.toUpperCase()];
-    if (kind && p.laps) extraBits.push(p.laps + " LAPS");
+    const extraBits = conditions(p);
     if (!kind && done && done.best != null) extraBits.push("ALL SETUPS ★ " + fmtTime(done.best));
     // The circuit goes in the span a phone hides (css/select.css): with it the chip pushed the filters off the row (#15753).
     b.textContent = kind?.[0] || (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE");
@@ -25,7 +47,7 @@ const SelectDaily = Object.freeze((function () {
   }
 
   let fmt = (t) => String(t);
-  function mount(bar, daily, fmtTime, activate) {
+  function mount(bar, daily, fmtTime, activate, ready) {
     fmt = fmtTime;
     const current = daily.current();
     const b = document.createElement("button");
@@ -33,8 +55,13 @@ const SelectDaily = Object.freeze((function () {
     b.className = "sel-chip";
     b.id = "sel-daily";
     paint(b, current || daily.plan(), !!current && current.class === "standard", daily.today(), fmtTime);
-    b.onclick = (e) => { e.stopPropagation(); activate(); };
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const cur = daily.current();
+      activate(cur?.weekly ? "weekly" : cur?.evening ? "evening" : undefined);   // keep a staged variant
+    };
     bar.insertBefore(b, bar.firstChild);
+    ready?.();   // the card may have been painted before this file was in
     // A microtask later the picker has added the search field, so the Steward chip can end the row (#15753).
     Promise.resolve().then(() => {
       try { if (b.parentNode === bar) mountSteward(bar, daily); } catch (_) { /* the Steward chip is optional: the Daily chip stands alone */ }
@@ -104,5 +131,5 @@ const SelectDaily = Object.freeze((function () {
     if (chip) paint(chip, daily.plan(), false, daily.today(), fmt);
   }
 
-  return { mount, clearSelection };
+  return { mount, clearSelection, conditions, paintCard };
 })());

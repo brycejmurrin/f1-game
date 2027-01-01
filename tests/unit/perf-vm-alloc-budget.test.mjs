@@ -18,7 +18,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Session } from "node:inspector";
-import { measure, measureLedger, LEDGER_SCENARIO, LEDGER_MAX_DELTA_KB, compare, loadBaseline, SCENARIO, MAX_RATIO, poster, sampleAllocations, calibrateBoxedSize, splitSamples, censusExitCode } from "../../tools/perf/vm-alloc-census.mjs";
+import { measure, measureLedger, LEDGER_SCENARIO, LEDGER_MAX_DELTA_KB, compare, loadBaseline, SCENARIO, MAX_RATIO, poster, sampleAllocations, calibrateBoxedSize, splitSamples, censusExitCode, judgeTlxDraw, TLX_DRAW_BYTES_CEILING } from "../../tools/perf/vm-alloc-census.mjs";
 
 test("the baseline describes the scenario the census runs", () => {
   const base = loadBaseline();
@@ -72,6 +72,11 @@ test("#6941 ledger row: recording the frame phases adds no objects per frame, an
   for (const k of ["input", "physics", "update", "ai", "car.brake", "car.long", "car.lat", "car.bike", "car.adv", "collide", "camera", "audio", "render", "present", "hud"]) {
     assert.ok(Number.isFinite(m.p99[k]), `phase ${k} has a p99 in the artifact`);
   }
+});
+
+test("a TLX draw byte count over the stored ceiling fails judgeTlxDraw (#16441)", () => {
+  assert.equal(judgeTlxDraw(TLX_DRAW_BYTES_CEILING).ok, true);
+  assert.equal(judgeTlxDraw(TLX_DRAW_BYTES_CEILING + 1).ok, false);
 });
 
 test("the ledger row the log calls gated really gates: a recorder delta over the limit exits 1 (hunt #10784 row 11)", () => {

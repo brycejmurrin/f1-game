@@ -18,6 +18,7 @@
 // Where the runner has no WebGPU adapter (CI's llvmpipe) three falls back to WebGL2 and an annotation says so.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { measureIdleWindows } from "../../tools/perf/idle-pipeline-census.mjs";
+import { judgeWarmPipelines, WARM_PIPELINE_CEILING } from "../../tools/gfx/census-verdict.mjs";
 
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 
@@ -41,6 +42,8 @@ test("TLX WebGPU: steady driving builds no render pipelines after warm-up", asyn
   testInfo.annotations.push({ type: "governor", description: JSON.stringify(gov) });
   expect({ scale: gov.scale, tier: gov.tier }, `the governor moved while held (${JSON.stringify(gov)})`).toEqual({ scale: gov.scale0, tier: gov.tier0 });
   testInfo.annotations.push({ type: "windows", description: `${warm} pipelines through warm-up; per window ${windows.map((w) => w.pipelines).join(",")}` });
+  const warmVerdict = judgeWarmPipelines(warm);
+  expect(warmVerdict.ok, `warm-up built ${warm} pipelines, ceiling ${WARM_PIPELINE_CEILING} from Pages CI junit (${warmVerdict.bad.join("; ")})`).toBe(true);
   const churn = windows.filter((w) => w.pipelines > 0);
   expect(churn.map((w) => ({ window: w.window, pipelines: w.pipelines, built: w.built.slice(0, 6) })),
     "idle windows that minted render pipelines (#3713: a pipeline released and built again while nothing changed)").toEqual([]);

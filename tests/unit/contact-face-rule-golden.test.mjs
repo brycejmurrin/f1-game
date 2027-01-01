@@ -198,7 +198,10 @@ function same(a, b, msg) {
 // limit that moved. Re-read the three call sites before replacing the digest.
 // #14130: re-blessed for the Lesmo 2 R=65 m fillet (monza wall limits move with the road; call sites
 // unchanged; passes with js/circuits/monza.js and scenery/monza.js at base 0ee33507).
-const FACE_GOLDEN = "16dc0f2451544f39";
+// #16383: re-blessed for silverstone alone, 15 nodes at s 3093-3149 on the right. A neon tower's limit is now its
+// drawn face (js/track/scenery/city.js): the plinth stands 6.42 m out and the old limit ran 0.6 m into it. Monza and
+// spa do not move; call sites unchanged; 16dc0f2451544f39 still passes with city.js at base d6e0436d.
+const FACE_GOLDEN = "ddd08396d68ed531";
 
 test("three circuits: wallLimits, previous face and pitWallX match the spelling", () => {
   const { buildContext } = require("../../tools/lib/track-build-vm.cjs");

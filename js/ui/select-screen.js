@@ -135,19 +135,11 @@ const exportRecovery = async () => {
   const button = $("save-export");
   if (button) button.disabled = true;
   try {
-    // SaveFile writes and saves it (#8404): the one writer lives in LAZY_SAVES_DATA, fetched like any script,
-    // so a broken store still loads it. The file is the apex26-save envelope, kind "recovery" (RECOVER SLOT).
+    // SaveFile writes and saves it (#8404). It lives in LAZY_SAVES_DATA, fetched like any script, so a broken store still loads it.
     if (typeof SaveFile === "undefined" && typeof SettingsExport !== "undefined" && SettingsExport.ready) await SettingsExport.ready();
     if (typeof SaveFile === "undefined") throw new Error("save file bundle did not load");
-    const w = SaveFile.write({ recovery: {
-      format: "apex26-recovery-v1",
-      career: typeof Career !== "undefined" && Career.data ? Career.data() : null,
-      season: G.season || null,
-      persistence: { durable: false, reason: writeFailed() || store.broken || "unknown" },
-    } }, { kind: "recovery", build: window.__APEX_BUILD || null });
-    if (!w.ok) { if (G.announce) G.announce("NOTHING TO RECOVER"); return; }
-    await SaveFile.download(w.file, "apex26-recovery-" + Date.now() + ".json");
-    if (G.announce) G.announce("RECOVERY EXPORTED");
+    const note = await SaveFile.exportRecovery(G.season, writeFailed() || store.broken || "unknown");
+    if (G.announce) G.announce(note);
   } catch (e) {
     if (G.announce) G.announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "RECOVERY EXPORT CANCELLED" : "RECOVERY EXPORT FAILED");
   } finally {
@@ -561,11 +553,10 @@ const leavePracticePick = () => {
 };
 const ttChrome = () => G.timeTrial && !practicePick();
 const dailyCur = () => G.daily?.current();
+/** The challenge staged on this very circuit (Daily, Evening Run or Weekly Cup), else null. */
+const stagedOn = (t) => { const p = ttChrome() ? dailyCur() : null; return p && p.trackId === t.id ? p : null; };
 /** Will this pick race at night? A staged challenge brings its own hour (#16042); "default" keeps the circuit's. */
-const nightPick = (t) => {
-  const p = ttChrome() ? dailyCur() : null;
-  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
-};
+const nightPick = (t) => { const h = stagedOn(t)?.tod; return h && h !== "default" ? h === "night" : !!t.night; };
 // The circuit whose ♥ the player just cleared while it was the selected one. It
 // stays on the strip, and selected, until another is picked or the chip changes:
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
@@ -711,17 +702,17 @@ function setTrackFilter(id, focus, keepDaily = false) {
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
 
-// Practice reuses the TT picker without its Daily chip. Load the chip on the
-// first TT visit without holding the rest of the picker or repainting it.
+// Practice reuses the TT picker without its Daily chip. The first TT visit loads the chip; the picker never waits.
 const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+const paintStaged = (t = Tracks.LIST[G.trackIdx]) => dailyPicker()?.paintCard(document.getElementById("sel-hero-cap"), stagedOn(t));
 let dailyLoad;
 function mountDaily(bar) {
-  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
+  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, (variant) => {
     trackQuery = "";
-    G.daily.select(undefined, "standard", dailyCur()?.weekly ? "weekly" : dailyCur()?.evening ? "evening" : undefined);   // keep a staged variant
+    G.daily.select(undefined, "standard", variant);
     leavePracticePick();
     setTrackFilter("all", false, true);   // NEXT → settings → go
-  });
+  }, paintStaged);
   if (dailyPicker()) { mount(); return; }
   dailyLoad ??= ScriptLoader.create().load(["js/ui/select-daily.js"], [], {
     strict: true, ready: () => !!dailyPicker(),
@@ -1349,6 +1340,7 @@ function updateTrackPreview() {
   const night = nightPick(t);
   els.selPreviewName.textContent = t.name + (night ? " ☾" : "");
   els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
+  paintStaged(t);
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];

@@ -107,7 +107,7 @@ import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recor
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { pausedRun } from "./ci-freeze.mjs";
-import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
+import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS, BOARD } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP, listAll } from "./merge-gate.mjs";
 
 export { DEPLOY };
@@ -379,6 +379,10 @@ export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } 
 
 const COMMENT_PAGE_SIZE = 100;
 const MAX_COMMENT_PAGES = 10;
+/** The Board issue alone gets a longer, still bounded, history (#16207): 2,402 comments on 2026-12-31, ~60 a day. An old
+ *  request may be acked months later, so its history is read whole, never as a recent tail. */
+export const MAX_BOARD_COMMENT_PAGES = 100;
+const isBoard = (item) => item?.number === BOARD && !item.pull_request;
 
 /** Comment-page paths `ownershipComments` reads, or the error it returns before any GET.
  *  https://docs.github.com/en/rest/issues/comments#list-issue-comments */
@@ -386,7 +390,8 @@ function commentPlan(pr) {
   const total = pr?.comments ?? 0;
   if (!Number.isSafeInteger(total) || total < 0) return { error: "comments: invalid comment count" };
   const pages = Math.ceil(total / COMMENT_PAGE_SIZE);
-  if (pages > MAX_COMMENT_PAGES) return { error: `comments: ${pages} pages exceed the ${MAX_COMMENT_PAGES}-page limit` };
+  const max = isBoard(pr) ? MAX_BOARD_COMMENT_PAGES : MAX_COMMENT_PAGES;
+  if (pages > max) return { error: `comments: ${pages} pages exceed the ${max}-page limit` };
   const list = [];
   for (let page = 1; page <= pages; page++) list.push(paths.comments(pr.number, Math.min(total, page * COMMENT_PAGE_SIZE)));
   return { total, list };
@@ -411,7 +416,38 @@ function ownershipComments(snap, pr) {
     }
     comments.push(...batch);
   }
-  return comments;
+  return isBoard(pr) ? boardHistory(snap, pr, comments) : comments;
+}
+
+/** Check the Board's pages before they count as its whole history: unique ids and readable dates (needsOrchRow orders
+ *  and matches on both), then the count read again. Comments added while the pages were read come from one `since`
+ *  page (the snapshot memoises the numbered pages). A deletion shifts the later pages by one, so a comment can be
+ *  skipped while an addition keeps the total right: the comments no newer than the listing (`updated_at`, which every
+ *  new comment moves) must number exactly what the listing counted. */
+function boardHistory(snap, item, comments) {
+  const bad = (list) => list.some((c) => !Number.isSafeInteger(c?.id) || c.id < 1 || typeof c.body !== "string" || !Number.isFinite(Date.parse(c.created_at)));
+  if (bad(comments)) return { error: "comments: malformed comment id or date" };
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  if (byId.size !== comments.length) return { error: "comments: duplicate comment id across pages" };
+  const again = snap.get(`issues/${item.number}`);
+  if (again?.error) return { error: `comments recount: ${again.error}` };
+  const count = again?.json?.comments;
+  if (!Number.isSafeInteger(count)) return { error: "comments recount: invalid comment count" };
+  const listed = Date.parse(item.updated_at);
+  if (!Number.isFinite(listed)) return { error: "comments: the listing has no updated_at to check the read against" };
+  if (count < byId.size) return { error: `comments: read ${byId.size}, GitHub now counts ${count}` };
+  if (count > byId.size) {
+    const newest = comments.reduce((a, c) => Math.max(a, Date.parse(c.created_at)), 0);
+    const since = new Date(newest).toISOString().replace(".000Z", "Z");
+    const tail = snap.get(`issues/${item.number}/comments?since=${since}&per_page=${COMMENT_PAGE_SIZE}&page=1`);
+    if (tail?.error) return { error: `comments added during the read: ${tail.error}` };
+    if (!Array.isArray(tail?.json) || bad(tail.json)) return { error: "comments added during the read: malformed comment data" };
+    for (const c of tail.json) byId.set(c.id, c);
+    if (byId.size !== count) return { error: `comments: read ${byId.size}, GitHub now counts ${count}` };
+  }
+  const known = [...byId.values()].filter((c) => Date.parse(c.created_at) <= listed).length;
+  if (known !== item.comments) return { error: `comments: ${known} of the ${item.comments} listed were read (one was deleted during the read)` };
+  return [...byId.values()];
 }
 
 /** Jobs are read for a failed or cancelled head run, and for a ready green run (full-tier evidence). */
@@ -930,17 +966,18 @@ export const REQUEST_SCAN_DAYS = 3;
 /** Open PRs that carry a `request-id:` comment but no `needs-orchestrator` label (R10 E2: 11 of 13 DAD asks had no
  *  label). Only a marked request counts here, never a legacy unmarked comment, and only one still pending and newer
  *  than REQUEST_SCAN_DAYS. Reads the PR and comment pages `measure` already cached. GET only. Pure over `snap`. */
-export function unlabelledRequests(snap, skip = new Set(), now = Date.now()) {
+export function unlabelledRequests(snap, skip = new Set(), now = Date.now(), unread = []) {
   if (typeof snap.openPrs !== "function" || typeof snap.pr !== "function") return [];
   const list = snap.openPrs();
-  if (list?.error || !Array.isArray(list?.json)) return [];
+  if (list?.error || !Array.isArray(list?.json)) { unread.push(`open PRs: ${list?.error || "malformed list"}`); return []; }
+  if (list.truncated) unread.push(`open PRs: only the first ${list.json.length} were listed`);
   const rows = [];
   for (const it of list.json) {
     if (!Number.isSafeInteger(it?.number) || skip.has(it.number)) continue;
-    const pr = snap.pr(it.number)?.json;
-    if (!pr) continue;
+    const detail = snap.pr(it.number), pr = detail?.json;
+    if (!pr) { unread.push(`#${it.number}: ${detail?.error || "PR unread"}`); continue; }
     const comments = ownershipComments(snap, pr);
-    if (!Array.isArray(comments)) continue;
+    if (!Array.isArray(comments)) { unread.push(`#${it.number}: ${comments.error}`); continue; }
     const row = needsOrchRow({ ...pr, pull_request: pr.pull_request || {} }, comments, now);
     const marked = row.pending.filter((p) => p.nonce && now - Date.parse(p.at || "") < REQUEST_SCAN_DAYS * 86_400_000);
     if (row.state !== "acked" && marked.length) rows.push({ ...row, pending: marked, unlabelled: true });
@@ -970,9 +1007,17 @@ export function measureNeedsOrch(snap, now = Date.now()) {
   const commentUrls = listed.rows.flatMap((it) => commentPlan(it).list || []);
   if (commentUrls.length && typeof snap.prefetch === "function") snap.prefetch(commentUrls);
   const rows = listed.rows.map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
-  rows.push(...unlabelledRequests(snap, seen, now));
-  return { rows: rows.sort((a, b) => a.number - b.number) };
+  const unread = [];
+  rows.push(...unlabelledRequests(snap, seen, now, unread));
+  return { rows: rows.sort((a, b) => a.number - b.number), ...(unread.length ? { unread } : {}) };
 }
+
+/** What the needs-orchestrator scan could not read, one string each; [] = a complete scan. --brief exits 4 on any, so
+ *  orch-cycle reads the step as failed, not as "no request waits" (#16207). Pure. */
+export const needsOrchUnread = (scan) => (scan?.error ? [scan.error]
+  : [...(scan?.rows || []).filter((r) => r.readError).map((r) => `#${r.number}: ${r.readError}`), ...(scan?.unread || [])]);
+/** The CLI's exit once it has printed: 4 when a row is degraded or the needs-orchestrator scan is incomplete. Pure. */
+export const printedExit = (result, scan = null) => (degraded(result).length || needsOrchUnread(scan).length ? 4 : 0);
 
 export function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false, sessions: [], state: null, blocks: null, account: "" };
@@ -1067,7 +1112,7 @@ line each, \`TAP? #n\` when the 140-char gate line was cut before retest=, then 
 --alarm prints only the stall alarm: PRs ready > ${ALARM_HOURS} h, green, no hold label, no push
 (\`= alarm none|<n> stalled\`; exit 1 when any). Requests go through tools/lib/pr-snapshot.mjs (ETag cache).
 Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read failed, 4 printed but a row is degraded
-(one PR's own read failed: that row says READ-ERROR, suggests WAIT, and stderr names it).`);
+(one PR's own read failed: that row says READ-ERROR, suggests WAIT, and stderr names it) or --brief's NEEDS-ORCH scan is incomplete.`);
   const args = parseArgs(argv);
   if (args.error) {
     console.error(`pr-board: ${args.error}`);
@@ -1100,7 +1145,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   for (const n of v.skipped || []) console.error(`pr-board: skipped #${n} (not open into ${DEPLOY})`);
   const bad = degraded(v);
   for (const r of bad) console.error(`pr-board: degraded #${r.number} (${r.readError})`);
-  const okExit = bad.length ? 4 : 0;
+  const okExit = printedExit(v);
   if (args.alarm) {
     const lines = alarmLines(v.rows);
     if (args.json) console.log(JSON.stringify({ stalled: stalled(v.rows), requests: v.requests }, null, 2));
@@ -1151,5 +1196,6 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     }
     for (const l of coverageLines(coverage(v.rows, sessionRows, { sentinel: live, shepherd: liveShepherd(sessionRows) }))) console.log(l);
   }
-  process.exitCode = okExit;
+  for (const why of needsOrchUnread(needsOrch)) console.error(`pr-board: NEEDS-ORCH unread (${why})`);
+  process.exitCode = printedExit(v, needsOrch);
 }

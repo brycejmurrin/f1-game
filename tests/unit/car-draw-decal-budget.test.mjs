@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 
 const MB = 1024 * 1024;
-function rig({ legends = false } = {}) {
+function rig({ legends = false, ultra = false, phone = false } = {}) {
   const v = carDrawVm({ legends });
   const built = [], freed = [], idle = [], hiBuilds = [];
   const fail = { hi: 0, create: false };
@@ -20,11 +20,11 @@ function rig({ legends = false } = {}) {
   v.G.gfx.freeTexture = (t) => freed.push(t.canvas);
   v.G.gfx.drawDecal = () => {};
   v.ctx.LiveryTex = {
-    IS_MOBILE: false,
+    IS_MOBILE: false, IS_PHONE: phone, liveryHi: () => ultra, liveryHiUsed: () => ultra,
     playerHiResDeferred: () => true, atlasDiv: (p, mobile, hi) => (hi ? 1 : p ? 2 : 4),
     buildAtlas: (teamId, _liv, num, isPlayer, hiRes) => {
       if (hiRes) { hiBuilds.push(teamId + "#" + num); if (fail.hi > 0) { fail.hi--; throw new Error("paint failed"); } }
-      const side = hiRes ? 2048 : isPlayer ? 1024 : 512;
+      const side = hiRes ? 2048 : isPlayer || (ultra && !phone) ? 1024 : 512;
       return { id: teamId + "#" + num + (hiRes ? ":hi" : isPlayer ? ":prev" : ":half"), hi: !!hiRes, width: side, height: side * 1.25 };
     },
   };
@@ -139,6 +139,39 @@ test("a rival-sized field still fits the byte budget (nothing live is thrashed)"
   r.drain();
   for (let i = 0; i < 23; i++) r.carDraw.drawCarDecals(team("r" + i), m, false, 10 + i, false, false);
   assert.equal(names(r.freed).filter((id) => !id.endsWith(":prev")).length, 0, "the player's hi-res + 23 half-tier atlases (~70 MB) evict nothing");
+});
+
+// #16448: ULTRA rivals are 1024x1280 (~6.7 MB). 20 of them and the player's 2048 were 7 bytes over the old
+// 160 MB, so each car drawn evicted the next one and the whole field was repainted every frame.
+test("ULTRA: a full grid is painted once, and the store stays under its ceiling with the preview parked", () => {
+  for (const rivals of [21, 23]) {
+    const r = rig({ ultra: true }), m = new Float32Array(16);
+    let peak = 0;
+    const note = () => { peak = Math.max(peak, r.carDraw.decalBytes().bytes); };
+    for (let i = 0; i < 12; i++) r.carDraw.getCarDecalTexture(team("old" + i), 2, false);   // the last race's field
+    let first = 0;
+    for (let f = 0; f < 40; f++) {
+      r.carDraw.beginDecals();
+      r.carDraw.queueCarDecals(team("me"), m, 1, false, true);
+      for (let i = 0; i < rivals; i++) r.carDraw.queueCarDecals(team("r" + i), m, 10 + i, false, false);
+      r.carDraw.flushDecals(false); note();
+      r.drain(); note();   // frame 1: the 2048 swaps in and its preview is parked until the next flush
+      if (f === 0) first = r.built.length;
+    }
+    assert.equal(first, 12 + 1 + rivals + 1, rivals + " rivals: the first pass paints each car once, plus the player's 2048");
+    assert.equal(r.built.length, first, rivals + " rivals: no repaint after the first pass");
+    assert.ok(peak <= 196 * MB, rivals + " rivals: the parked preview counts against the ceiling, peak " + (peak / MB).toFixed(1) + " MB");
+  }
+});
+
+test("a phone keeps the 160 MB ceiling whatever its livery setting says", () => {
+  const r = rig({ ultra: true, phone: true });
+  let peak = 0;
+  for (let i = 0; i < 36; i++) {
+    r.carDraw.getCarDecalTexture(team("t" + i), 1, true, false);
+    peak = Math.max(peak, r.carDraw.decalBytes().bytes);
+  }
+  assert.ok(peak > 150 * MB && peak <= 160 * MB, "peak " + (peak / MB).toFixed(1) + " MB");
 });
 
 test("a failed hi-res build is tried twice per key, not on every draw", () => {

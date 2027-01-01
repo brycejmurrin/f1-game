@@ -62,7 +62,7 @@ const AppearanceStudioBody = (function () {
   let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "";
   let muted = false, pending = 0, last = dep.AppearanceStudio ? snapshot() : undefined, previewSceneKey = "";
   const undoStack = [], sceneListeners = [];
-  let photoRows = [], photoGeneration = 0, photoVisit = 0, adjustTap = 0, photoPanelVisible = false;
+  let photoRows = [], photoGeneration = 0, photoVisit = 0, adjustTap = 0, chooseTap = 0, photoPanelVisible = false;
   function say(message) { if (ui) ui.status.textContent = message; }
   function invoke(name, ...args) { try { if (typeof hooks[name] === "function") return hooks[name](...args); } catch (e) { Log.warn("ui", "Appearance " + name + ": " + e.message); say("Your appearance is saved; the scene preview could not refresh. Try another scene."); } }
   function scene() {
@@ -309,7 +309,7 @@ const AppearanceStudioBody = (function () {
       const seen = new Set();
       photoRows = (Array.isArray(rows) ? rows : []).filter((p) => p && typeof p.id === "string" && !seen.has(p.id)
         && typeof p.thumb === "string" && /^data:image\/(jpeg|png);base64,/.test(p.thumb) && p.thumb.length < 240000 && seen.add(p.id))
-        .slice(0, 6).map((p) => ({ id: p.id, title: String(p.title || "Saved photo").slice(0, 80), thumb: p.thumb, background: p.background, aspect: +p.aspect || 0 }));
+        .slice(0, 6).map((p) => ({ id: p.id, title: String(p.title || "Saved photo").slice(0, 80), thumb: p.thumb, aspect: +p.aspect || 0 }));
       ui.photoSelect.replaceChildren();
       const placeholder = node("option", "", "Select a saved photo"); placeholder.value = ""; ui.photoSelect.appendChild(placeholder);
       for (const row of photoRows) { const option = node("option", "", row.title); option.value = row.id; ui.photoSelect.appendChild(option); }
@@ -322,11 +322,17 @@ const AppearanceStudioBody = (function () {
       ui.photoNote.textContent = "Saved photos could not load. Try Refresh, or open Photo Studio to import a photo.";
     } finally { if (generation === photoGeneration) ui.photoBox.removeAttribute("aria-busy"); }
   }
-  function choosePhoto() {
+  async function choosePhoto() {
     const row = photoRows.find((p) => p.id === ui.photoSelect.value);
     if (!row || !photoPickerOpen() || ui.photoChoose.disabled) return;
-    let saved = false;
-    try { const photo = dep.PhotoStudio; saved = !!(photo && photo.setBackground(row.background || row.thumb, photo.slotFor && photo.slotFor(row.aspect))); } catch (_) { /* Preserve the current scene on storage failure. */ }
+    const photo = dep.PhotoStudio, tap = ++chooseTap, visit = photoVisit;
+    ui.photoNote.textContent = "Loading the full-size photo…";
+    let image = null, saved = false;
+    try { image = await photo.albumImage(row.id); } catch (_) { /* reported below */ }
+    if (tap !== chooseTap || visit !== photoVisit || !photoPickerOpen()) return;   // a newer tap, or the panel closed
+    // Never the list preview: at 640x360 it is soft as a menu background (#16435).
+    if (!image) { ui.photoNote.textContent = "Full-size photo unavailable. Your current background stays in place."; return; }
+    try { saved = !!photo.setBackground(image, photo.slotFor && photo.slotFor(row.aspect)); } catch (_) { /* Preserve the current scene on storage failure. */ }
     if (!saved) { ui.photoNote.textContent = "Background could not be saved. Your current background stays in place; try again or import through Photo Studio."; return; }
     setScene("photo"); sceneChanged(true);
     ui.photoNote.textContent = row.title + " chosen as your menu background.";

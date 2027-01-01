@@ -1,0 +1,1 @@
+Improved: when the track gets wetter or dries out in a race, the driving line updates its braking zones without being rebuilt from scratch. Gap, time and delta boxes you have switched off, and the map while you watch a race, no longer use any work.

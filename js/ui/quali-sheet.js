@@ -28,6 +28,14 @@ function create(G) {
     body.textContent = "";
     body.setAttribute("role", "list");
     if (!rows) return;
+    // A new engine starts last (game.js gridOrderFor marks the car, #16378): said above the times, before and after the session.
+    const last = (G.cars || []).find((c) => c.newEngine);
+    if (last) {
+      const note = document.createElement("div"); note.id = "q-engine"; note.className = "res-personal";
+      const head = document.createElement("strong"); head.textContent = I18n.t("quali.newEngine", null, "NEW ENGINE");
+      note.append(head, span("", I18n.t("quali.startsLast", { name: last.name }, "{name} starts last")));
+      body.appendChild(note);
+    }
     for (const r of rows) {
       const team = Teams.LIST.find((t) => t.id === r.team);
       // A rival's DRIVEN lap (r.human: a real time substituted for a simulated
@@ -39,10 +47,11 @@ function create(G) {
       if (driven) nm.appendChild(span("q-real-tag", " " + I18n.t("quali.driven", null, "DRIVEN")));
       // Text as well as colour (and weight): the YOU row must be nameable without seeing it.
       if (r.isPlayer) nm.appendChild(span("q-real-tag", " " + I18n.t("quali.you", null, "YOU")));
+      if (last && r.driverId === last.driverId) nm.appendChild(span("q-real-tag", " " + I18n.t("quali.newEngine", null, "NEW ENGINE")));
       const tm = span("res-pts q-time", r.noTime ? I18n.t("quali.noTime", null, "NO TIME") : r.pos === 1 ? poleClock(r.t) : `+${r.gap.toFixed(3)}`);
       // The row shell is GameResultsSheet.row, shared with the race classification (#7052).
       const row = GameResultsSheet.row({ pos: r.pos, color: G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name: nm, pts: tm,
-        podium: r.pos, cls: `${r.isPlayer ? " you" : ""}${driven}`, swatchHidden: true });
+        podium: r.pos, cls: `${r.isPlayer ? " you" : ""}${driven}`, team: team && (team.name || team.id), swatchHidden: true });
       if (r.isPlayer) row.setAttribute("aria-current", "true");
       body.appendChild(row);
     }

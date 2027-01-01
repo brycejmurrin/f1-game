@@ -690,7 +690,7 @@ const DataHub = (function () {
     if (!openFlag || active !== id) return;
     // A split tab holds its own footer: swap that alone. Detaching the node on every LIVE
     // refresh would reset its panes' scroll, and showTab retires a lap load (#14590).
-    if (!failed && node.parentNode === contentEl && node.classList?.contains?.("dh-split")) { footer(id, st); return; }
+    if (!failed && !node.cancelledLoad && node.parentNode === contentEl && node.classList?.contains?.("dh-split")) { footer(id, st); return; }
     // Every pick publishes loading, then ready: the repaint detaches the node, which
     // blurs the picker control and resets the panel scroll. Keep both (#11834 B3).
     const focused = document.activeElement, keep = node.contains && node.contains(focused) ? focused : null;

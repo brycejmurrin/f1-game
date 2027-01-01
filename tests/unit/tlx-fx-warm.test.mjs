@@ -110,7 +110,7 @@ test("tlx.js wiring: drawDrivingLine and the fx warm share lineIndex; the per-re
   const draw = tslice("        drawDrivingLine(verts, vertCount, dirty, opts) {", "          fx.lineSpeed.value = ");
   assert.ok(draw.includes("lineIndex(lineStream);"), "the race's line index comes from the helper");
   const warm = tslice("      async function warmFxPrograms() {", "        await _coWarm();");
-  const idx = warm.indexOf("if (stream === lineStream) lineIndex(stream);"), probe = warm.indexOf("await compileWarmProbe(stream.geo, mat);");
+  const idx = warm.indexOf("if (stream === lineStream) lineIndex(stream);"), probe = warm.indexOf("await compileWarmProbe(stream.geo, mat, 1, stream === skidStream);");
   assert.ok(idx > 0 && idx < probe, "the line probe is indexed before it compiles");
   assert.ok(warm.includes("for (const sx of [1, -1]) await compileWarmProbe(getFxQuad(), fx.shadowMat, sx);"), "blob on both signs");
 });

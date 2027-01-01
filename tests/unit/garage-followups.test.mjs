@@ -1197,6 +1197,27 @@ test('game.js: after the RACE picker drafted a storm, a pre-season test starts d
   } finally { g.close?.(); }
 });
 
+// #16457 m3: a short landscape phone shows the open CAMERA panel as a wrapping
+// strip. Chip height stays the fixed 40px token; the strip does not scroll sideways.
+test("#16457: short landscape CAMERA panel is a wrapping strip with the fixed chip height", async () => {
+  const { cssRules, decl } = await import("../helpers/css-rules.mjs");
+  const css = read("css/carsetup.css");
+  const rules = cssRules(css);
+  const phone = (r) => r.context.some((c) => /max-height:\s*500px/.test(c) && /min-width:\s*701px/.test(c));
+  const panel = rules.find((r) => r.selector.trim() === "#cs-cam-panel" && phone(r) && r.decls.has("flex-direction"));
+  assert.ok(panel, "the short-landscape camera strip rule");
+  assert.equal(panel.decls.get("flex-direction"), "row");
+  assert.equal(panel.decls.get("flex-wrap"), "wrap");
+  assert.equal(panel.decls.get("overflow-x"), "hidden");
+  assert.equal(panel.decls.get("overflow-y"), "auto");
+  assert.equal(panel.decls.get("max-width").split("--sheet-eff-scale").length > 1, true, "zoom still caps the strip beside the sheet");
+  assert.equal(decl(rules, "#cs-cam-panel", "flex-direction"), "column", "desktop and portrait keep the column panel");
+  assert.equal(css.split("--cs-chip-h:").length, 2);
+  assert.equal(css.split("--cs-chip-h: 40px").length, 2);
+  const chipHeights = rules.filter((r) => r.selector.includes(".cs-view-btn") && r.decls.has("height"));
+  assert.deepEqual([...new Set(chipHeights.map((r) => r.decls.get("height")))], ["var(--cs-chip-h)"]);
+});
+
 test('the garage wall repaints when only the team name, short code or a driver code changes (#15389)', () => {
   const painted = [];
   const pen = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'fillText' ? s => painted.push(s) : () => ({ addColorStop() {}, width: 0 }),

@@ -1086,6 +1086,30 @@ test("#14213 f32: the hero-height container query is gone; CIRCUIT DETAIL is out
   assert.ok(chipAt < shell.indexOf("</section>", infoEnd), "the chip stays in the hero section, a #sel-track-preview item");
 });
 
+test("the beside picker numbers column hides its native bar and keeps the pinned thumb colours (#16191)", async () => {
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css");
+  const box = '#sel-inner:not([data-shape="tall"]) #sel-preview-info';
+  assert.equal(decl(sel, box, "overflow-y"), "auto");
+  assert.equal(decl(sel, box, "scrollbar-width"), "none", "ScrollFade paints the one thumb");
+  assert.equal(decl(sel, box, "padding-right"), "calc(var(--gap) * 0.4)", "a panel that does not scroll keeps its padding");
+  // At the full 12px --gap: 6px thumb + 2px inset in a 9px lane, clear of the numbers.
+  assert.equal(decl(sel, box + ".sf-scroll", "padding-right"), "calc(var(--gap) * 0.75)");
+  assert.equal(decl(sel, box + ".sf-scroll::before", "margin-right"), "calc(var(--gap) / 6 - var(--gap) * 0.75)");
+  assert.equal(decl(sel, box, "scrollbar-color"), "var(--scroll-thumb) transparent");
+  assert.equal(decl(sel, box, "--scroll-thumb"), "var(--plate-line)");
+  assert.equal(decl(sel, box, "color-scheme"), "dark");
+  assert.equal(decl(sel, box + "::-webkit-scrollbar", "width"), "0");
+  assert.equal(
+    decl(sel, box + ".sf-scroll::before", "margin-bottom"),
+    "calc(-1 * var(--sf-h) - var(--gap) * 0.6)",
+    "the thumb's extra flex gap is cancelled",
+  );
+  assert.equal(decl(sel, "#sel-preview-info", "overflow-y"), null, "shapes that do not scroll the panel stay unscrolled");
+  assert.equal(decl(sel, "#select .pane, #sel-tracks, #sel-preview-info", "scrollbar-width"), "thin",
+    "the base panel keeps its thin native bar");
+});
+
 test("#14213 f33: the select foot stretches its buttons and CHANGE CAR's team line is one ellipsised line", async () => {
   const { decl } = await import("../helpers/css-rules.mjs");
   const sel = await cssOf("css/select.css");
@@ -1121,6 +1145,66 @@ test("#16042: a staged challenge's own hour decides the moon and the NIGHT RACE 
   h.LIST[1].night = true;
   h.G.daily.current = () => null;
   assert.deepEqual(seen("dawn"), [true, true], "no challenge: the circuit speaks for itself");
+});
+
+test("#16366: a staged challenge's weather, hour and laps are on its circuit's card, and only there", async () => {
+  const h = boot({}, { timeTrial: true });
+  h.G.daily = dailyStub(h.G);
+  const plan = { trackId: "spa", trackName: "Spa", weather: "rain", tod: "dawn", class: "standard" };
+  h.G.daily.current = () => plan;
+  const line = () => {
+    h.menus.updateTrackPreview();
+    const e = Array.from(h.dom.byId("sel-hero-cap").children).find((c) => c.id === "sel-preview-challenge");
+    return e && !e.hidden ? e.textContent : null;
+  };
+  plan.trackId = "monza";
+  assert.equal(line(), null, "another circuit's challenge says nothing here");
+  plan.trackId = "spa";
+  assert.equal(line(), "RAIN · DAWN", "no laps unless the challenge sets them");
+  plan.laps = 5;
+  assert.equal(line(), "RAIN · DAWN · 5 LAPS");
+  plan.tod = "default"; plan.weather = "overcast";
+  assert.equal(line(), "CLOUDY · 5 LAPS", "the circuit's own hour is not news");
+  h.G.trackIdx = 0;
+  assert.equal(line(), null, "picking another circuit clears the line");
+  h.G.trackIdx = 1;
+  assert.equal(line(), "CLOUDY · 5 LAPS");
+  h.G.daily.current = () => null;
+  assert.equal(line(), null, "nothing staged");
+
+  // The chip prints the same words, and the card shows them only where the chip's span is hidden.
+  const bits = h.sb.SelectDaily.conditions(plan);
+  assert.equal(Array.from(bits).join(" · "), "CLOUDY · 5 LAPS");
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css");
+  assert.equal(decl(sel, "#sel-preview-challenge", "display"), "none");
+  assert.equal(decl(sel, '#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-challenge:not([hidden])', "display"), "block");
+});
+
+test("#16366: a first visit paints the challenge line once the chip's file is in", async () => {
+  let finish;
+  const h = boot({}, { timeTrial: true, loadDaily: (install) => new Promise((resolve) => { finish = () => { install(); resolve(true); }; }) });
+  h.G.daily = dailyStub(h.G);
+  h.G.daily.current = () => ({ trackId: "spa", trackName: "Spa", weather: "wet", tod: "dusk", class: "standard", day: "2027-01-01" });
+  const line = () => Array.from(h.dom.byId("sel-hero-cap").children).find((c) => c.id === "sel-preview-challenge");
+  h.menus.buildSelect();
+  assert.equal(line(), undefined, "the words are not in yet");
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(line().textContent, "WET · DUSK");
+});
+
+test("#16366: an upright phone gives CHANGE CAR's team line the button's side padding, never smaller type", async () => {
+  const { rulesFor } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css"), rules = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car small$/);
+  const pad = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car$/);
+  assert.deepEqual([rules.length, pad.length], [1, 1]);
+  assert.deepEqual(pad[0].context, rules[0].context);
+  assert.ok(rules[0].context.some((c) => /pointer: coarse/.test(c) && /max-width: 500px/.test(c)), "upright phones only");
+  assert.equal(pad[0].decls.get("padding-inline"), "calc(var(--gap) * 0.5) calc(var(--gap) * 0.35)");
+  assert.equal(pad[0].decls.get("flex-basis"), "44px", "its neighbours' padding + border (34) plus the longest name's shortfall");
+  assert.equal(rules[0].decls.get("letter-spacing"), "0");
+  assert.equal(rules[0].decls.get("font-size"), undefined, "the type already paints at the 12 px floor");
 });
 
 test("#16098 D5: CIRCUIT DETAIL marks night by the staged challenge's hour, as the picker does", () => {

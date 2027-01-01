@@ -398,14 +398,24 @@ $("lt-reset").onclick = () => {
    A JS assignment with // comments rather than bare JSON: the dividers below
    are for a human reading the paste, and the blob still loads in a single
    vm.runInContext the way merge-proposals.mjs already reads light-presets.js. */
+let _ltCopyT = 0;   // one timer for both messages: a second press restarts the 1.8 s, a close drops it (#16324)
+function ltCopySay(text) {
+  const btn = $("lt-copy");
+  clearTimeout(_ltCopyT);
+  btn.textContent = text;
+  _ltCopyT = setTimeout(ltCopyRest, 1800);
+}
+function ltCopyRest() {
+  clearTimeout(_ltCopyT); _ltCopyT = 0;
+  $("lt-copy").textContent = "COPY VALUES";
+}
 $("lt-copy").onclick = () => {
   const btn = $("lt-copy");
   const S = G._ltStore || {};
   const here = ltKey();
   const keys = Object.keys(S).filter((k) => Object.keys(S[k] || {}).length);
   if (!keys.length) {
-    btn.textContent = "NOTHING TUNED";
-    setTimeout(() => { btn.textContent = "COPY VALUES"; }, 1800);
+    ltCopySay("NOTHING TUNED");
     return;
   }
   const entry = (k) => '  "' + k + '": ' +
@@ -452,10 +462,7 @@ $("lt-copy").onclick = () => {
 
   // THE SYNCHRONOUS ATTEMPT COMES FIRST — ApexClipboard.write({preferSync:true}).
   // See js/core/clipboard.js and tests/unit/ui-improve-pass.test.mjs.
-  const flash = (good) => {
-    btn.textContent = good ? "COPIED ✓" : "SELECT & COPY ↑";
-    setTimeout(() => { btn.textContent = "COPY VALUES"; }, 1800);
-  };
+  const flash = (good) => ltCopySay(good ? "COPIED ✓" : "SELECT & COPY ↑");
   ApexClipboard.write(json, { preferSync: true }).then(flash);
 };
 function openLightTuner() {
@@ -479,6 +486,7 @@ $("pm-lighting").onclick = openLightTuner;
 function closeLightTuner(showPauseMenu) {
   Log.info("game", "TunerPanel.close");
   if (photoState.mode) exitPhotoMode();
+  if (_ltCopyT) ltCopyRest();
   _ltUndo = null; ltDisarm();   // the copy's one-step revert does not outlive the panel
   // Restore the race's real time & weather (preview was transient).
   if (_ltPrevTOD != null && setTimeOfDay() !== _ltPrevTOD) setTimeOfDay(_ltPrevTOD, { defer: true });   // a tap back before the build ran builds nothing

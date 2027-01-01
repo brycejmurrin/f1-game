@@ -114,6 +114,8 @@ var RadioLines = (function () {
     "tv.repass": ["{a} TAKES P{pos} BACK FROM {b}", "{a} RETURNS THE FAVOUR ON {b}"],
     "tv.battle": ["{a} AND {b}, {gap} APART FOR P{pos}", "WHAT A SCRAP FOR P{pos}. {a} AND {b}", "{b} HUNTING {a} FOR P{pos}"],
     "tv.charge": ["{a} IS ON A CHARGE. P{pos} FROM P{grid}", "{a} CARVING THROUGH, UP TO P{pos}"],
+    // The same climb by the car a new engine sent to the back (c.newEngine, #16378). Recorded words only: no pack says "engine".
+    "tv.engineCharge": ["FROM P{grid} UP TO P{pos}! {a} CARVING THROUGH", "{a}, FROM P{grid}, IS ON A CHARGE. UP TO P{pos}"],
     "tv.fastest": ["FASTEST LAP FOR {a}. {time}", "{a} GOES FASTEST, A {time}"],
     "tv.retire": ["{a} IS OUT OF THE RACE. {why}", "HEARTBREAK FOR {a}. {why}"],
     // LAST OUT: recorded words only, so the booth can say it. The banner says ELIMINATED.

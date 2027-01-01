@@ -755,3 +755,32 @@ test("tower digits are centred in a column wider than two of them; tyre letters 
     for (const ink of inks) assert.ok(ratio(resolve(ink), cell) >= 4.5, `${c} ${ink}: ${ratio(resolve(ink), cell).toFixed(2)}:1`);
   }
 });
+
+// #16191 P2: a black team bar vanished on the dark row and a white one on the light row.
+// The 1 px --dim edge is the non-text cue; --plate-line is ~1.1:1 and stays unused here.
+test(".res-swatch edge clears 3:1 for black and white teams in both themes (#16191)", () => {
+  const overlays = cssRules(read("css/overlays.css"));
+  assert.equal(decl(overlays, ".res-swatch", "box-shadow"), "0 0 0 1px var(--dim)");
+  const fills = { black: { rgb: [0, 0, 0], a: 1 }, white: { rgb: [255, 255, 255], a: 1 } };
+  const bad = [];
+  for (const [theme, flags] of [["dark", []], ["light", ["light"]]]) {
+    const { get } = themeGetter(flags, "#results");
+    const edge = resolve("var(--dim)", new Set(), get);
+    const row = over(resolve("var(--surf-1)", new Set(), get), resolve("var(--bg)", new Set(), get));
+    const vsRow = ratio(edge, row);
+    if (vsRow < 3) bad.push(`${theme} edge on row ${vsRow.toFixed(2)}:1`);
+    for (const [name, fill] of Object.entries(fills)) {
+      const fillVsRow = ratio(fill, row);
+      // A fill that already clears 3:1 on the row does not need the edge; a
+      // vanishing fill (black on dark, white on light) does.
+      if (fillVsRow < 3 && vsRow < 3) bad.push(`${theme} ${name} team ${fillVsRow.toFixed(2)}:1 and edge ${vsRow.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  const dark = themeGetter([], "#results");
+  const light = themeGetter(["light"], "#results");
+  const darkRow = over(resolve("var(--surf-1)", new Set(), dark.get), resolve("var(--bg)", new Set(), dark.get));
+  const lightRow = over(resolve("var(--surf-1)", new Set(), light.get), resolve("var(--bg)", new Set(), light.get));
+  assert.ok(ratio(fills.black, darkRow) < 3, "black fill alone fails on the dark row");
+  assert.ok(ratio(fills.white, lightRow) < 3, "white fill alone fails on the light row");
+});

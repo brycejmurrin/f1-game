@@ -205,7 +205,7 @@ if (root) {
   root.appendChild(inner);
 }
 
-function paintSlider(id, v, txt) { const i = E[id]; if (i && document.activeElement !== i) i.value = String(v); const b = E[id + "-val"]; if (b) b.textContent = txt; }
+function paintSlider(id, v, txt) { const i = E[id]; if (i) { if (document.activeElement !== i) i.value = String(v); if (txt) i.setAttribute("aria-valuetext", txt); } const b = E[id + "-val"]; if (b) b.textContent = txt; }
 function paintRoll() { paintSlider("fc-roll", Math.round(st.roll), Math.round(st.roll) + "°"); }
 function paint() {
   const set = paintSlider;   // held Q/E repaints only paintRoll (#11402)

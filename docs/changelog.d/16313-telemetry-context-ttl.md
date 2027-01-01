@@ -1,0 +1,1 @@
+Fixed: Telemetry lap-context no longer reuses a partly filled OpenF1 snapshot for a week when you opened it soon after the lap.

@@ -849,3 +849,51 @@ test("an older plume follows the rain wind while smoke and sheltered spray stay 
   assert.deepEqual(run(-4, 0), run(4, 0));
   assert.deepEqual(run(-4, 1, true), run(4, 1, true));
 });
+
+function meanRainX(upload) {
+  const d = upload.data;
+  let sum = 0, n = 0;
+  for (let b = 0; b + 59 < upload.floats; b += 60) { sum += d[b + 2]; n++; }
+  return sum / n;
+}
+
+function rainRestartMean(src, uploads) {
+  const rng = makeRng(0xd117);
+  const seededMath = Object.assign(Object.create(Math), { random: () => rng.unit() });
+  const lt = { rainCount: 8, drizzleCount: 0.3, rainStreak: 1, rainWind: 0, windDir: 0, rainSpeed: 1, rainOpacity: 1 };
+  const ctx = vm.createContext({
+    Float32Array, Uint8Array, Array, Math: seededMath, Object,
+    LightTune: { LT: lt }, PerfGov: { autoShed: () => 0 }, Wind: { state: () => null },
+  });
+  seedLog(ctx);
+  const P = vm.runInContext(src + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+  P.init({
+    mobileTier: false,
+    drawParticles: (data, floats, additive) => { uploads.push({ floats, additive: !!additive, data: data || null }); },
+  });
+  const dt = 0.016;
+  const restart = [22, 5, 0];
+  P.rainSeed(false); P.rainShow(true);
+  const warm = [50, 5, 0];
+  for (let i = 0; i < 60; i++) {
+    warm[0] += 0.05;
+    P.rainUpdate(dt, warm, 1);
+  }
+  P.clear();
+  uploads.length = 0;
+  P.rainUpdate(dt, restart, 1);
+  P.draw(null, { eye: restart });
+  return meanRainX(uploads.find((u) => !u.additive && u.data));
+}
+
+test("clear() drops rain-eye velocity so a nearby restart has no first-frame spike (#16220 U3)", () => {
+  const fixedSrc = fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8");
+  const brokenSrc = fixedSrc.replace(
+    /\n    _rainEyeOk = false;\n    _camVel\[0\] = _camVel\[1\] = _camVel\[2\] = 0;\n/,
+    "\n",
+  );
+  const fixed = rainRestartMean(fixedSrc, []);
+  const broken = rainRestartMean(brokenSrc, []);
+  assert.ok(Math.abs(fixed - broken) > 1,
+    `fixed restart ${fixed.toFixed(3)} must beat stale eye speed ${broken.toFixed(3)}`);
+});

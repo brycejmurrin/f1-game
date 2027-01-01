@@ -3724,6 +3724,32 @@ test("a hit from the current generation is not rewritten (#7076 17c)", async () 
   assert.deepEqual(puts, []);
 });
 
+// #16222 row 8: clone() tees the body, and the branch promoteHit never reads is buffered whole. A hit that cannot be
+// promoted (the current generation's own, or a newer one's) is served without a copy.
+test("only a hit from an older generation is cloned for promotion (#16222)", async () => {
+  const wgx = `${ORIGIN}/js/render/webgpu/wgx.js?v=${hash12("wgx-body")}`, realClone = Response.prototype.clone;
+  const clonesFor = async (holder) => {
+    const harness = createHarness({ fetchImpl: generationFetch({ offline: false }), clientWindows: 1 });
+    const hit = new Response("wgx-body");
+    for (const name of new Set(["apex26-321", holder])) harness.stores.set(name, new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+    harness.stores.get(holder).set(wgx, hit);
+    const nav = harness.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });   // the worker learns the current name
+    await nav.responsePromise; await Promise.all(nav.lifetimes);
+    let clones = 0;
+    // The harness's own match() clones the STORED entry; the worker's copy is made from what match() returned.
+    Response.prototype.clone = function () { const c = realClone.call(this); if (this === hit) c.fromHit = true; else if (this.fromHit) clones++; return c; };
+    try {
+      const ev = harness.fetchEvent(new Request(wgx));
+      assert.equal(await (await ev.responsePromise).text(), "wgx-body");
+      await Promise.all(ev.lifetimes);
+    } finally { Response.prototype.clone = realClone; }
+    return clones;
+  };
+  assert.ok(await clonesFor("apex26-320") > 0, "an older hit is copied for the current cache");
+  assert.equal(await clonesFor("apex26-321"), 0, "the current cache's own hit is not");
+  assert.equal(await clonesFor("apex26-322"), 0, "nor is a newer generation's");
+});
+
 // #7076 17e: stills and sfx are requested under bare paths and were cache-first under the bare
 // key, so a re-rendered still kept its first bytes for a whole generation. sw.js now files each
 // under `<path>?v=<digest>` from ASSET_HASH, which gen-shell writes from the files themselves.

@@ -263,7 +263,7 @@ const BenchRun = (function () {
   async function measure(ms, settleMs, drawCount) {
     await sleep(settleMs);
     const end = record(drawCount);
-    await sleep(ms);
+    try { await sleep(ms); } finally { end(); }   // a throw must not leave the rAF loop and hooks running (#16222)
     return end();
   }
   async function until(f, ms) { const t0 = now(); while (now() - t0 < ms) { try { if (f()) return true; } catch (_) { /* not yet */ } await sleep(100); } return false; }
