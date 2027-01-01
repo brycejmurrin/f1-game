@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -59,4 +60,25 @@ test("the billboard-accent panel is seated on the post top, not beside it", () =
 test("the seated billboard panel yields to a tower mass already standing there (singapore frac 0.280)", () => {
   assert.match(BP, /const pa = anchor\(k, side, 6\.6\);\n\s+if \(massBlocked\(pa\.c, 1\.2, 5,[^\n]*placeSeq \+= 2; return; \}/);
   assert.match(BP, /billboard accent SUPPRESSED/);
+});
+
+// #16526 row 1. Singapore without its street walls or its own scenery: nothing else hides the board's limit there.
+test("a billboard accent that yields to a tower sets no driving limit", () => {
+  const { buildContext } = createRequire(import.meta.url)("../../tools/track/verify-track.cjs");
+  const Tracks = buildContext(null, { quiet: true }), ctx = Tracks._vmContext, yielded = [];
+  ctx.Log = Object.assign({}, ctx.Log, {
+    enabled: () => true, error() {}, warn() {}, info() {}, trace() {},
+    debug: (ns, msg) => {
+      const m = /billboard accent SUPPRESSED at k=(\d+) side=(-?1)/.exec(msg);
+      if (m) yielded.push([+m[1], +m[2]]);
+    },
+  });
+  const def = Tracks.LIST.find((d) => d.id === "singapore");
+  const track = Tracks.build(Object.assign({}, def, { street: false, scenery() {} }));
+  assert.ok(yielded.length >= 2, `${yielded.length} boards yielded: the case is not exercised`);
+  for (const [k, side] of yielded) {
+    const lim = (side > 0 ? track.barR : track.barL)[k] - track.hw[k];
+    // the undrawn panel's face would be 6.0 m out, less the car's 1.1 m
+    assert.ok(lim > 4.95, `k=${k} side ${side}: the car stops ${lim.toFixed(2)} m out at a board that is not drawn`);
+  }
 });
