@@ -659,8 +659,7 @@ var GameAudio = (function () {
     // place, the new near-0 clock stays under them and BRAKE CUE is mute for
     // as long as the old context had run (#6886 row 3).
     cues.reset();   // signal.resetContext() is createCtx's (once per rebuild)
-    dbgAnalyser = null;    // ctx-bound; stopEngine() nulls it but this path inlines its own teardown,
-                            // so centroidHz() (tests/tools only) would read a dead node on the closed ctx
+    dbgAnalyser = null;    // inlined teardown: centroidHz() (tests only) would read a dead node on the closed ctx
     // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1). The sub-osc and reverb are built
     // only on the sample core / off a phone: a kept sub-osc re-start()s on the closed context, killing the engine (#11006 G351).
     lastGearSeen = NaN; kerbLive = false; subOctOsc = subOctGain = convolver = revSend = revReturn = null;
@@ -697,7 +696,8 @@ var GameAudio = (function () {
       // the music / engine restarts below land on the context it would replace.
       lc.servePendingDeviceRebuild();
       resumeIfNeeded();
-      if (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration()) soundtrack.resumeMusic(soundtrack.lastTrack());
+      const owed = soundtrack.takeOwed();
+      if (owed || (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration())) soundtrack.resumeMusic(soundtrack.lastTrack());
       if (resumeEngine !== null && resumeEngine === engineActionGeneration) tryStartEngineGraph("visibility resume");
       if (resumeRain) startRain();
       resumeMusic = resumeEngine = null; resumeRain = false;
