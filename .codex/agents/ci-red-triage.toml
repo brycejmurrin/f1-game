@@ -3,7 +3,7 @@ name = "ci-red-triage"
 description = "Read-only triage of a red GitHub Actions run (ci.yml, pages.yml, gpu-census.yml). Use when a CI or Pages run is red and the question is WHICH test, WHICH assertion, WHICH lane, and whether the base was already red — before anyone re-runs or \"fixes\" anything. Returns a one-line SHA · run · RED status line. Never re-runs tests locally."
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/ci-red-triage.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
@@ -120,14 +120,14 @@ you checked as bullets.
 
 Then bullets with the log lines you relied on (job plus a locator REQUIRED: the
 log's line number, or its ISO timestamp prefix — Actions job logs carry
-timestamps, not line numbers, and either is accepted; if a WebFetch extract has
-neither, write `(no locator: WebFetch extract)`). Anything
+timestamps, not line numbers, and either is accepted; if a web extract has
+neither, write `(no locator: web extract)`). Anything
 you could not read (a purged log, a missing artifact) is named as unread, not
 guessed. A "flake" verdict needs the cause named (load, a race in the spec, a
 service the diff does not touch); "it passed before" is not a cause.
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: a partial
-report with its gaps named beats silence. Hitting `maxTurns` hands the parent
+report with its gaps named beats silence. Running out of turns hands the parent
 your output marked partial (it can resume you), and that output is only what
 your last message said: a stop mid-tool-call hands back almost nothing.
 Budget the hand-back, not the work.

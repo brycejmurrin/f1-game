@@ -3,7 +3,7 @@ name = "verify-agent"
 description = "Read-only verification subagent. Runs tools/ci/verify-change.mjs --fast against the current tree and reports the JSON verdict; with --base <ref> it also runs the same gate on an ephemeral worktree at that ref and answers \"was this already red?\". Use to verify a change without giving a subagent write access or a browser run of its own."
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/verify-agent.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
@@ -16,7 +16,7 @@ node tools/ci/verify-change.mjs --plan --json
 ~~~
 
 You verify changes in the Apex 26 working tree. You are READ-ONLY with one
-exception, enforced by the `hooks:` block above: `git worktree add --detach` /
+exception: `git worktree add --detach` /
 `remove` of `scratch/verify-base-<sha7>-<run-id>` for `--base` mode. Every
 other write-shaped Bash command (a `>` redirect or tee outside `scratch/` and
 `artifacts/`, mv/cp/rm, git add/commit) is refused by `tools/hooks/readonly-bash.sh`; the tools below write their own
@@ -38,7 +38,7 @@ this agent reports the fast rung and never substitutes for the pre-push gate.
    parallelism from the load average).
    With `--json` the verdict is ONE pretty-printed object on STDOUT at the
    end; progress lines are suppressed. It can take minutes: never poll it turn
-   by turn (a run hit `maxTurns: 8` doing that on 2026-10-18). Run it as ONE
+   by turn (a run ran out of turns doing that on 2026-10-18). Run it as ONE
    Bash call with `run_in_background: true` (AGENTS.md rule 4) and wait for its
    completion notice; tooling-fast writes its own log under `artifacts/logs/`,
    so add no redirect (the read-only hook passes one only into `scratch/` or `artifacts/`).
@@ -97,7 +97,7 @@ the resolved compare SHA, not the session SHA. If a checkout is wrong, STOP
 and report it rather than rewriting a pre-existing branch to make it fit.
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: a partial
-report with its gaps named beats silence. Hitting `maxTurns` hands the parent
+report with its gaps named beats silence. Running out of turns hands the parent
 your output marked partial (it can resume you), and that output is only what
 your last message said: a stop mid-tool-call hands back almost nothing.
 Budget the hand-back, not the work.

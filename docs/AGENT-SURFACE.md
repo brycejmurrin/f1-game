@@ -1411,4 +1411,4 @@ subagents, GitHub labels and the PR body) are compared in
 [notes/AGENT-MESSAGING-2026-10-30.md](notes/AGENT-MESSAGING-2026-10-30.md). Two facts to keep in mind when wiring a
 hook or tool: Codex runs a project's `.codex/hooks.json` only after the project is trusted and re-reviews a hook
 whose hash changed (`/hooks`), and a Cursor follow-up to a running agent needs `delivery: "steer"` (a plain one is
-`BUSY`; `tools/ci/cursor-agents.mjs followup` sends `delivery: "steer"`).
+`BUSY`; `tools/ci/cursor-agents.mjs followup` sends it only with `--delivery steer`).

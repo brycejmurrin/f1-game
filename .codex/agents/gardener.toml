@@ -4,7 +4,7 @@ description = "Use when surveying ONE slice of js/ for structure debt (copied he
 sandbox_mode = "read-only"
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/gardener.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
@@ -32,7 +32,7 @@ Every number about a JS symbol (callers, consumer files, copies, free names) com
 row cites it. Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp". The call shapes are skill
 `code-nav`; the grep boundary is `.claude/rules/js-nav.md` (its one home).
 
-0. The lsp tool arrives deferred: load it first with ToolSearch `select:mcp__apex-lsp__lsp`.
+0. The lsp tool arrives deferred: load it first with the host's tool discovery for `mcp__apex-lsp__lsp`.
 1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job). A single-factory
    file (one `create(G)`) gives no job map (its jobs live inside the factory): Read it at offsets instead. A big
    file's outline prints `[omitted N lines …]`: reread the full rows with `output_read` on its `artifact.path`.
