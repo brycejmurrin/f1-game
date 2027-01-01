@@ -37,6 +37,10 @@ const AnnounceBanner = (function () {
   // dim micro type at the end of the WHO line. Every channel here is
   // addressed TO the (deps.player()), so the one number serves all three.
 
+  // car -> the number its card prints when that is not c.num: a real race's driver (RealRace.label, #16425).
+  // Not a field on the car: a late one can drop it to dictionary mode (js/race/car-fields.js).
+  const nums = new WeakMap();
+
   function create(deps) {
     let announceT = 0, _annPri = 0, _annFloor = 0;
     const _annQueue = [];
@@ -48,21 +52,22 @@ const AnnounceBanner = (function () {
       const who = p && p.name ? String(p.name).split(" ").pop().toUpperCase() : (p && p.code) || "";
       return (who ? who + " · " : "") + "RADIO";
     }
-    const radioNum = (p = deps.player()) => String(p?.shownNum ?? p?.num ?? "");   // shownNum: a real race's driver (RealRace.label)
+    const radioNum = (p = deps.player()) => String(nums.get(p) ?? p?.num ?? "");
     function showAnnounce(msg, dur, kind, quiet) {
       kind = kind || "race";
+      const els = deps.els();
       _annPri = ANN_PRI[kind] || 2;
-      (deps.els()).announceText.textContent = msg;
-      (deps.els()).announceWho.textContent = radioWho(kind);
-      (deps.els()).announceNum.textContent = radioNum();   // "" collapses the plate to a 3px stripe
-      if (kind === "comm") (deps.els()).announceNum.textContent = "";   // the broadcaster is not talking to the (deps.player())'s car
-      (deps.els()).announce.className = "";
-      if (kind && kind !== "race") (deps.els()).announce.dataset.kind = kind;
-      else delete (deps.els()).announce.dataset.kind;
-      (deps.els()).announce.hidden = false;
-      if ((deps.history())) (deps.history()).delivered(msg, { kind, who: (deps.els()).announceWho.textContent, quiet });
+      els.announceText.textContent = msg;
+      els.announceWho.textContent = radioWho(kind);
+      els.announceNum.textContent = radioNum();   // "" collapses the plate to a 3px stripe
+      if (kind === "comm") els.announceNum.textContent = "";   // the broadcaster is not talking to the (deps.player())'s car
+      els.announce.className = "";
+      if (kind && kind !== "race") els.announce.dataset.kind = kind;
+      else delete els.announce.dataset.kind;
+      els.announce.hidden = false;
+      if ((deps.history())) (deps.history()).delivered(msg, { kind, who: els.announceWho.textContent, quiet });
       if (typeof Captions !== "undefined" && Captions.onRadio) {
-        Captions.onRadio({ who: (deps.els()).announceWho.textContent, text: msg, kind, quiet });
+        Captions.onRadio({ who: els.announceWho.textContent, text: msg, kind, quiet });
       }
       // SCREEN READERS hear the card through #announce-live, an always-present polite
       // region (a region filled while hidden and unhidden in one step is missed by NVDA,
@@ -71,10 +76,10 @@ const AnnounceBanner = (function () {
       // a change and a flag or HUD line in the same tick cannot overwrite this; a QUIET
       // card (the caller's flag) is never spoken. game.js never times its own write
       // (hud-readouts.test.mjs pins that): without the module, a plain set.
-      const said = (deps.els()).announceWho.textContent + ": " + msg;
+      const said = els.announceWho.textContent + ": " + msg;
       if (!quiet) {
         if (typeof LiveRegion !== "undefined") LiveRegion.say(said, kind);
-        else if ((deps.els()).announceLive) (deps.els()).announceLive.textContent = said;
+        else if (els.announceLive) els.announceLive.textContent = said;
       }
       // A card of small type takes a beat longer to read than a billboard did, and
       // ANN_MIN_S is the floor under every caller's number — the shortest asked for
@@ -187,6 +192,6 @@ const AnnounceBanner = (function () {
     return { announce, tick, clear, get t() { return announceT; } };
   }
 
-  return { create };
+  return { create, nums };
 })();
 Object.freeze(AnnounceBanner);

@@ -59,6 +59,7 @@ function load({ realTyres = false } = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/car-fields.js"), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // parkCar → CarFields.retire (#7930 m8)
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
+  loadJs(ctx, "js/race/announce-banner.js");   // AnnounceBanner.nums: the radio card's real numbers
   ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
   if (realTyres) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/tyre-model.js"), "utf8"), ctx, { filename: absSrc("js/physics/tyre-model.js") });
@@ -452,12 +453,11 @@ test("a past season's empty seats read NO ENTRY; a 2026 one keeps its driver, an
 });
 
 /** The number js/race/announce-banner.js prints on the radio card for `player`. */
-function cardNumber(player) {
-  const ctx = vm.createContext({ RadioVoice: { SPEAKERS: {} }, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
-  loadJs(ctx, "js/race/announce-banner.js", { tail: "\nglobalThis.AnnounceBanner = AnnounceBanner;" });
+function cardNumber(ctx, player) {
+  Object.assign(ctx, { RadioVoice: { SPEAKERS: {} }, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
   const el = () => ({ textContent: "", className: "", dataset: {}, hidden: true });
   const els = { announce: el(), announceText: el(), announceWho: el(), announceNum: el(), announceLive: el() };
-  ctx.AnnounceBanner.create({ els: () => els, player: () => player, history: () => null, state: () => "menu",
+  vm.runInContext("AnnounceBanner", ctx).create({ els: () => els, player: () => player, history: () => null, state: () => "menu",
     hudProfile: () => "broadcast", camModes: () => [{ id: "chase" }], camMode: () => 0, radioVoice: () => ({ say() {} }) }).announce("BOX BOX", 2, "box");
   return els.announceNum.textContent;
 }
@@ -473,20 +473,20 @@ test("JUMP IN as 2023 Hamilton: the radio card prints 44, the painted number sta
   assert.notEqual(me.num, 44, "the seat is another driver's today, or this test proves nothing");
   const { G } = makeG(Teams, cars), rr = R.create(G);
   rr.stage({ ...host(script), year: 2023, drivers }, { seat: "HAM" });
-  assert.equal(cardNumber(me), String(me.num), "staged, not armed yet");
+  assert.equal(cardNumber(ctx, me), String(me.num), "staged, not armed yet");
   G.state = "count"; rr.update(1 / 60);
   assert.equal(me.code, "HAM");
-  assert.equal(cardNumber(me), "44");
+  assert.equal(cardNumber(ctx, me), "44");
   assert.deepEqual(cars.map((c) => c.num), painted, "the body and helmet numbers never move");
   rr.stop();
-  assert.equal(cardNumber(me), String(me.num), "the next ordinary race has the seat's number");
+  assert.equal(cardNumber(ctx, me), String(me.num), "the next ordinary race has the seat's number");
 });
 
 test("the roster's year is the team list's own: move it on and last season's empty seats read NO ENTRY (#16425)", () => {
   const empties = (moved) => {
     const { script, Teams, ctx } = load();
     const Body = moved   // the teams move to the next season; Teams is frozen, so the director reads a copy
-      ? loadJs(vm.createContext(Object.assign(vm.runInContext("({ M4, Log, RealRacePace, RealRace, GameModes, Tracks, TyreModel })", ctx), { Teams: { ...Teams, YEAR: Teams.YEAR + 1 } })),
+      ? loadJs(vm.createContext(Object.assign(vm.runInContext("({ M4, Log, RealRacePace, RealRace, GameModes, Tracks, TyreModel, AnnounceBanner })", ctx), { Teams: { ...Teams, YEAR: Teams.YEAR + 1 } })),
         "js/race/real-race.js", { tail: "\nRealRaceBody" })
       : vm.runInContext("RealRaceBody", ctx);
     const cars = makeCars(Teams), { G } = makeG(Teams, cars), rr = Body.create(G), now = { ...host(script), year: Teams.YEAR };
