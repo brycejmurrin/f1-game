@@ -227,8 +227,9 @@ test("pin: only SaveFile.write builds a save file and SaveFile.download saves it
   assert.match(exp, /SaveFile\.write\(\{ career: envelope \}/, "CAREER MODES EXPORT writes through SaveFile.write");
   assert.match(exp, /SaveFile\.download\(w\.file/, "and saves through its sink");
   const sel = read("js/ui/select-screen.js"), rec = sel.slice(sel.indexOf("const exportRecovery ="), sel.indexOf('if ($("save-retry"))'));
-  assert.match(rec, /SaveFile\.write\([\s\S]*kind: "recovery"/, "the recovery export writes through SaveFile.write");
-  assert.match(rec, /SaveFile\.download\(w\.file/, "and saves through its sink");
+  assert.match(rec, /SaveFile\.exportRecovery\(G\.season,/, "the recovery export is SaveFile's");
+  const sf = read("js/career/save-file.js"), own = sf.slice(sf.indexOf("async function exportRecovery("), sf.indexOf("function settingsView("));
+  assert.match(own, /= write\([\s\S]*kind: "recovery"[\s\S]*await download\(w\.file/, "written and saved through the one writer and sink");
 });
 
 // #12466 B5: the career door re-wraps and migrates the section, then CareerBackup.validate holds it to the

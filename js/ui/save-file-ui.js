@@ -16,7 +16,7 @@ const setBusy = (b, on) => { if (on) b.setAttribute("aria-disabled", "true"); el
 const isBusy = (b) => b.getAttribute("aria-disabled") === "true";
 
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons and LOAD FILE's career section await
-// it so futureCareerSlot / poisonedCareerMoney never run without their gate.
+// it so poisonedCareerMoney never runs without its gate.
 function careerReady() {
   if (typeof CareerBackup !== "undefined") return Promise.resolve(true);
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
@@ -57,6 +57,7 @@ function restoreRunner(reloading, invalidatePick) {
 
 /** The LOAD FILE button and its preview box, wired to the SAVES & DATA body's helpers `ui`. */
 function button(ui, cancel) {
+  const skipWhy = (reason) => (reason === "newer-version" ? "saved by a newer version of the game: update to load it" : reason);
   const label = LABEL, b = document.createElement("button"), box = document.createElement("div");
   b.id = "pm-file-load"; b.type = "button"; b.textContent = label;
   b.title = "Read any Apex 26 save file: settings, garage, career or a full backup. Review it before applying.";
@@ -65,7 +66,8 @@ function button(ui, cancel) {
   const done = (r) => {
     const labels = { settings: "Settings", preferences: "Settings", leaderboards: "Time trials",
       progress: "Progress", garage: "Garage", career: "Career" };
-    const reasons = { conflict: "The destination changed. Review the backup again.",
+    const reasons = { "newer-version": "A newer version of the game saved the career there. Update the game first; that career is unchanged.",
+      conflict: "The destination changed. Review the backup again.",
       "undo-unavailable": "A restore point could not be saved for the previous career." };
     const outcome = (name, result) => {
       const prefix = labels[name] || name;
@@ -77,7 +79,7 @@ function button(ui, cancel) {
     };
     const parts = Object.entries(r?.sections || {}).flatMap(([name, result]) =>
       result?.sections ? Object.entries(result.sections).map(([key, value]) => outcome(key, value)) : [outcome(name, result)]);
-    const details = (r?.rows || []).map(row => (row.status === "failed" ? "Could not save " : "Skipped ") + (row.key || labels[row.section] || row.section || "file") + " (" + row.reason + ").");
+    const details = (r?.rows || []).map(row => (row.status === "failed" ? "Could not save " : "Skipped ") + (row.key || labels[row.section] || row.section || "file") + " (" + skipWhy(row.reason) + ").");
     const summary = parts.concat(details, r?.sections?.settings?.reason).filter(Boolean).join(" ");
     const settings = r?.sections?.settings?.sections;
     const reloadNeeded = !!(settings?.preferences?.applied || settings?.progress?.applied ||
@@ -109,7 +111,7 @@ function button(ui, cancel) {
     });
     for (const x of pv.skipped) {
       const p = document.createElement("p");
-      p.textContent = "Skipped: " + (x.key || x.section || "file") + " (" + x.reason + "); your save there is unchanged";
+      p.textContent = "Skipped: " + (x.key || x.section || "file") + " (" + skipWhy(x.reason) + "); your save there is unchanged";
       box.append(p);
     }
     box.append(reloadWarning());
@@ -135,7 +137,7 @@ function button(ui, cancel) {
     ui.pick((obj, why, filename) => {
       if (!obj) { flash(b, label, why === "big" ? "FILE TOO LARGE" : "NOT A JSON FILE", 2200); return; }
       const rd = SaveFile.read(obj);
-      if (!rd.ok) { flash(b, label, String(rd.reason).replace(/-/g, " ").toUpperCase(), 2600); return; }
+      if (!rd.ok) { flash(b, label, rd.reason === "newer-version" ? "UPDATE THE GAME FIRST" : String(rd.reason).replace(/-/g, " ").toUpperCase(), 2600); return; }
       const pv = SaveFile.preview(rd);
       if (pv.door) { flash(b, label, pv.door === "recovery" ? "USE RECOVER SLOT IN CAREER MODES" : "USE RESTORE SAVES IN CAREER MODES", 3200); return; }
       if (!pv.sections.length) { flash(b, label, "NOTHING TO LOAD" + (pv.skipped.length ? ` — ${pv.skipped.length} SKIPPED` : ""), 2600); return; }

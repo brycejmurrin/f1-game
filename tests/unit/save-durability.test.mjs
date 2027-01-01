@@ -1356,7 +1356,7 @@ test("refusing a newer restore point leaves even the oldest point in a full hist
   const before = structuredClone(history());
   h.store.write("career.driver.0", save(4));
   const token = await p.preview("driver", 0, before[2].id);
-  assert.equal((await p.restore(token)).reason, "invalid-point");
+  assert.equal((await p.restore(token)).reason, "newer-version");
   assert.equal(h.store.get("career.driver.0").season.round, 4);
   assert.deepEqual(history(), before);
   // Unreadable setup sheets are refused earlier, at the preview, and change nothing either.
@@ -1448,4 +1448,37 @@ test("#15494 a slot replaced while its undo copy commits refuses the restore and
   assert.equal(history()[0].reason, "before-restore");
   assert.equal(JSON.parse(history()[0].json).season.round, 4);
   await h.store.mirrorFlush();
+});
+
+test("#16298: a slot a newer build saved is neither restored over nor kept as a re-teamed point", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  h.c.Teams.LIST.push({ id: "haas", drivers: [{}, {}] });
+  const { id } = await p.capture("driver", 0, save(1), { reason: "round" });
+  const V = vm.runInContext("SaveMigrate.CAREER_V", h.c);
+  h.store.write("career.driver.0", { ...save(5), v: V, team: "newteam", money: 777 });
+  const before = h.disk.get("apex26.career.driver.0");
+  const r = await p.restore(await p.preview("driver", 0, id));
+  assert.deepEqual([r.ok, r.reason], [false, "newer-version"]);
+  assert.equal(h.disk.get("apex26.career.driver.0"), before, "byte for byte");
+  assert.equal((await p.capture("driver", 0, h.store.get("career.driver.0"), { reason: "before-import" })).reason, "newer-version");
+  assert.deepEqual(Array.from((await p.list("driver", 0)).items, (x) => x.id), [id], "the history holds no Haas copy");
+  await h.store.mirrorFlush();
+});
+
+test("#16298: a restore refused for a newer build's career says to update, not to keep the page open", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const summary = { year: 2026, round: 1 };
+  const api = {
+    async list() { return { ok: true, items: [{ id: "point", at: 1, reason: "round", summary }] }; },
+    async preview() { return { ok: true, point: summary }; },
+    async restore() { return { ok: false, durable: false, reason: "newer-version" }; },
+  };
+  const health = h.c.Health.mount(dom.byId("health-newer"), { store: h.store, restorePoints: api });
+  const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.0"; await show.onclick(); await list.children[0].onclick();
+  await list.children[0].children[1].onclick();
+  const text = list.children[0].children[0].textContent;
+  assert.equal(text, "Driver slot 1 was not changed. A newer version of the game saved this career. Reload to update the game, then try again.");
 });

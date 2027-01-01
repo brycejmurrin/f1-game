@@ -3217,3 +3217,68 @@ test("#12927 R5: one applyWithUndo import cleans daily extra three times, not si
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(vm.runInContext("__dailyMergeClean", h.ctx), 3);
 });
+
+// #16298: a save at THIS version whose team this build lacks was saved by a newer build. No file path may re-team or replace it.
+for (const flavour of ["driver", "myteam"]) {
+  const key = `apex26.career.${flavour}.0`;
+  const plant = (h) => {
+    fillSix(h);
+    const raw = { ...JSON.parse(h.disk.get(key)), v: h.SaveMigrate.CAREER_V, team: "newteam", money: 777 };
+    h.disk.set(key, JSON.stringify(raw)); h.foreign(key);
+    assert.equal(h.SaveMigrate.foreignIds(h.store.get(`career.${flavour}.0`)), true, "the slot is protected");
+    return h.disk.get(key);
+  };
+  test(`#16298: import leaves a newer build's ${flavour} career alone`, () => {
+    const source = loadHarness(); fillSix(source);
+    const envelope = source.CareerBackup.build();
+    const h = loadHarness(), before = plant(h), all = [...h.disk.entries()];
+    const r = h.CareerBackup.apply(envelope, { otherFlavourConfirmed: true });
+    assert.deepEqual([r.ok, r.reason, r.slot], [false, "newer-version", `${flavour}:0`]);
+    assert.equal(h.disk.get(key), before);
+    assert.deepEqual([...h.disk.entries()], all, "nothing else was written either");
+  });
+  test(`#16298: export keeps a newer build's ${flavour} team`, () => {
+    const h = loadHarness(), before = plant(h);
+    const row = h.CareerBackup.build().slots.find((s) => s.flavour === flavour && s.i === 0);
+    assert.equal(JSON.stringify(row.data), before, "exported as it is stored");
+    const file = h.SettingsExport.collectCareer();
+    assert.equal(JSON.stringify(file.careers[`career.${flavour}.0`]), before, "collectCareer too");
+    const SF = vm.runInContext("SaveFile", h.ctx);
+    for (const input of [h.CareerBackup.build(), file]) {
+      const w = SF.write({ career: input });
+      assert.equal(JSON.stringify(w.file.sections.career.data[`career.${flavour}.0`]), before, "and the downloaded file");
+    }
+    assert.equal(h.disk.get(key), before);
+  });
+  test(`#16298: a file's ${flavour} career for an unknown team is skipped, never stored under another`, async () => {
+    const source = loadHarness(); plant(source);
+    const envelope = JSON.parse(JSON.stringify(source.CareerBackup.build()));
+    const file = JSON.parse(JSON.stringify(source.SettingsExport.collectCareer()));
+    const h = loadHarness();
+    const r = h.CareerBackup.apply(envelope, { otherFlavourConfirmed: true });
+    assert.deepEqual(Array.from(r.rejected, (x) => [x.slot, x.reason]), [[`${flavour}:0`, "newer-version"]]);
+    assert.equal(h.disk.has(key), false);
+    const g = loadHarness();
+    const s = await g.SettingsExport.applyCareer(file);
+    assert.equal(s.skipped >= 1, true);
+    assert.equal(g.disk.has(key), false);
+    assert.equal(g.CareerBackup.recoveryEnvelope({ format: "apex26-recovery-v1", career: file.careers[`career.${flavour}.0`] },
+      { flavour, i: 1 }).reason, "newer-version");
+  });
+}
+
+test("#16298: a refused import and a skipped recovery say to update the game", async () => {
+  const h = loadHarness(); fillSix(h);
+  let ui = bootBackupUi({ Career: h.Career, CareerBackup: h.CareerBackup, store: h.store });
+  await chooseRecovery(ui, { format: "apex26-recovery-v1", career: save({ v: h.SaveMigrate.CAREER_V, team: "newteam" }) });
+  assert.equal(ui.notices.at(-1), "UPDATE REQUIRED — A NEWER VERSION OF THE GAME MADE THIS FILE; NOTHING CHANGED");
+  ui = bootBackupUi({ Career: h.Career, CareerBackup: h.CareerBackup, store: h.store });
+  await chooseRecovery(ui, { format: "apex26-recovery-v1", career: save({ money: 5 }) });
+  const key = "apex26.career.driver.1";
+  const raw = JSON.stringify({ ...JSON.parse(h.disk.get(key)), v: h.SaveMigrate.CAREER_V, team: "newteam" });
+  h.disk.set(key, raw); h.foreign(key);
+  ui.G.$("cr-left").querySelectorAll('[data-cr-act="recover"]')[1].onclick({ stopPropagation() {} });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.equal(ui.notices.at(-1), "UPDATE REQUIRED — A NEWER VERSION OF THE GAME SAVED THE CAREER THIS WOULD REPLACE; NOTHING CHANGED");
+  assert.equal(h.disk.get(key), raw);
+});

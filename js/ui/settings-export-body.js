@@ -589,17 +589,14 @@ function migrateSlot(raw, flavour) {
   return copy && typeof copy === "object" && !Array.isArray(copy) ? copy : null;
 }
 // Ask the shared authority about opaque future saves before migration can
-// discard them. Check only the version so unrelated legacy coercion, shape
-// and size decisions cannot hide a future discriminator.
+// discard them. It reads only the version and the team, so unrelated legacy
+// coercion, shape and size decisions cannot hide a newer build's save.
 // validate() skips a bad row and names it in `rejected` instead of refusing the file.
 function careerRowReason(flavour, data) {
   const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [{ flavour, i: 0, data }] });
   return r.reason || (r.rejected && r.rejected[0] && r.rejected[0].reason) || null;
 }
-function futureCareerSlot(raw, flavour) {
-  if (!dep.CareerBackup) return false;
-  return careerRowReason(flavour, { v: raw && raw.v }) === "newer-version";
-}
+const futureCareerSlot = (raw) => SaveMigrate.newerBuild(raw);
 // migrateSlot coerces money:"abc" to 0, which would restore a poisoned file as
 // a zero-credit career; ask the backup gate about the RAW money first.
 function poisonedCareerMoney(raw, flavour) {
@@ -628,7 +625,7 @@ function collectCareer() {
           if (s != null) raw = JSON.parse(s);
         } catch (_) { raw = null; }
       }
-      const c = futureCareerSlot(raw, f) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw, f);
+      const c = futureCareerSlot(raw) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw, f);
       if (!c) continue;
       out[k] = c;
       n++;
@@ -714,7 +711,7 @@ async function applyCareer(file, revisions) {
     const match = CAREER_SLOT_RE.exec(k);
     // A newer build's slot is skipped and counted, never written; the rest imports (#6602 D2(a)).
     const skip = () => { skipped++; skippedSlots.add(match[1] + ":" + match[2]); };
-    if (futureCareerSlot(bag[k], match[1])) { skip(); continue; }
+    if (futureCareerSlot(bag[k])) { skip(); continue; }
     if (poisonedCareerMoney(bag[k], match[1])) { skip(); continue; }
     const c = migrateSlot(bag[k], match[1]);
     if (!c) { skip(); continue; }
@@ -981,7 +978,7 @@ function create(G) {
       const revisions = _slot && _slot.armed() && _slot.armed().snapshot;
       disarm(); unflash(b);
       const loaded = (r) => {
-        if (!r || (!r.ok && !(settingsFile && r.failed))) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
+        if (!r || (!r.ok && !(settingsFile && r.failed))) { flash(b, label, r && r.reason === "newer-version" ? "UPDATE THE GAME FIRST" : String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
         Log.info("ui", "file loaded", { id, applied: r.applied, skipped: r.skipped, failed: r.failed });
         // Storage refused some writes: a reload would drop them, so say so and stay.
         // Prefs can land while ttlb/progress are refused (#7736 row 1): stay so a retry can save the rest, but say so.

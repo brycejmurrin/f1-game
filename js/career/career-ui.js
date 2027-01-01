@@ -271,6 +271,7 @@ function create(G) {
       : result.reason === "undo-unavailable" ? "IMPORT REFUSED — COULD NOT KEEP A RESTORE POINT OF THE SAVE IT WOULD REPLACE; NOTHING CHANGED"
       : result.reason === "money-range" ? "IMPORT REFUSED — THE FILE'S CREDITS ARE OUTSIDE WHAT A CAREER CAN EARN; NOTHING CHANGED"
       : result.reason === "salary-range" ? "IMPORT REFUSED — A SALARY IN THE FILE IS OUTSIDE WHAT A CAREER CAN PAY; NOTHING CHANGED"
+      : result.reason === "newer-version" ? "UPDATE REQUIRED — A NEWER VERSION OF THE GAME SAVED THE CAREER THIS WOULD REPLACE; NOTHING CHANGED"
       : ("IMPORT FAILED — " + String(result.reason || "error").toUpperCase()));
     build();
     return result;
@@ -390,6 +391,7 @@ function create(G) {
     return exp;
   }
 
+  const skipWhy = (reason) => (reason === "newer-version" ? "saved by a newer version of the game: update to load it" : String(reason));
   function appendImport(card, flavour, slot) {
     if (typeof CareerBackup === "undefined") return;
     const modeName = flavour === "myteam" ? "My Team" : "Driver career";
@@ -426,10 +428,10 @@ function create(G) {
         if (recovery && slot == null) { recoverOpen[flavour] = true; build(); announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
         if (!recovery && slot != null) { announce("USE RESTORE " + modeName.toUpperCase() + " SAVES FOR A CAREER BACKUP"); return; }
         const stage = (v) => {
-          if (!v.ok) { announce("IMPORT FAILED — " + String(v.reason || "error").toUpperCase()); return; }
+          if (!v.ok) { announce(v.reason === "newer-version" ? "UPDATE REQUIRED — A NEWER VERSION OF THE GAME MADE THIS FILE; NOTHING CHANGED" : "IMPORT FAILED — " + String(v.reason || "error").toUpperCase()); return; }
           const skippedRows = v.skipped || [];
           if (recovery && !v.envelope) {
-            announce("NOTHING RESTORED — SLOT SKIPPED (" + skippedRows.map((r) => String(r.reason).toUpperCase()).join(", ") + "); YOUR SAVE IS UNCHANGED");
+            announce("NOTHING RESTORED — SLOT SKIPPED (" + skippedRows.map((r) => skipWhy(r.reason).toUpperCase()).join(", ") + "); YOUR SAVE IS UNCHANGED");
             return;
           }
           pendingImport = { envelope: v.envelope || obj, focusFlavour: flavour, rawText: text, filename, revisions: expectedRevisions(),
@@ -470,8 +472,8 @@ function create(G) {
         card.appendChild(el("div", "cr-note", "Backup: " + summary(row.incoming, true)));
       }
       for (const text of preview.extras || []) card.appendChild(el("div", "cr-note", text));
-      for (const r of pendingImport.skippedRows || []) card.appendChild(el("div", "cr-note", `Skipped: this file's career (${r.reason}); your save there is unchanged`));
-      for (const r of preview.rejected || []) card.appendChild(el("div", "cr-note", `Skipped: ${r.slot ? r.slot.replace(/^(\w+):(\d)$/, (_, f, n) => (f === "myteam" ? "My Team" : "Driver career") + " slot " + (+n + 1)) : "file row " + (r.row + 1)} (${r.reason}); your save there is unchanged`));
+      for (const r of pendingImport.skippedRows || []) card.appendChild(el("div", "cr-note", `Skipped: this file's career (${skipWhy(r.reason)}); your save there is unchanged`));
+      for (const r of preview.rejected || []) card.appendChild(el("div", "cr-note", `Skipped: ${r.slot ? r.slot.replace(/^(\w+):(\d)$/, (_, f, n) => (f === "myteam" ? "My Team" : "Driver career") + " slot " + (+n + 1)) : "file row " + (r.row + 1)} (${skipWhy(r.reason)}); your save there is unchanged`));
       card.appendChild(el("div", "cr-note", "Empty backup slots leave existing saves unchanged."));
       if (pendingImport.recovery) {
         if (pendingImport.envelope.season) {

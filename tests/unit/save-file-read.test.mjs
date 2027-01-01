@@ -313,3 +313,11 @@ test("#14609: EXPORT ALL round-trip — one slot previews/applies as 1 applied, 
     { applied: 1, skipped: 0 });
   assert.equal(dst.store.get("career.driver.1").money, 200, "an empty export row leaves that local slot alone");
 });
+
+test("#16298: a career row for a team this build lacks is skipped as newer-version and never migrated", () => {
+  const { SF, SM } = boot();
+  const row = { v: SM.CAREER_V, flavour: "driver", team: "newteam", money: 777 };
+  const r = SF.read({ format: "apex26-career-v1", careers: { "career.driver.1": row } });
+  assert.deepEqual(plain(r.skipped), [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
+  assert.deepEqual(plain(SF.migrate("career", SM.CAREER_V, row)), { newer: true });
+});

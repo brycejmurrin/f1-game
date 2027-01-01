@@ -3587,6 +3587,15 @@ test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads
   assert.equal(b.dom.byId("pm-file-preview").hidden, true, "the preview clears with the review");
   b.flushReloads(); assert.equal(b.reloads(), 1);
 });
+test("#16298 LOAD FILE: what a newer build saved is refused in plain words that say to update", async () => {
+  const b = bootImportUI();
+  await loadFileReview(b, { format: "apex26-save", v: 1, sections: { settings: { v: 1, data: { audio: { volMusic: 0.2 } } },
+    career: { v: 1, data: { "career.driver.1": { v: 99 } } } } });
+  const lines = [...b.dom.byId("pm-file-preview").children].map((el) => el.textContent);
+  assert.equal(lines.find((l) => l.startsWith("Skipped")), "Skipped: career.driver.1 (saved by a newer version of the game: update to load it); your save there is unchanged");
+  const c = bootImportUI();
+  assert.equal((await loadFileReview(c, { format: "apex26-save", v: 99, sections: {} })).textContent, "CHOOSE BACKUP FILE — UPDATE THE GAME FIRST");
+});
 test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recovery file goes to RECOVER SLOT", async () => {
   const b = bootImportUI();
   const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: {
