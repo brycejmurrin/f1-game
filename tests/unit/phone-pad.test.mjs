@@ -2733,12 +2733,35 @@ test("#16305: a joiner who answered just before the code expires still pairs whe
   await postPhonePadAnswer(net, h.ctl.state().code, "JOINER-ANSWER");
   await settle();
   assert.equal(h.ctl.state().phase, "connecting", "the joiner was heard near the code deadline");
-  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
-  assert.equal(expireFails, 0, "the host code timer stops once a joiner has answered");
-  assert.notEqual(h.ctl.state().phase, "failed");
   releaseAccept();
   await settle();
+  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(expireFails, 0, "the host code timer stops once a joiner is accepted");
+  assert.notEqual(h.ctl.state().phase, "failed");
   assert.equal(h.ctl.state().phase, "linked", "the phone pairs once the channel opens");
+  h.ctl.cancel();
+});
+
+test("#16305: a rejected host answer leaves the code timer running", async () => {
+  const HOST_MS = 500;
+  const net = bootPhoneNetNostr({ hostMs: HOST_MS });
+  let roomSub = null;
+  const h = hostHarness({
+    acceptAnswer: async () => ({ ok: false, error: "wrong_offer" }),
+    hostRoom: async (o) => {
+      roomSub = await net.NetRendezvous.hostRoom(o);
+      return roomSub;
+    },
+  });
+  await settle();
+  await net.untilSockets(1);
+  net.sockets[0].open();
+  await net.tick();
+  await postPhonePadAnswer(net, h.ctl.state().code, "JUNK-ANSWER");
+  await settle();
+  assert.equal(h.ctl.state().phase, "waiting", "a stale answer goes back to waiting");
+  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.ctl.state().phase, "failed", "the room still expires when nobody is accepted");
   h.ctl.cancel();
 });
 
