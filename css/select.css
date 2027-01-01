@@ -950,6 +950,10 @@
 @container sel-room (max-height: 120px) {
   #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-facts { left: var(--pad); right: auto; top: auto; bottom: calc(var(--pad) * 0.4); }
 }
+/* The practice brief takes a row of a short room: no free corner is left, and CIRCUIT DETAIL names the hour. */
+@container sel-room (max-height: 205px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief:not([hidden]) ~ * #sel-preview-facts { display: none; }
+}
 #sel-inner[data-density="compact"] #sel-preview-elev { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-gp { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-name { font-size: var(--fs-3); }
