@@ -4430,9 +4430,13 @@ function syncRotateBlocker(moveFocus) {
   if (!rotateBlockMql.matches && paused && rotatePauseOnly && !active && !helpOpen && garageBuild.online()) setPaused(false, "rotate-ok");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
-    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    // #16432: a sheet opened from the card (any other modal .screen, asked of the DOM as closeRaceSheets does) or INSTANT REPLAY keeps the screen too.
+    const sheet = [...(body?.ownerDocument?.querySelectorAll?.("dialog.screen") ?? [])].find((el) => !el.hidden && el !== els.pausemenu);
+    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false || replayBuf.isScrubbing() || !!sheet, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
+    // Whatever closes that sheet (its button, Escape, the pause key) brings the card back.
+    if (sheet && !sheet._cardMo) (sheet._cardMo = new MutationObserver(() => { if (sheet.hidden && paused && els.pausemenu.hidden) syncRotateBlocker(true); })).observe(sheet, { attributeFilter: ["hidden"] });
     Screens.go("pausemenu", hide); if (!hide && !(helpOpen && garageBuild.online())) rotatePauseOnly = false;   // the card was seen: it is the player's pause now (under CONTROLS it was not)
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
@@ -4441,7 +4445,6 @@ function syncRotateBlocker(moveFocus) {
   }); return active;
 }
 rotateBlockMql.addEventListener?.("change", () => syncRotateBlocker(true));
-
 const CTX_LOST_NOTICE_KEY = "apex26.ctxLostNotice";
 const CTX_LOST_NOTICE_MSG = "Graphics reset — retrying with lighter settings";
 function stashCtxLostNotice() {
@@ -9014,6 +9017,7 @@ $("rotate-controls").onclick = () => {
   const close = $("htp-close"); if (close) close.focus();
 };
 $("rotate-exit").onclick = () => quitToMenu(true);
+PauseOpts.guardExit($("rotate-device"), $("rotate-exit"));   // asks twice, as QUIT does (#16432)
 // RACE IN PORTRAIT — opt in from the blocker. The blocker stays the default: it is
 // the rotation-locked recovery path (docs/PERF-FINDINGS.md 5a). SETTINGS › DISPLAY ›
 // RACE IN PORTRAIT is the undo (#2157); the body class is the truth in private mode.
@@ -9663,6 +9667,8 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
+// With a finger on GAS iOS sends these no click (#16432). END SESSION reads the press, to tell a double tap from its second press.
+for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el); PauseOpts.touchTap(els.endSessionBtn, (e) => els.endSessionBtn.onclick({ isTrusted: e.isTrusted, detail: 1 }));
 $("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; if (roundDone()) return; if (netPlay.status().active) netPlay.stop("local"); Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });

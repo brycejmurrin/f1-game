@@ -1,5 +1,6 @@
 /* Apex 26 — PauseOpts: the PAUSE MENU fold under SETTINGS › APPEARANCE, and
-   the two-press confirm on its QUIT TO MENU / RESTART RACE buttons.
+   the two-press confirm on its QUIT TO MENU / RESTART RACE buttons and on
+   the turn-your-phone screen's EXIT RACE.
 
    Self-wiring like js/ui/title-fx.js: GameStore + SettingRow, no G façade and
    no line in js/game.js. Copies MENU WASH end to end — validated store reads,
@@ -58,6 +59,7 @@ const PauseOpts = (function () {
   // it no longer than the unarmed labels so it fits every cell they fit; the
   // .armed fill and the aria-label name the action.
   const GUARDED = { "pm-quit": 1, "pm-restart": 1 };
+  let guardedSel = "#pm-quit, #pm-restart";   // guardExit() adds the turn-your-phone screen's button
 
   const store = GameStore.store;
   const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -131,7 +133,7 @@ const PauseOpts = (function () {
     try { return performance.now(); } catch (_) { return Date.now(); }
   }
   function guardedBtn(node) {
-    const btn = node && node.closest ? node.closest("#pm-quit, #pm-restart") : null;
+    const btn = node && node.closest ? node.closest(guardedSel) : null;
     return btn && GUARDED[btn.id] ? btn : null;
   }
   function pruneDowns() {
@@ -226,7 +228,7 @@ const PauseOpts = (function () {
   function onPauseClick(e) {
     expireIfStale(e);
     const t = e && e.target;
-    const btn = t && t.closest ? t.closest("#pm-quit, #pm-restart") : null;
+    const btn = t && t.closest ? t.closest(guardedSel) : null;
     // A pointerup whose native click never arrived (pointercancel, a click
     // retargeted to an ancestor) must not leave a one-tap QUIT for later.
     if (confirmPending) {
@@ -298,6 +300,38 @@ const PauseOpts = (function () {
     disarm();
   }
 
+  // iOS sends no click for a second finger, so with one on GAS a button must act on the touch itself (#16432).
+  // Mouse and keyboard keep their click; the touch's own click, where one comes, is swallowed.
+  function touchTap(el, activate = (_e) => el.click()) {
+    if (el && typeof InputHoldButtons !== "undefined") InputHoldButtons.hudTouchTap(el, {
+      activate,
+      beforeActivate: e => {
+        // The synthetic activation must still arm the real modal's ghost-tap shield.
+        let blocked = false;
+        if (typeof TopModal !== "undefined") TopModal.onClickShield({
+          type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
+          clientX: e.clientX, clientY: e.clientY,
+          preventDefault() { blocked = true; },
+          stopPropagation() {}, stopImmediatePropagation() {},
+        });
+        return !blocked;
+      },
+    });
+  }
+  const onPointerCancel = (e) => { downQ = downQ.filter((d) => d.pointerId !== e.pointerId); };
+  // The turn-your-phone screen's EXIT RACE asks twice as QUIT does (#16432); game.js owns both elements. `box` never
+  // carries `hidden`: game.js writes aria-hidden="true" when the phone is turned back, and that drops the arm.
+  function guardExit(box, btn) {
+    if (!box || !btn || GUARDED[btn.id]) return;
+    GUARDED[btn.id] = 1; guardedSel += ", #" + btn.id;
+    box.addEventListener("click", onPauseClick, true);
+    box.addEventListener("pointerup", onPausePointerUp, true);
+    box.addEventListener("pointercancel", onPointerCancel, true);
+    new MutationObserver(() => {
+      if (box.getAttribute("aria-hidden") === "true" && isArmed(btn.id)) { disarm(); clearPending(); downQ = []; }
+    }).observe(box, { attributeFilter: ["aria-hidden"] });
+  }
+
   // Pause-card build stamp (was an IIFE in game.js). Reads apex-build meta —
   // the assets that actually loaded — so a stale shell cannot lie.
   function paintBuild() {
@@ -317,19 +351,7 @@ const PauseOpts = (function () {
     const pm = hasDoc ? document.getElementById("pausemenu") : null;
     if (!pm || pm._pauseOptsWired) return;
     pm._pauseOptsWired = true;
-    if (typeof InputHoldButtons !== "undefined") InputHoldButtons.hudTouchTap(document.getElementById("pausebtn"), {
-      beforeActivate: e => {
-        // The synthetic activation must still arm the real modal's ghost-tap shield.
-        let blocked = false;
-        if (typeof TopModal !== "undefined") TopModal.onClickShield({
-          type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
-          clientX: e.clientX, clientY: e.clientY,
-          preventDefault() { blocked = true; },
-          stopPropagation() {}, stopImmediatePropagation() {},
-        });
-        return !blocked;
-      },
-    });
+    touchTap(document.getElementById("pausebtn"));
     // THE PHONE CARD'S SECOND KEY (#5200). css/overlays.css lays the pause card out as one
     // wide, scroll-free card on body compact + wide, which is own px: a landscape phone at
     // UI SIZE <= 65 % is "normal" there and fell back to the 420 card, which scrolled and
@@ -343,9 +365,9 @@ const PauseOpts = (function () {
     }
     pm.addEventListener("click", onPauseClick, true);
     // A mouse can leave the card for its release, then start its next drag outside.
-    document.addEventListener("pointerdown", (e) => { if (!pm.hidden) noteDown(e); }, true);
+    document.addEventListener("pointerdown", (e) => { if (!pm.hidden || guardedBtn(e.target)) noteDown(e); }, true);
     pm.addEventListener("pointerup", onPausePointerUp, true);
-    pm.addEventListener("pointercancel", (e) => { downQ = downQ.filter((d) => d.pointerId !== e.pointerId); }, true);
+    pm.addEventListener("pointercancel", onPointerCancel, true);
     document.addEventListener("keydown", onPauseKey, true);
     if (typeof MutationObserver !== "undefined") {
       const mo = new MutationObserver(() => { if (pm.hidden) { disarm(); clearPending(); downQ = []; } });
@@ -371,7 +393,7 @@ const PauseOpts = (function () {
     const help = document.createElement("p");
     help.className = "adv-help";
     help.id = "pm-pausemenu-help";
-    help.textContent = "LAYOUT: GRID pairs RESTART and SETTINGS, LIST gives every button its own row, COMPACT fits three to a row, WIDE runs them along the bottom of the screen, SIDEBAR makes a full-height strip on the SIDE edge. SIDE: LEFT or RIGHT keeps half the race in view. BACKGROUND: how much the race darkens behind the card. CONFIRM QUIT: ON asks for a second tap before QUIT TO MENU or RESTART RACE.";
+    help.textContent = "LAYOUT: GRID pairs RESTART and SETTINGS, LIST gives every button its own row, COMPACT fits three to a row, WIDE runs them along the bottom of the screen, SIDEBAR makes a full-height strip on the SIDE edge. SIDE: LEFT or RIGHT keeps half the race in view. BACKGROUND: how much the race darkens behind the card. CONFIRM QUIT: ON asks for a second tap before QUIT TO MENU, RESTART RACE or EXIT RACE.";
     body.appendChild(help);
     // Options from the SPEC oneOf (#7923 m19); LAYOUTS… stay the store's
     // validators, held equal to it by setting-row-from-schema.test.mjs.
@@ -411,7 +433,7 @@ const PauseOpts = (function () {
     KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM, LAYOUTS, SIDES, DIMS, CONFIRMS, ARM_MIN_MS, ARM_MAX_MS,
     layoutMode, sideMode, dimMode, confirmMode, shipped,
     setLayout, setSide, setDim, setConfirm,
-    apply, initUI, wireRows, disarm, isArmed, armAge, onPauseClick,
+    apply, initUI, wireRows, touchTap, guardExit, disarm, isArmed, armAge, onPauseClick,
   };
 })();
 Object.freeze(PauseOpts);

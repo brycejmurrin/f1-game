@@ -41,7 +41,7 @@ function rig({ pausedFirst }) {
     getComputedStyle: () => ({ display: classes.has("rotate-ok") || !ctx.rotateBlockMql.matches ? "none" : "flex" }),
     requestAnimationFrame: () => 0,
     rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false }, garageBuild: { online: () => false },
-    paused: pausedFirst, rotatePauseOnly: false, photoState: { mode: false }, garageReturn: "select",
+    paused: pausedFirst, rotatePauseOnly: false, photoState: { mode: false }, replayBuf: { isScrubbing: () => false }, garageReturn: "select",
     els: { pausemenu, pmsettings: { hidden: true } },
     Screens: { go(id, hidden) { if (id === "pausemenu") pausemenu.hidden = !!hidden; } }, calls,
   });
@@ -165,13 +165,16 @@ test("the script's rotate query is the one css/overlays.css shows the blocker on
   assert.equal(js[1], rule[1]);
 });
 
+const SHEETS = [...readFileSync(join(ROOT, "index.html"), "utf8").matchAll(/<dialog id="([^"]+)" class="screen[ "]/g)].map((m) => m[1]);
+
 // #16304: the lobby's own order (js/net/lobby.js beginRace): startRace() resolves first, then NetPlay starts.
 async function uprightGame(run) {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   let g = null;
   const phone = { upright: true, leavesMidBuild: false, guests: 1, online: false, turned: null, awake: false };
-  const xr = {};
+  const xr = {}, replay = {};
   g = await createGame({ track: "monza", carMeshes: false, onEval(_f, ctx) {
+    if (!replay.made && ctx.ReplayBuf) { replay.made = true; const real = ctx.ReplayBuf; ctx.ReplayBuf = { ...real, create: (...a) => (replay.buf = real.create(...a)) }; }
     // XrBoot is frozen: hand game.js a copy whose bind() shows us the deps.
     if (xr.pause || xr.wrapped || !ctx.XrBoot?.bind) return;
     xr.wrapped = true; const real = ctx.XrBoot; ctx.XrBoot = { ...real, bind(d) { xr.pause = d.pause; return real.bind(d); } };
@@ -195,8 +198,12 @@ async function uprightGame(run) {
     const turn = (upright) => { phone.upright = upright; phone.turned({ matches: upright }); };
     const room = { friend: true, live: () => phone.guests > 0 };
     G.quitToMenu();   // the harness boots into a race of its own
+    const doc = g.sandbox.document, qsa = doc.querySelectorAll;   // the stub DOM has no selectors: answer the modal sheets from the shell
+    for (const id of SHEETS) $(id).hidden = true;
+    doc.body.ownerDocument = doc;   // as in a browser; the stub body lacks it
+    doc.querySelectorAll = (sel) => (sel === "dialog.screen" ? SHEETS.map($) : qsa.call(doc, sel));
     const settle = () => new Promise((r) => setTimeout(r, 0));
-    await run({ G, $, phone, turn, room, settle, xr });
+    await run({ g, G, $, phone, turn, room, settle, xr, replay });
   } finally { g.close(); }
 }
 
@@ -264,4 +271,55 @@ test("#16304: the headset menu never pauses a friend race still building; a solo
   phone.guests = 0;
   xr.pause("xr-menu");
   assert.equal(G.paused, true, "everyone left: a solo race pauses");
+}));
+
+// #16432 m1: the turn put the card, and its EXIT, on top of whatever the player had opened from it.
+for (const [name, open, sheet, close] of [
+  ["HOW TO PLAY", "pm-howto", "howtoplay", "htp-close"],
+  ["STANDINGS", "pm-standings", "standings", "standings-close"],
+  ["the Spotify panel", null, "spotifypanel", null],
+]) test(`#16432: turning the phone with ${name} open keeps the pause card off it; closing it brings the card back`, () => uprightGame(async ({ G, $, phone, turn, settle }) => {
+  phone.upright = false;
+  await G.startRace();
+  await settle();
+  $("pausebtn").onclick();
+  assert.equal($("pausemenu").hidden, false, "precondition: paused, the card is up");
+  if (open) $(open).onclick(); else $(sheet).hidden = false;   // spotify.js openPanel(true): the panel over the card
+  assert.equal($(sheet).hidden, false);
+  await settle();
+  turn(true); assert.equal($("pausemenu").hidden, true, "upright");
+  turn(false); assert.equal($("pausemenu").hidden, true, "sideways again: the sheet keeps the screen");
+  if (close) $(close).onclick(); else $(sheet).hidden = true;
+  await settle();
+  assert.equal(G.paused, true);
+  assert.equal($("pausemenu").hidden, false, "closed: the card is back");
+}));
+
+test("#16432: a sheet closed while the phone is upright leaves the card for the turn back", () => uprightGame(async ({ G, $, phone, turn, settle }) => {
+  phone.upright = false;
+  await G.startRace();
+  $("pausebtn").onclick(); $("pm-howto").onclick(); await settle();
+  turn(true); $("htp-close").onclick(); await settle();
+  assert.equal($("pausemenu").hidden, true, "the rotate screen owns an upright phone");
+  turn(false);
+  assert.equal($("pausemenu").hidden, false);
+}));
+
+test("#16432: turning the phone during INSTANT REPLAY keeps the pause card off the replay", () => uprightGame(async ({ g, G, $, phone, turn, settle, replay }) => {
+  phone.upright = false;
+  await G.startRace();
+  g.apex.headless(true); g.apex.go();
+  let clock = g.sandbox.performance.now();
+  for (let i = 0; i < 240; i++) g.pumpFrame(clock += 1000 / 60);   // the real loop fills the replay ring
+  $("pausebtn").onclick();
+  const buf = replay.buf;   // the stub DOM answers every id, so the module never builds its own INSTANT REPLAY button here
+  assert.equal(buf.beginScrub(false), true, "precondition: the replay runs");
+  $("pausemenu").hidden = true;   // the button's other half
+  turn(true); assert.equal($("pausemenu").hidden, true, "upright");
+  turn(false); await settle();
+  assert.equal(buf.isScrubbing(), true, "still replaying");
+  assert.equal($("pausemenu").hidden, true, "the replay keeps the screen");
+  buf.endScrub(); $("pausemenu").hidden = false;   // BACK TO PAUSE
+    turn(true); turn(false);
+  assert.equal($("pausemenu").hidden, false, "no replay: an ordinary pause again");
 }));

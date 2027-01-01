@@ -616,7 +616,10 @@ test("b0b89dc: a 15.5 s stall keeps TAP AGAIN until ARM_MAX_MS then disarms; lat
 test("js/game.js keeps its handlers and the multiplayer restart guard untouched", () => {
   assert.match(GAME, /\$\("pm-quit"\)\.onclick = \(\) => quitToMenu\(\);/);
   assert.match(GAME, /\$\("pm-restart"\)\.disabled = !!\(netPlay\.active\(\) \|\| qualiNet\.hasArmed\(\)\)/);
-  assert.doesNotMatch(GAME, /PauseOpts/, "self-wiring: no line in game.js");
+  // Self-wiring but for the elements other files own, which game.js hands over (#16432): these and nothing else.
+  assert.equal(GAME.split("PauseOpts").length - 1, 3);
+  for (const wire of ['PauseOpts.guardExit($("rotate-device"), $("rotate-exit"))', 'for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el)', "PauseOpts.touchTap(els.endSessionBtn, (e) => els.endSessionBtn.onclick({ isTrusted: e.isTrusted, detail: 1 }))"])
+    assert.ok(GAME.includes(wire), wire);
 });
 
 test("CSS: BACKGROUND feeds both scrim layers through tokens; LIST, SIDE and the armed fill", () => {
@@ -870,4 +873,102 @@ test("landscape pause: an open fold takes the tray's full row and never stretche
     open: [...at(/#pm-quick-doors > details\[open\]$/, "max-width"), ...at(/#pm-quick-doors > details\[open\]$/, "flex-basis")],
     resume: at(/details\[open\]\) #pm-resume$/, "align-self"),
   }, { tray: ["flex-start"], open: ["none", "100%"], resume: ["start"] });
+});
+
+// #16432 m2: EXIT RACE on the turn-your-phone screen ended the race on one tap.
+function rotateRig(stored) {
+  const sink = []; sink._handled = [];
+  const exit = button("rotate-exit", "EXIT RACE", sink), controls = button("rotate-controls", "OPEN CONTROLS", sink);
+  const box = button("rotate-device", "", sink);
+  box.addEventListener = (type, fn, capture) => sink.push({ type, fn, capture });
+  const h = load({ stored });
+  h.M.guardExit(box, exit);   // js/game.js
+  h.pausemenu.hidden = true;   // the rotate screen and the card never share the screen
+  return { ...h, exit, controls, box, sink, left: sink._handled };
+}
+
+test("#16432: EXIT RACE on the rotate screen arms on the first tap and leaves on the second", () => {
+  const { M, exit, left, advance } = rotateRig();
+  exit.click();
+  assert.deepEqual(left, [], "one tap never ends the race");
+  assert.equal(exit.textContent, "TAP AGAIN");
+  assert.equal(exit.getAttribute("aria-label"), "Confirm: exit race");
+  assert.ok(M.isArmed("rotate-exit"));
+  advance(400);
+  exit.click();
+  assert.deepEqual(left, ["rotate-exit"]);
+  assert.equal(exit.textContent, "EXIT RACE");
+});
+
+test("#16432: a second EXIT RACE press whose click never arrives still leaves, once", () => {
+  const { exit, sink, left, pointerDown, advance, runTimers } = rotateRig();
+  const lift = (type) => { for (const l of sink) if (l.type === type && l.capture) l.fn({ type, target: exit, pointerType: "touch", button: 0, isTrusted: true }); };
+  exit.click(); advance(400);
+  pointerDown(exit); lift("pointercancel"); lift("pointerup"); runTimers();
+  assert.deepEqual(left, [], "a cancelled press is no answer");
+  exit.click(); advance(400);
+  pointerDown(exit); lift("pointerup");
+  assert.deepEqual(left, [], "the lift waits for its click");
+  runTimers();
+  assert.deepEqual(left, ["rotate-exit"]);
+});
+
+test("#16432: CONFIRM QUIT off leaves the race on the first tap", () => {
+  const { exit, left } = rotateRig({ pauseConfirm: "off" });
+  exit.click();
+  assert.deepEqual(left, ["rotate-exit"]);
+});
+
+test("#16432: another button, the idle timer or turning the phone back drops EXIT RACE's arm", () => {
+  const { M, exit, controls, box, left, observers, runTimers } = rotateRig();
+  const turned = (v) => { box.setAttribute("aria-hidden", v); for (const o of observers) if (o.opts.attributeFilter.includes("aria-hidden")) o.fn(); };
+  exit.click(); controls.click();
+  assert.ok(!M.isArmed("rotate-exit"), "OPEN CONTROLS is another option");
+  exit.click(); runTimers();
+  assert.equal(exit.textContent, "EXIT RACE", "idle");
+  exit.click(); turned("false");
+  assert.ok(M.isArmed("rotate-exit"), "the screen is still up");
+  turned("true");
+  assert.ok(!M.isArmed("rotate-exit"), "the phone is sideways again");
+  assert.deepEqual(left, ["rotate-controls"]);
+});
+
+// #16432 m3: a second finger gets pointer events and no click on iOS. The real hudTouchTap, a real press.
+function touchRig() {
+  const win = new Map();
+  const on = (map) => (type, fn) => { if (!map.has(type)) map.set(type, []); map.get(type).push(fn); };
+  const ctx = vm.createContext({ Math, Object, Array, console, MutationObserver: class { observe() {} },
+    window: { addEventListener: on(win) }, document: { hidden: false, addEventListener() {} } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/input/hold-buttons.js"), "utf8"), ctx, { filename: path.join(ROOT, "js/input/hold-buttons.js") });
+  const make = (id) => {
+    const evs = new Map(), calls = [];
+    const el = { ...button(id, id, []), isConnected: true, calls, addEventListener: on(evs), setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 44, bottom: 44 }),
+      onclick(e) { calls.push(e); }, click() { el.onclick({ isTrusted: false, detail: 0 }); } };
+    let at = 0;
+    const send = (type, extra = {}) => {
+      let stopped = false;
+      const e = { type, target: el, pointerId: 2, pointerType: "touch", isPrimary: false, isTrusted: true, clientX: 20, clientY: 20, timeStamp: at += 10,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stopped = true; }, ...extra };
+      for (const fn of win.get(type) || []) fn(e);
+      if (!stopped) for (const fn of evs.get(type) || []) fn(e);
+      if (type === "click" && !stopped) el.onclick(e);
+    };
+    return Object.assign(el, { send });
+  };
+  return { helper: vm.runInContext("InputHoldButtons", ctx), make };
+}
+
+test("#16432: RESUME, WORK ON CAR and END SESSION act on a second finger's touch, exactly once", () => {
+  for (const id of ["pm-resume", "hud-work", "hud-end-session"]) {
+    const { helper, make } = touchRig(), el = make(id);
+    load({ secondary: helper }).M.touchTap(el, id === "hud-end-session" ? (e) => el.onclick({ isTrusted: e.isTrusted, detail: 1 }) : undefined);
+    el.send("pointerdown"); el.send("pointerup");
+    assert.equal(el.calls.length, 1, id + ": no click came, and it still acts");
+    el.send("click", { detail: 1 });
+    assert.equal(el.calls.length, 1, id + ": the click of the same touch is not a second press");
+    el.send("click", { detail: 1, timeStamp: 5000 });
+    assert.equal(el.calls.length, 2, id + ": a later click is its own press");
+    if (id === "hud-end-session") assert.deepEqual([el.calls[0].isTrusted, el.calls[0].detail], [true, 1], "a real press, so a double tap is still one");
+  }
 });

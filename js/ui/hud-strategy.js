@@ -149,6 +149,8 @@ const HudStrategy = (function () {
       btn.textContent = label;
       const on = () => reply(act);
       if (btn.addEventListener) btn.addEventListener("click", on); else btn.onclick = on;
+      // iOS sends no click for a second finger: with one on GAS only the touch itself can answer (#16432).
+      InputHoldButtons.hudTouchTap(btn);
       strip.appendChild(btn);
       nodes["btn_" + act] = btn;
     }
