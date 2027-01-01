@@ -809,3 +809,149 @@ test("setSub wraps each · segment in a .mb-seg span and keeps the joined text",
   setSub(node, "DRIVER CAREER  ·  MY TEAM");
   assert.equal(node.textContent, "DRIVER CAREER  ·  MY TEAM", "wide separators survive");
 });
+
+/* ── Grouped Home (#16462): off is today's order, on moves the real doors ─── */
+const GROUPED_HOME = [
+  ["Next action", ["career", "continue"]],
+  ["Challenges", ["daily", "evening", "weekly"]],
+  ["Play", ["race", "tt", "vs", "season", "practice"]],
+  ["Explore", ["watch", "data", "learn"]],
+  ["Build", ["garage", "photo", "designer", "visual"]],
+  ["Utilities", ["standings", "settings", "phonepad", "steerphone", "help", "saves", "paddock"]],
+];
+/** #menu-buttons as index.html ships it, in a DOM with single-parent moves. */
+function shellHome() {
+  class Node {
+    constructor(id, doc) {
+      this.id = id; this.doc = doc; this.children = []; this.parentNode = null; this.attrs = {};
+      this.dataset = {}; this.hidden = false; this.listeners = {}; this.classList = { add() {} };
+    }
+    get firstChild() { return this.children[0] || null; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    removeAttribute(k) { delete this.attrs[k]; }
+    insertBefore(node, before) {
+      if (this.doc.activeElement === node || node.contains(this.doc.activeElement)) this.doc.activeElement = null;
+      if (node.parentNode) node.parentNode.children.splice(node.parentNode.children.indexOf(node), 1);
+      const at = before ? this.children.indexOf(before) : this.children.length;
+      assert.notEqual(at, -1, "insertBefore target is a child of #" + this.id);
+      node.parentNode = this; this.children.splice(at, 0, node); return node;
+    }
+    appendChild(node) { return this.insertBefore(node, null); }
+    prepend(node) { return this.insertBefore(node, this.firstChild); }
+    contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    fire(type, e = {}) { for (const fn of this.listeners[type] || []) fn(e); }
+    focus() { this.doc.activeElement = this; }
+    querySelectorAll() { return []; }
+  }
+  const html = read("index.html"), from = html.indexOf('<div id="menu-buttons"');
+  const nodes = {}, doc = { activeElement: null, getElementById: (id) => nodes[id] || null };
+  doc.defaultView = new Node("window", doc);
+  doc.createElement = () => {
+    const node = new Node("", doc); let id = "";
+    Object.defineProperty(node, "id", { get: () => id, set: (v) => { id = v; nodes[v] = node; } });
+    return node;
+  };
+  const stack = [];
+  const src = html.slice(from, html.indexOf("</main>", from)).replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, "");
+  for (const m of src.matchAll(/<(\/?)(div|button)\b([^>]*)>/g)) {
+    if (m[1]) { stack.pop(); if (!stack.length) break; continue; }
+    const attr = (name) => new RegExp(`\\s${name}="([^"]*)"`).exec(m[3])?.[1];
+    const node = new Node(attr("id") || "", doc);
+    for (const k of ["role", "aria-label"]) if (attr(k) !== undefined) node.attrs[k] = attr(k).replaceAll("&amp;", "&");
+    if (attr("data-destinations")) node.dataset.destinations = "true";
+    node.hidden = /\shidden(?=[\s>]|$)/.test(m[3]);
+    if (stack.length) stack.at(-1).appendChild(node);
+    if (node.id) nodes[node.id] = node;
+    stack.push(node);
+  }
+  const walk = (n, out = []) => { for (const c of n.children) { if (c.id.startsWith("mb-")) out.push(c.id.slice(3)); walk(c, out); } return out; };
+  const menu = nodes["menu-buttons"];
+  const shape = (n = menu) => ({ id: n.id, attrs: { ...n.attrs }, hidden: n.hidden, home: n.dataset.homeMenu || "", children: n.children.map(shape) });
+  return { doc, nodes, menu, order: () => walk(menu), shape };
+}
+function titleMenuIn(extra = {}) {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, ...extra });
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  return vm.runInContext("TitleMenu", ctx);
+}
+const inlineHome = () => /<!-- GROUPED HOME[\s\S]*?-->\s*<script>([\s\S]*?)<\/script>/.exec(read("index.html"))[1];
+
+test("grouped Home holds every door once in the groups' order, and turning it off puts the shell back (#16462)", () => {
+  const home = shellHome(), TitleMenu = titleMenuIn(), before = home.shape(), shipped = home.order();
+  assert.equal(shipped.length, GROUPED_HOME.flatMap(([, ids]) => ids).length, "every shell door is in the table");
+  assert.equal(TitleMenu.arrange(home.doc, false), false, "off on the shipped Home moves nothing");
+  assert.deepEqual(home.shape(), before);
+  for (let lap = 0; lap < 2; lap++) {
+    assert.equal(TitleMenu.arrange(home.doc, true), true);
+    assert.deepEqual(home.order(), GROUPED_HOME.flatMap(([, ids]) => ids));
+    assert.deepEqual(home.menu.children.filter((n) => !n.hidden).map((n) => [n.attrs["aria-label"], n.children.filter((c) => c.id.startsWith("mb-")).map((c) => c.id.slice(3))]), GROUPED_HOME);
+    assert.ok(home.menu.children.every((n) => n.attrs.role === "group"), "each row is a named group");
+    assert.equal(TitleMenu.arrange(home.doc, true), false, "on twice moves nothing");
+    assert.equal(TitleMenu.arrange(home.doc, false), true);
+    assert.deepEqual(home.shape(), before, "order, names, hidden flags and parents are the shell's again");
+  }
+});
+
+test("the shell's pre-paint script builds the same grouped Home as TitleMenu, and only when it is chosen (#16462)", () => {
+  const run = (stored) => {
+    const home = shellHome();
+    vm.runInNewContext(inlineHome(), { document: home.doc, localStorage: { getItem: (k) => (k === "apex26.homeMenu" ? stored : null) } }, { filename: absSrc("index.html") });
+    return home;
+  };
+  const wanted = shellHome(), TitleMenu = titleMenuIn(); TitleMenu.arrange(wanted.doc, true);
+  const early = run('"grouped"');
+  assert.deepEqual(early.shape(), wanted.shape());
+  TitleMenu.arrange(early.doc, false);
+  assert.deepEqual(early.shape(), shellHome().shape(), "a Home grouped before paint still turns off cleanly");
+  for (const stored of [null, '"classic"', "{broken"]) assert.deepEqual(run(stored).shape(), shellHome().shape());
+});
+
+test("the Home menu setting moves doors only once no finger is on them, and leaves a saved title layout alone (#16462)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // A saved title layout is the root's data-title-* marks (js/ui/title-layout.js apply()); none is the shipped one.
+  for (const layout of [{}, { titleLayout: "on", titleBtns: "stack", titleSide: "swap", titleBtnw: "on" }]) {
+    const home = shellHome(), before = home.shape(), root = home.doc.documentElement = { dataset: { ...layout } };
+    let choice = "classic";
+    const TitleMenu = titleMenuIn({ AppearanceStudio: { homeMenu: () => choice } });
+    const notify = TitleMenu.watchHomeMenu(home.doc);
+    const grouped = () => home.menu.dataset.homeMenu === "grouped";
+    const pick = (v, change = { key: "homeMenu" }) => { choice = v; notify(change); };
+    assert.deepEqual(home.shape(), before, "off at boot");
+    pick("grouped"); assert.equal(grouped(), true);
+    // A finger on a door holds the move through its release and the click that follows.
+    home.menu.fire("pointerdown", { pointerId: 1 });
+    pick("classic"); assert.equal(grouped(), true, "held while the finger is down");
+    home.doc.defaultView.fire("pointerup", { pointerId: 1 });
+    assert.equal(grouped(), true, "held until the tap's click has landed");
+    t.mock.timers.tick(300); assert.equal(grouped(), false);
+    assert.deepEqual(home.shape(), before);
+    // A second finger, and a press whose release went to another window.
+    home.menu.fire("pointerdown", { pointerId: 1 }); home.menu.fire("pointerdown", { pointerId: 2 });
+    pick("grouped"); home.doc.defaultView.fire("pointerup", { pointerId: 1 });
+    t.mock.timers.tick(1000); assert.equal(grouped(), false, "one finger is still down");
+    home.doc.defaultView.fire("blur"); t.mock.timers.tick(300); assert.equal(grouped(), true);
+    pick("classic", { key: null, keys: ["homeMenu"], restoredBatch: true }); assert.equal(grouped(), false, "a restored backup applies too");
+    pick("grouped", { key: "titleLayout" }); assert.equal(grouped(), false, "other keys are ignored");
+    assert.deepEqual(root.dataset, layout);
+  }
+});
+
+test("keyboard focus stays on its door through a Home menu change (#16462)", () => {
+  const home = shellHome(), TitleMenu = titleMenuIn();
+  for (const id of ["mb-garage", "mb-daily"]) {
+    home.nodes[id].focus();
+    TitleMenu.arrange(home.doc, true); assert.equal(home.doc.activeElement?.id, id);
+    TitleMenu.arrange(home.doc, false); assert.equal(home.doc.activeElement?.id, id);
+  }
+});
+
+test("a graphics reset repairs an orphaned door and keeps Home grouped (#16462)", () => {
+  const home = shellHome(), TitleMenu = titleMenuIn({ Log: { info() {}, warn() {} } });
+  TitleMenu.arrange(home.doc, true);
+  const race = home.nodes["mb-race"], row = race.parentNode;
+  row.children.splice(row.children.indexOf(race), 1); race.parentNode = null;
+  assert.equal(TitleMenu.repairDestinations(home.doc), true);
+  assert.equal(home.menu.dataset.homeMenu, "grouped");
+  assert.deepEqual(home.order(), GROUPED_HOME.flatMap(([, ids]) => ids));
+});

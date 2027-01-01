@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-b3AH7W+0NG1L25sjmWvxiG6jjiXPAbJjZuaOrw1yXx0=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-b3AH7W+0NG1L25sjmWvxiG6jjiXPAbJjZuaOrw1yXx0=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-lSEQiR6mFK6oxp0Jr07Od6EYjEUSVzNzKD1U0CyECsI=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -2850,6 +2850,14 @@
     <button id="mb-paddock" class="bigbtn alt minibtn" type="button" aria-label="Paddock — Daily mini-league via links"><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5 M4 20L21 3 M21 16v5h-5 M15 9l6 6 M4 4l5 5"/></svg>PADDOCK</button>
     </div>
   </div>
+  <!-- GROUPED HOME (#16462; apex26.homeMenu, off by default): the same moves as js/ui/title-menu.js
+       arrange(), made before first paint so Home does not re-order while it loads. -->
+  <script>try{if(JSON.parse(localStorage.getItem("apex26.homeMenu"))==="grouped"){
+    const gh=function(id,name){var e=document.getElementById(id);if(name){e.setAttribute("role","group");e.setAttribute("aria-label",name)}return e};
+    gh("menu-hero","Next action");gh("menu-explore","Explore");
+    gh("menu-buttons").insertBefore(gh("menu-retention","Challenges"),gh("menu-primary"));
+    gh("menu-create","Build").prepend(gh("mb-garage"));
+    gh("menu-garage").hidden=true;gh("menu-buttons").dataset.homeMenu="grouped"}}catch(e){/* unset: the standard order */}</script>
 </main>
 
 <!-- select screen — the CIRCUIT PICKER, built like a broadcast graphic: a

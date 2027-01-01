@@ -10,6 +10,13 @@ const TitleMenu = (function () {
     ["menu-create", "Create", ["mb-photo", "mb-designer", "mb-visual"]],
     ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves", "mb-paddock"]],
   ];
+  // GROUPED HOME (#16462, apex26.homeMenu, off by default): each row's group name, standard then grouped.
+  // The moves are in arrange(); the inline script under #menu-buttons (index.html) makes the same ones before first paint.
+  const GROUP_NAMES = {
+    "menu-hero": ["Continue and career", "Next action"], "menu-retention": ["", "Challenges"],
+    "menu-explore": ["Watch & Explore", "Explore"], "menu-create": ["Create", "Build"],
+  };
+  const SETTLE_MS = 300;   // a tap's click lands after its pointerup: no door moves until it has
   const CORE_PLAY_DOORS = ["mb-race", "mb-tt", "mb-watch", "mb-data", "mb-learn"];
 
   // Move the existing nodes: their handlers, saved-state labels and visibility
@@ -48,6 +55,62 @@ const TitleMenu = (function () {
     const create = group(...DESTINATION_GROUPS[3]);
     const utilities = group(...DESTINATION_GROUPS[4]);
     wireShortcuts(doc, create, utilities);
+  }
+
+  /** Put Home in the grouped or the standard order by moving the real nodes, so keyboard and screen
+   *  reader order follow. Only the challenge row and GARAGE change parents. */
+  function arrange(doc, grouped) {
+    const menu = doc && doc.getElementById("menu-buttons");
+    if (!menu || (menu.dataset.homeMenu === "grouped") === grouped) return false;
+    const row = (id) => doc.getElementById(id);
+    const hero = row("menu-hero"), challenges = row("menu-retention"), garage = row("mb-garage");
+    const garageRow = row("menu-garage"), build = row("menu-create");
+    if (!hero || !challenges || !garage || !garageRow || !build) return false;
+    const focused = doc.activeElement;
+    if (grouped) {
+      menu.insertBefore(challenges, row("menu-primary"));
+      build.insertBefore(garage, build.firstChild);
+      menu.dataset.homeMenu = "grouped";
+    } else {
+      hero.appendChild(challenges);
+      garageRow.appendChild(garage);
+      delete menu.dataset.homeMenu;
+    }
+    garageRow.hidden = grouped;
+    for (const [id, names] of Object.entries(GROUP_NAMES)) {
+      const el = row(id), name = names[grouped ? 1 : 0];
+      if (!el) continue;
+      if (name) { el.setAttribute("role", "group"); el.setAttribute("aria-label", name); }
+      else { el.removeAttribute("role"); el.removeAttribute("aria-label"); }
+    }
+    // A move drops the focus of the door that was moved.
+    if (focused && focused !== doc.activeElement && menu.contains(focused)) focused.focus({ preventScroll: true });
+    return true;
+  }
+
+  /** Follow the setting, but never move a door under a finger: a change that arrives mid-press waits for the release.
+   *  Returns the store handler; at boot index.html has already arranged the doors. */
+  function watchHomeMenu(doc) {
+    const menu = doc && doc.getElementById("menu-buttons");
+    if (!menu) return () => {};
+    const held = new Set(), win = doc.defaultView;
+    let settle = 0, waiting = false;
+    const sync = () => {
+      waiting = held.size > 0 || settle !== 0;
+      if (!waiting) arrange(doc, AppearanceStudio.homeMenu() === "grouped");
+    };
+    const release = () => {
+      clearTimeout(settle);
+      settle = setTimeout(() => { settle = 0; if (waiting) sync(); }, SETTLE_MS);
+    };
+    if (win) {
+      menu.addEventListener("pointerdown", (e) => { clearTimeout(settle); settle = 0; held.add(e.pointerId); }, true);
+      for (const type of ["pointerup", "pointercancel"]) win.addEventListener(type, (e) => { if (held.delete(e.pointerId) && !held.size) release(); }, true);
+      win.addEventListener("blur", () => { if (held.size) { held.clear(); release(); } });   // the release went to another window
+    }
+    return (change) => {
+      if (change && (change.key === "homeMenu" || (change.restoredBatch && Array.isArray(change.keys) && change.keys.includes("homeMenu")))) sync();
+    };
   }
 
   function wireShortcuts(doc, create, utilities) {
@@ -103,6 +166,8 @@ const TitleMenu = (function () {
       }
       return false;
     }
+    const grouped = menu.dataset.homeMenu === "grouped";
+    if (grouped) arrange(doc, false);   // organize() rebuilds the standard rows
     delete menu.dataset.destinations;
     for (const el of menu.querySelectorAll(".menu-destination-label")) el.remove();
     for (const [, , buttons] of DESTINATION_GROUPS) {
@@ -112,6 +177,7 @@ const TitleMenu = (function () {
       }
     }
     organize(doc);
+    if (grouped) arrange(doc, true);
     for (const id of CORE_PLAY_DOORS) {
       const btn = doc.getElementById(id);
       if (btn) { btn.hidden = false; btn.disabled = false; }
@@ -370,6 +436,7 @@ const TitleMenu = (function () {
     const doc = typeof document !== "undefined" ? document : null;
     wireLearn(G, openDataHub, launchDrill, previewControls);
     organize(doc);
+    const homeMenuChanged = watchHomeMenu(doc);
     // The doors paint from the shell seconds before game.js wires them (Slow 4G:
     // ~2.5 s vs ~15 s). html[data-booted] is css/title.css's cue that a tap now
     // does something; game.js wires the handlers in this same task.
@@ -463,6 +530,7 @@ const TitleMenu = (function () {
     // Career owns selection reconciliation; this module owns the buttons that
     // expose it, so repaint after the complete batch has selected its live slot.
     if (G.store && G.store.subscribe) G.store.subscribe((change) => {
+      homeMenuChanged(change);
       if (!change || !change.restoredBatch || !Array.isArray(change.keys)) return;
       const careerBack = change.keys.some((k) => k === "careerSlot" || k.indexOf("career.") === 0);
       if (careerBack) refresh();
@@ -535,6 +603,6 @@ const TitleMenu = (function () {
     return { refresh };
   }
 
-  return { create, organize, openLesson, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
+  return { create, organize, arrange, watchHomeMenu, openLesson, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
 })();
 Object.freeze(TitleMenu);

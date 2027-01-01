@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2027-01-01 — PR #<n> (claude/grouped-home-16462): optional grouped Home menu (#16462)
+
+`(tree) eagerCodeBytes` 4192103 → **4194871** (+2768). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the script in `index.html` that arranges Home before first paint.
+Fragment: `ratchets.d/claude--grouped-home-16462.json`.
+
 ## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE, 4-tap floor, chip wrap
 
 `css/tuner.css lines` 1590 → **1672** (+82). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 4-tap floor; portrait lighting/camera EDIT stays 46svh so free-camera controls clear at UI SIZE 150; preset/copy chips wrap at `--tap-paint` (#16352).

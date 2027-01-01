@@ -2119,19 +2119,20 @@ test("caption settings keys are in SPEC and round-trip", () => {
 });
 
 test("Home settings and bounded visual profiles survive settings backup without carrying unrelated state", () => {
-  const profiles = [{ id: "profile-1", name: "Night", values: { homeScene: "night", homeCamera: "rear", uiScale: 109.25,
+  const profiles = [{ id: "profile-1", name: "Night", values: { homeScene: "night", homeCamera: "rear", homeMenu: "grouped", uiScale: 109.25,
     titleLayout: { v: 2, wide: { btns: { x: 18 } } }, lookCareer: { density: "roomy" }, steering: "pro", account: "secret" } }];
   // backgroundMotion "still" differs from shipped ambient so CHANGES carries it.
   const a = boot({ appearance: true, disk: { "apex26.homeScene": '"pitlane"', "apex26.backgroundMotion": '"still"',
-    "apex26.homeCamera": '"front"', "apex26.appearanceProfiles": JSON.stringify(profiles) } });
+    "apex26.homeCamera": '"front"', "apex26.homeMenu": '"grouped"', "apex26.appearanceProfiles": JSON.stringify(profiles) } });
   for (const mode of ["all", "changes"]) {
     const file = a.collect(mode), b = boot({ appearance: true });
     assert.equal(b.loadSettings(file).skipped, 0);
     assert.equal(JSON.parse(b.disk.get("apex26.homeScene")), "pitlane");
     assert.equal(JSON.parse(b.disk.get("apex26.backgroundMotion")), "still");
     assert.equal(JSON.parse(b.disk.get("apex26.homeCamera")), "front");
+    assert.equal(JSON.parse(b.disk.get("apex26.homeMenu")), "grouped");
     const values = JSON.parse(b.disk.get("apex26.appearanceProfiles"))[0].values;
-    assert.equal(values.uiScale, 109.25); assert.equal(values.homeCamera, "rear");
+    assert.equal(values.uiScale, 109.25); assert.equal(values.homeCamera, "rear"); assert.equal(values.homeMenu, "grouped");
     assert.equal(values.titleLayout.tall, undefined, "an unset orientation follows the destination device");
     assert.equal(values.titleLayout.wide.btns.x, 18); assert.equal(values.lookCareer.density, "roomy");
     assert.equal(values.steering, undefined); assert.equal(values.account, undefined);
@@ -2143,7 +2144,7 @@ test("Home settings and bounded visual profiles survive settings backup without 
 test("appearance import rejects malformed bags and enums and clamps profile contents", () => {
   const b = boot({ appearance: true });
   const settings = appearance => ({ format: b.SettingsExport.FORMAT, settings: { appearance } });
-  assert.equal(b.loadSettings(settings({ homeScene: "unknown", homeCamera: {}, backgroundMotion: "fast", appearanceProfiles: {} })).skipped, 4);
+  assert.equal(b.loadSettings(settings({ homeScene: "unknown", homeCamera: {}, homeMenu: "tiles", backgroundMotion: "fast", appearanceProfiles: {} })).skipped, 5);
   const rows = [{ id: "safe", name: "A".repeat(100), values: { uiScale: 999, hudBtnOpacity: 0, homeScene: "unknown", lookCareer: { density: "bad" }, career: { money: 100 } } },
     { id: "safe", name: "Duplicate" }, { id: "<script>", name: "Bad" }, ...Array.from({ length: 20 }, (_, i) => ({ id: "p-" + i, name: "Profile " + i }))];
   assert.equal(b.loadSettings(settings({ appearanceProfiles: rows })).applied, 1);
