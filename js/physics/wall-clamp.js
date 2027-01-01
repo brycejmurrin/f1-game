@@ -92,7 +92,9 @@ const WallClamp = (function () {
       // lateral speed into the wall × dt — the impact severity. First frame only.
       if (!c.wasOnWall && DebrisWorld.active()) {
         const xOver = into > 0 ? c.x - wallR : -wallL - c.x;
-        const vIn = dt > 0 ? xOver / dt : 0;   // lateral speed into the wall, any step rate (#8343)
+        // Lateral speed into the wall, any step rate (#8343), and never more than the car is doing: where the
+        // limit itself steps in (the pit lane's flare, #16332) the overshoot is the step, not an impact.
+        const vIn = dt > 0 ? Math.min(xOver / dt, Math.hypot(c.speed || 0, c.vLat || 0)) : 0;
         DebrisWorld.wallImpact(c, into, vIn);
         // B2 (breakable barriers, flag apex26.breakBarriers): a hard hit promotes
         // nearby BARRIER panels to jointed Rapier bodies that scatter. COSMETIC —

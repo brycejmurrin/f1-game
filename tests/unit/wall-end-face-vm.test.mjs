@@ -277,3 +277,61 @@ test("an AI car held at the face gets its shove back out of prog as well as s (#
   assert.ok(Math.abs(hold(false).prog - prog0) < 1e-6, "AI prog restored with s");
   assert.equal(hold(true).prog, prog0 + shove, "the human's prog is left to game.js's _pushD unbank");
 });
+
+// #16332: after the last box the working lane closes over BAY_FLARE in node steps of up to 1.7 m. Each
+// read as a wall end, so a car leaving its box on gas was put back every tick and never left.
+test("a player leaving the last box on full gas, no steering, reaches the pit exit unheld (#16332)", async () => {
+  const h = await createGame({ track: "silverstone" });
+  try {
+    const TP = vm.runInContext("TrackPit", h.ctx), WEF = vm.runInContext("WallEndFace", h.ctx);
+    const CG = vm.runInContext("ContactGeometry", h.ctx);
+    const limit = (tr, s, x) => CG.wallLimits(tr, s, x, { r: 0, l: 0, laneMin: 0, side: 0 }, { r: 99, l: 99, minOut: 0, side: 0 });
+    for (const id of ["silverstone", "monza", "suzuka"]) {
+      await h.race(id, "day", "dry");
+      const a = h.apex, tr = h.G.track, p = tr.pit, L = tr.total;
+      const through = (s) => (((s - p.sIn) % L) + L) % L;
+      const box = p.row.boxes[p.row.boxes.length - 1];
+      a.incident({ flags: { r2Airborne: false, r3Contact: false, c1Pileup: false } });
+      a.jump(box.s / L, 0, TP.at(tr, box.s).workCentre);
+      h.G.player.pitState = "out";                   // a served car: the auto-rescue leaves it alone
+      a.setInput({ steer: 0, throttle: true });
+      let prevX = a.probe().x, maxDx = 0, ticks = 0, drop = 0;
+      for (; ticks < 600 && through(a.probe().s) < p.lenM; ticks++) {
+        a.step(1 / 60, 1);
+        const q = a.probe();
+        if (ticks > 60) assert.ok(q.speed > 3, `${id}: held ${through(q.s).toFixed(0)} m into the lane`);
+        maxDx = Math.max(maxDx, Math.abs(q.x - prevX)); prevX = q.x;
+      }
+      a.clearInput();
+      assert.ok(through(a.probe().s) >= p.lenM, `${id}: stuck ${through(a.probe().s).toFixed(0)} of ${p.lenM} m`);
+      assert.ok(maxDx < 1.75, `${id}: follows the lane wall in, max step ${maxDx.toFixed(2)} m`);
+
+      // The steep flare step itself, then the same spot with a real wall end planted in it: that still holds.
+      const ds = L / tr.n, side = p.side, lim = (s) => { const o = limit(tr, s, side * 99); return side > 0 ? o.r : o.l; };
+      let sStep = 0;
+      for (let d = p.row.s1; through(d) < p.lenM; d += ds) {
+        const s = Math.ceil(d / ds) * ds, got = lim(s - 0.1) - lim(s + 0.1);
+        if (got > drop) { drop = got; sStep = s; }
+      }
+      assert.ok(drop > WEF.FACE_DROP, `anti-vacuity: ${id} closes ${drop.toFixed(2)} m in one node`);
+      const hit = () => {
+        const c = { human: true, _prevS: sStep - 0.1, s: sStep + 0.1, x: side * (lim(sStep - 0.1) - 0.2), speed: 10, wasOnWall: false };
+        return WEF.apply(c, tr, limit(tr, c.s, c.x), 1 / 60);
+      };
+      assert.equal(hit(), false, `${id}: the lane's own flare is not a face`);
+      const bar = side > 0 ? tr.barR : tr.barL, k = (Math.round(sStep / ds) + 1) % tr.n;
+      bar[k] -= 2;
+      assert.equal(hit(), true, `${id}: a wall end standing in the flare still holds the car`);
+      bar[k] += 2;
+      // A post nearer than the lane wall sets the limit: not the flare, so it holds.
+      const sS = sStep + 0.1, posts = tr.posts;
+      tr.posts = [{ s: sS, side, lat: lim(sS) + 0.9, halfX: 0.1, halfS: 0.15 }];
+      const c = { human: true, _prevS: sStep - 0.1, s: sS, x: side * (lim(sS) - 0.1), speed: 10, wasOnWall: false };
+      const l = limit(tr, c.s, c.x);
+      c.x = side * ((side > 0 ? l.r : l.l) + 0.05);
+      const held = WEF.apply(c, tr, l, 1 / 60);
+      tr.posts = posts;
+      assert.equal(held, true, `${id}: a post in the flare still holds the car`);
+    }
+  } finally { h.close(); }
+});
