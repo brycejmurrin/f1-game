@@ -1895,27 +1895,27 @@
                 </div>
               </div>
               <p class="adv-help">How strongly the DRIVING LINE reads against the road. SUBTLE for cockpit view, SOLID when it disappears into a bright surface.</p>
-              <label class="tune-row"><span class="tune-label">HUD SIZE <b id="pm-hudscale-v">100%</b><button type="button" id="pm-hudscale-r" class="tune-revert" hidden>reset</button></span>
-                <input id="pm-hudscale" type="range" min="70" max="200" step="0.25" value="100" aria-label="HUD size"></label>
+              <div class="tune-row"><span class="tune-label">HUD SIZE <b id="pm-hudscale-v">100%</b><button type="button" id="pm-hudscale-r" class="tune-revert" hidden>reset</button></span>
+                <input id="pm-hudscale" type="range" min="70" max="200" step="0.25" value="100" aria-label="HUD size"></div>
               <p class="adv-help">100% uses the default size for race speed, position, timing and map readouts. The sample below shows the size. The MIRROR keeps its own size: set it in ARRANGE HUD.</p>
               <!-- Independent touch-control preference. -->
-              <label class="tune-row"><span class="tune-label">BUTTON SIZE <b id="pm-btnscale-v">100%</b><button type="button" id="pm-btnscale-r" class="tune-revert" hidden>reset button size</button></span>
-                <input id="pm-btnscale" type="range" min="40" max="300" step="0.25" value="100" aria-label="Touch button size"></label>
+              <div class="tune-row"><span class="tune-label">BUTTON SIZE <b id="pm-btnscale-v">100%</b><button type="button" id="pm-btnscale-r" class="tune-revert" hidden>reset button size</button></span>
+                <input id="pm-btnscale" type="range" min="40" max="300" step="0.25" value="100" aria-label="Touch button size"></div>
               <p class="adv-help">100% uses the default pedal, arrow and race button size for this window. Available space limits the maximum.</p>
               <!-- BUTTON OPACITY. XAG 104 asks for an adjustable backing behind
                    anything read over live gameplay, and the dock sits over a
                    bright, moving 3D scene. Its own 20-100 range, not the size
                    sliders' range: 20 % is the floor because a dock you cannot
                    see is a dock you cannot aim at. -->
-              <label class="tune-row"><span class="tune-label">BUTTON OPACITY <b id="pm-btnopacity-v">100%</b><button type="button" id="pm-btnopacity-r" class="tune-revert" hidden>reset</button></span>
-                <input id="pm-btnopacity" type="range" min="20" max="100" step="5" value="100" aria-label="Touch button opacity"></label>
+              <div class="tune-row"><span class="tune-label">BUTTON OPACITY <b id="pm-btnopacity-v">100%</b><button type="button" id="pm-btnopacity-r" class="tune-revert" hidden>reset</button></span>
+                <input id="pm-btnopacity" type="range" min="20" max="100" step="5" value="100" aria-label="Touch button opacity"></div>
               <!-- PANEL OPACITY: the dark plates behind the race readouts, with
                    the same 20-100 range and revert as BUTTON OPACITY
                    (js/ui/scale.js). Written as --hud-panel-a on the root
                    element; css/tokens.css folds it into --hud-panel-a-eff,
                    which HIGH CONTRAST pins at 1 so solid plates always win. -->
-              <label class="tune-row"><span class="tune-label">PANEL OPACITY <b id="pm-panelopacity-v">100%</b><button type="button" id="pm-panelopacity-r" class="tune-revert" hidden>reset</button></span>
-                <input id="pm-panelopacity" type="range" min="20" max="100" step="5" value="100" aria-label="HUD panel opacity"></label>
+              <div class="tune-row"><span class="tune-label">PANEL OPACITY <b id="pm-panelopacity-v">100%</b><button type="button" id="pm-panelopacity-r" class="tune-revert" hidden>reset</button></span>
+                <input id="pm-panelopacity" type="range" min="20" max="100" step="5" value="100" aria-label="HUD panel opacity"></div>
               <p class="adv-help">BUTTON OPACITY: how solid the on-screen buttons are (20% is the floor, so they stay easy to find). PANEL OPACITY: how dark the plates behind the speed, timing and map are; HIGH CONTRAST keeps them solid.</p>
               <!-- The slider's effect was invisible: css/hud.css hides every real
                    HUD cluster while a .dim screen is open, and from the title
@@ -3545,7 +3545,7 @@
     <div class="cz-row cz-liv-row"><label for="cz-halo">HALO</label><input id="cz-halo" type="color"><button type="button" id="cz-halo-none" class="cz-liv-none" aria-label="None, no halo">NONE</button></div>
     <!-- FINISH is the paint MATERIAL, not a colour, so it gets a 3-way choice
          instead of a swatch + NONE. Gloss is the default clearcoat car paint. -->
-    <div class="cz-row cz-liv-row"><label id="cz-finish-lbl">FINISH</label><span class="cz-finish" id="cz-finish" role="group" aria-labelledby="cz-finish-lbl"><button type="button" data-cz-finish="gloss" class="cz-liv-none active">GLOSS</button><button type="button" data-cz-finish="satin" class="cz-liv-none">SATIN</button><button type="button" data-cz-finish="chrome" class="cz-liv-none">CHROME</button></span></div>
+    <div class="cz-row cz-liv-row"><span id="cz-finish-lbl">FINISH</span><span class="cz-finish" id="cz-finish" role="group" aria-labelledby="cz-finish-lbl"><button type="button" data-cz-finish="gloss" class="cz-liv-none active">GLOSS</button><button type="button" data-cz-finish="satin" class="cz-liv-none">SATIN</button><button type="button" data-cz-finish="chrome" class="cz-liv-none">CHROME</button></span></div>
     </div><!-- /#cz-paint-rows -->
     </details>
     <!-- The driver is not paint. These three used to sit inside EXTRA PAINT —

@@ -121,6 +121,8 @@ test("Escape and BACK are one door, and closing puts the title, HUD and dock bac
   assert.equal(root.hidden, false);
   assert.equal(dom.byId("overlay").hidden, true);
   assert.equal(dom.byId("hud").hidden, false, "the race dock's layer is shown");
+  // selfFocus: 1 (js/ui/layers.js) keeps TopModal's hands off, so open() lands focus itself (#16222 row 2).
+  assert.equal(dom.document.activeElement, dom.byId("tt-go"), "focus lands on START, not on the page");
   const door = dom.byId(root.getAttribute("data-esc-close"));
   assert.equal(door.textContent, "BACK", "Escape presses the trainer's own BACK");
   door.click();

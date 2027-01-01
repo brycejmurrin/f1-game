@@ -1,0 +1,1 @@
+Fixed: The first tap on SOUND ON at the title always starts the menu music. The Vegas Thumb Trainer opens with keyboard and controller focus on START. Tapping the words HUD SIZE, BUTTON SIZE, BUTTON OPACITY or PANEL OPACITY in Settings no longer resets that slider.

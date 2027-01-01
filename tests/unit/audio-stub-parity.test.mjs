@@ -104,3 +104,23 @@ test("the stub offers every member eager code reads off a stubbed audio global (
   assert.ok(reads > 50, "scan found eager reads (" + reads + ")");
   assert.deepEqual([...new Set(missing)], [], "eager reads the stub lacks: add them to js/audio/stub.js");
 });
+
+// #16222 row 1: SOUND ON restored at boot and the first press on #soundbtn itself. `G.soundOn` already equals what the
+// press asks for, and the stub then skipped the real panel, so the title stayed silent under SOUND ON.
+for (const soundOn of [true, false]) {
+  test(`a stub press with sound restored ${soundOn ? "on" : "off"} ends with the real panel turning sound on (#16222)`, async () => {
+    const file = "js/audio/stub.js", ctx = vm.createContext({});
+    vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), ctx, { filename: absSrc(file) });
+    const soundbtn = { textContent: "", setAttribute() {}, onclick: null }, calls = [];
+    const G = { soundOn, els: { soundbtn }, store: { set() {} } };
+    ctx.AudioPanel.create(G);
+    // The real panel binds over the button while the bundle loads; its onclick toggles (js/audio/panel.js).
+    ctx.AudioPanel._ensure = async () => {
+      soundbtn.onclick = () => { G.soundOn = !G.soundOn; calls.push("real setSound " + G.soundOn); };
+    };
+    soundbtn.onclick();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calls, ["real setSound true"], "the real panel's setSound starts the title music");
+    assert.equal(G.soundOn, true);
+  });
+}
