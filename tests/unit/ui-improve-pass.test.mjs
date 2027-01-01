@@ -2585,6 +2585,7 @@ function bootCopyValues(opts = {}) {
       return own.length + (sunSlot === here ? 0 : sunIds.filter((id) => Object.hasOwn(store[sunSlot] || {}, id)).length);
     } },
     navigator: { clipboard: { writeText: () => { order.push("clipboard"); return opts.clipboardRejects ? Promise.reject(new Error("no")) : Promise.resolve(); } } },
+    ...opts.sandbox,
   });
   sb.document.execCommand = (c) => { order.push("execCommand:" + c); return !!opts.execOk; };
   const ctx = vm.createContext(sb);
@@ -2597,9 +2598,9 @@ function bootCopyValues(opts = {}) {
     _ltStore: store,
     track: { def: { name: "Monza" } },
   };
-  vm.runInContext("TunerPanel", ctx).create(G, { photoState: { mode: false } });
-  dom.byId("lt-copy").onclick();
-  return { dom, order, json: dom.byId("lt-json").value, btn: dom.byId("lt-copy"), sb };
+  const panel = vm.runInContext("TunerPanel", ctx).create(G, { photoState: { mode: false } });
+  if (!opts.skipClick) dom.byId("lt-copy").onclick();
+  return { dom, order, panel, json: dom.byId("lt-json").value, btn: dom.byId("lt-copy"), sb };
 }
 
 /* LIGHTING TUNER → COPY VALUES: what it copies, and that the copy can succeed.
@@ -2643,6 +2644,37 @@ test("COPY VALUES exports the player's edits under a name bake.mjs will refuse",
   assert.equal(h.dom.byId("lt-json").hidden, false, "the textarea is revealed with the text selected");
   const none = bootCopyValues({ store: { "*": {} } });
   assert.equal(none.btn.textContent, "NOTHING TUNED", "no overrides → the button says so instead of exporting an empty object");
+});
+
+test("lighting COPY VALUES holds its message the full 1.8 s after a second press, and a close drops it", async () => {
+  let now = 0, nextId = 1;
+  const timers = new Map();
+  const advance = (ms) => {
+    now += ms;
+    for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); }
+  };
+  const store = { "monza|dusk|dry": { exposure: 1.2 } };
+  const { btn, panel } = bootCopyValues({ store, skipClick: true, sandbox: {
+    setTimeout: (fn, ms) => { timers.set(nextId, { fn, at: now + ms }); return nextId++; },
+    clearTimeout: (id) => { timers.delete(id); },
+    Screens: { go() {} },
+  } });
+  const settle = () => new Promise((done) => setImmediate(done));
+  const held = async (text) => {
+    await settle();
+    assert.equal(btn.textContent, text);
+    advance(1000); btn.onclick(); await settle(); advance(1700);
+    assert.equal(btn.textContent, text, "the first press's timer does not cut the second message short");
+    advance(100);
+    assert.equal(btn.textContent, "COPY VALUES", "restored 1.8 s after the second press");
+  };
+  btn.onclick();
+  await held("COPIED ✓");
+  delete store["monza|dusk|dry"]; btn.onclick();
+  await held("NOTHING TUNED");
+  btn.onclick();
+  panel.closeLightTuner(false);
+  assert.deepEqual([btn.textContent, timers.size], ["COPY VALUES", 0], "a reopened panel never shows an old message");
 });
 
 test("menu range sliders share a painted-size token that cancels UI SIZE zoom", () => {

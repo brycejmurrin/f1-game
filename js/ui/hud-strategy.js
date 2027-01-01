@@ -47,6 +47,7 @@ const HudStrategy = (function () {
   function fmtLaps(left, spent) {
     if (spent >= 1) return "GONE";
     if (!Number.isFinite(left)) return "--";
+    if (left < 0.5) return "<1 L";
     return Math.max(0, Math.min(99, Math.round(left))) + " L";
   }
   /** "21 s" — a stop's cost, whole seconds (no "~", as fmtLaps). */

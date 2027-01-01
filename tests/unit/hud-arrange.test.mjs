@@ -1528,7 +1528,7 @@ function raceOffer({ boxes, hudHidden = false }) {
   vm.createContext(ctx);
   vm.runInContext(DOCK.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
   const G = { $: id => nodes[id] || null, announce: (m) => announced.push(m) };
-  const offer = ctx.DockLayout.raceStartOffer(G, () => (recovered.push(1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
+  const offer = ctx.DockLayout.raceStartOffer(G, (ids) => (recovered.push(ids || 1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
   const start = () => { for (const fn of listeners["apex:race-start"] || []) fn(); };
   return { offer, hud, start, timers, announced, recovered };
 }
@@ -1550,6 +1550,31 @@ test("race start: a fully off-screen piece raises the Bring Into View chip and i
   assert.deepEqual(r.announced, ["Brought 1 item into view. Size unchanged."]);
   r.start();
   assert.equal(chip.hidden, false, "every start (Restart, red flag) offers again while the piece is still off screen");
+});
+
+test("on touch with only OVERTAKE off screen, a tap brings it back and the count equals the pieces recovered (#16318)", () => {
+  const e = editor("ot", { desktop: false, on: true, width: 420, height: 180, rect: { left: 900, top: -300, width: 100, height: 40 } });
+  e.doc.body.classList = { contains: (c) => false };
+  const msg = e.api.recoverOffScreen();
+  assert.equal(msg, "Brought 1 item into view. Size unchanged.");
+  const r = e.ids.get("ot").getBoundingClientRect();
+  assert.equal(r.left >= 4 && r.top >= 4 && r.right <= 416 && r.bottom <= 176, true, JSON.stringify(r));
+});
+
+test("Bring into view recovers only the counted ids, and the arrange-bar button does not take the click event as the list (#16318)", () => {
+  const e = editor("map", { desktop: true, on: ["map", "ot"], width: 420, height: 180,
+    rect: { left: 900, top: -300, width: 100, height: 40 },
+    movable: { ot: { left: 900, top: 220, width: 80, height: 30 } } });
+  e.doc.body.classList = { contains: (c) => c === "desktop" };
+  assert.equal(e.api.recoverOffScreen(["map"]), "Brought 1 item into view. Size unchanged.");
+  const map = e.ids.get("map").getBoundingClientRect();
+  const ot = e.ids.get("ot").getBoundingClientRect();
+  assert.equal(map.left >= 4 && map.right <= 416, true, JSON.stringify(map));
+  assert.equal(ot.left, 900, "an id the chip did not count stays where it was");
+  e.api.setEditing(true);
+  const offer = e.ids.get("hud-arrange-offscreen");
+  offer.onclick({ type: "click" });
+  assert.equal(e.ids.get("ot").getBoundingClientRect().left < 900, true, "the wrap passes ids, not the click event");
 });
 
 test("race start: partly visible pieces, a hidden HUD and the timeout leave no chip (#14055)", () => {

@@ -1092,6 +1092,18 @@ test("OT is dimmed on a red-flag restart grid, not on a first start (#16039)", (
   assert.equal(els.btnOT.classList.contains("dead"), false, "lights out: the race's own gate decides");
 });
 
+test("the tyre bar spells the last half lap as the STRATEGY panel does (#16324)", () => {
+  const { els, G, dom, tick } = boot();
+  for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"]) els[key] = dom.byId("test-" + key);
+  const bar = dom.document.createElement("div"); bar.appendChild(els.tyreFill);
+  let left = 0.2, spent = 0.9;
+  G.tyres = { on: () => true, spent: () => spent, lapsLeft: () => left };
+  tick(); assert.equal(bar.dataset.laps, "<1 L");
+  left = 0.49; tick(); assert.equal(bar.dataset.laps, "<1 L");
+  left = 0.5; tick(); assert.equal(bar.dataset.laps, "1L");
+  left = 0.3; spent = 1; tick(); assert.equal(bar.dataset.laps, "", "a spent set shows no laps");
+});
+
 test("the pit cue takes the bottom strip's empty mark with it, both ways (#16039)", () => {
   const { sb, els, G, dom, tick } = boot();
   for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"]) els[key] = dom.byId("test-" + key);
