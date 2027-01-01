@@ -754,7 +754,7 @@ const NetPlay = (function () {
       // Adopt it: the pose-time stamp in poseRemote is a fallback, one
       // interp delay late, and a close finish is decided by less. Sender-
       // bound above like QUALI; on a guest the sender is the host, whose
-      // own car is found by `code` (the only id reportLap carries).
+      // own car is found by `code`, and its AI's laps by driverId alone.
       const fin = Number(d.fin);
       let fr = role === "host" ? remotes.get(remoteFor(id))
         : remoteList().find((x) => x.car.code === d.code);

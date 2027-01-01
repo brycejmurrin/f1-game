@@ -380,26 +380,9 @@ var RaceFacts = (function () {
       }
       const laps = G.lapsTarget || 0;
       const leaderToGo = laps > 0 && leader ? Math.max(0, laps - (leader.lap || 0) + 1) : null;
-      // A LAPPED car is flagged at its first crossing after the leader's, so its
-      // laps to go are the leader's, not its own count: "3 LAPS LEFT" on what
-      // was really the last lap, then "2 TO GO" after the flag.
-      // When the leader will take the flag is estimated from both cars' average
-      // pace; the player's laps to go are the crossings until just after that.
-      let toGo = laps > 0 ? Math.max(0, laps - (p.lap || 0) + 1) : null;
-      // LAPPED means a lap down ON THE ROAD, not a higher lap counter (the
-      // leader has simply crossed the line first), and pace is the last LAP
-      // TIME, not distance over race time — a red-flag restart re-grids the
-      // field without resetting the clock, and read a player on lap 1 as
-      // "ONE TO GO".
-      const lapped = leader && leader !== p && !p.finished && (leader.prog || 0) - (p.prog || 0) >= lapLen;
-      if (toGo != null && lapped && leader.lastLap > 0 && p.lastLap > 0) {
-        const vL = lapLen / leader.lastLap, vP = lapLen / p.lastLap;
-        {
-          const tL = leader.finished ? 0 : Math.max(0, laps * lapLen - (leader.prog || 0)) / vL;
-          const at = (p.prog || 0) + tL * vP;
-          toGo = Math.max(1, Math.min(toGo, Math.floor(at / lapLen) - Math.floor((p.prog || 0) / lapLen) + 1));
-        }
-      }
+      // A LAPPED car is flagged at its first crossing after the leader's: the pit wall's count, so a box call and
+      // "3 LAPS LEFT" agree (#16303 m5).
+      const toGo = laps > 0 ? AiPitWall.lapsRemaining(p, laps, leader, lapLen) : null;
       const f = _f;
       f.t = t; f.laps = laps;
       f.lap = p.lap || 0;
