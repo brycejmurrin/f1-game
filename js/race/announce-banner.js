@@ -45,12 +45,12 @@ const AnnounceBanner = (function () {
     let announceT = 0, _annPri = 0, _annFloor = 0;
     const _annQueue = [];
     function radioWho(kind) {
-      if (typeof Captions !== "undefined" && Captions.radioWho) return Captions.radioWho(kind, deps.player());
-      const label = { control: "RACE CONTROL", coach: "COACH", announcer: "COMMENTARY" }[RadioVoice.SPEAKERS[kind]];
-      if (label) return label;
-      const p = (deps.player());
-      const who = p && p.name ? String(p.name).split(" ").pop().toUpperCase() : (p && p.code) || "";
-      return (who ? who + " · " : "") + "RADIO";
+      const p = deps.player();
+      if (typeof Captions === "object" && Captions.radioWho) return Captions.radioWho(kind, p);
+      let who = { control: "RACE CONTROL", coach: "COACH", announcer: "COMMENTARY" }[RadioVoice.SPEAKERS[kind]];
+      if (who) return who;
+      try { who = RealRacePace.carSurname(p); } catch { who = ""; } who ||= p?.name?.split(" ").pop() || p?.code;
+      return who ? who.toUpperCase() + " · RADIO" : "RADIO";
     }
     const radioNum = (p = deps.player()) => String(nums.get(p) ?? p?.num ?? "");
     function showAnnounce(msg, dur, kind, quiet) {
