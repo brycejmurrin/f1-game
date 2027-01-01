@@ -2859,13 +2859,13 @@ test("lobbyFake pump stops after the peer closes, and after netStop", () => {
 
 // ---- a friend's failed car, and where a retired car is solid (#16476) ------
 /** One real game on a street circuit (no run-off: a retired car stays on the road), NetPlay fed by hand. */
-async function streetRace(role, fn) {
+async function streetRace(role, fn, s = fakeSession()) {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const game = await createGame({ track: "singapore", carMeshes: false });
   try {
     await game.race("singapore", "day", "dry", { laps: 5 });
     game.apex.headless(true); game.apex.go();
-    const { G } = game, net = G.netPlay, s = fakeSession();
+    const { G } = game, net = G.netPlay;
     assert.equal(net.start({ role, session: s }).ok, true);
     const friend = G.cars.find((c) => c.human && !c.local), L = G.track.total;
     const place = (c, at, x, speed, lap = 2) => {
@@ -2911,6 +2911,23 @@ test("a friend's retirement that lands while the host's AI stands in is parked, 
     assert.deepEqual(s.sent.filter((e) => e.t === "lap"), []);
     assert.equal(net.reportLap({ lap: 2 }), true, "the host's next report goes out as usual");
   }));
+
+test("a silent friend's retirement, then a pose: the car stays whole where it was parked", () =>
+  streetRace("host", ({ G, s, net, friend, place }) => {
+    const wire = G.wireId(friend), pose = (at) => ({ s: at, x: 1, head: 0, speed: 50, gear: 5, lap: 1 });
+    let t = 100_000;
+    for (let i = 0; i < 10; i++, t += 50) { s.feed(t, wire, pose(100 + i), t); net.tick(t); }
+    assert.equal(friend.human, true); assert.ok(friend.s > 95 && friend.s < 115, `posed from the wire: s ${friend.s}`);
+    net.tick(t += 30_000);
+    assert.equal(friend.human, false, "precondition: the host's AI stands in");
+    place(friend, 900, 1, 50, 1);   // it drove on
+    s.deliver("lap", { lap: 1, time: null, best: null, code: friend.code, retired: "engine", invalid: true });
+    const parked = [friend.s, friend.lap, friend.prog, friend.px, friend.pz];
+    for (let i = 0; i < 4; i++) { t += 50; s.feed(t, wire, pose(140), t); net.tick(t); }
+    assert.equal(friend.human, true, "precondition: the friend is back");
+    assert.deepEqual([friend.s, friend.lap, friend.prog, friend.px, friend.pz], parked, "one place for contact, avoidance and flags");
+    assert.equal(friend.speed, 0);
+  }, stateSession()));
 
 test("a networked car that retires stops blocking the place it was last predicted, and is solid where it is parked", () =>
   streetRace("guest", ({ game, G, s, net, place, L }) => {

@@ -294,7 +294,8 @@ const NetPlay = (function () {
       }
       r._gapRaceS = null;
       if (!r.hostAi) {
-        r.car.lap = r.car._nOwnerLap; r.car.s = r.car._nOwnerS;
+        // A car that retired meanwhile stays whole where it was parked: only lap and s would move (#16476).
+        if (!r.car.retired) { r.car.lap = r.car._nOwnerLap; r.car.s = r.car._nOwnerS; }
         r.car._nFallback = false;
       }
       if (!r.hostAi) deps.setCarRole(r.car, true, false);
