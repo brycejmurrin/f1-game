@@ -333,7 +333,7 @@ function create(G) {
     draft = Object.assign({}, SeasonCal.config());
     draft.trackIds = draft.trackIds.slice();
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
-    if (typeof LazyBundles !== "undefined" && LazyBundles.ensureRouteCss) LazyBundles.ensureRouteCss("career");
+    if (typeof LazyBundles !== "undefined") LazyBundles.live()?.ensureRouteCss("career");   // on the instance, not the global
     build();
     Screens.go("season-setup");
     Log.info("ui", "SeasonUI.open");

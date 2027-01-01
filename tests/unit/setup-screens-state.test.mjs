@@ -532,6 +532,21 @@ test("season setup: ↑ / ↓ / ✕ keep keyboard focus on the row they moved or
   assert.ok(dom.document.activeElement.disabled === false, "never a disabled button");
 });
 
+// #16433: the call was made on the LazyBundles global, which has only create and live, so it never ran and
+// career.css stayed media=print until the idle backstop. The factory here is the real one.
+test("season setup: opening it flips career.css through the live LazyBundles", () => {
+  const flipped = [];
+  const sb = { Object, Log: { info() {}, warn() {} } };
+  vm.runInNewContext(src("js/core/lazy-bundles.js") + "\nglobalThis.keys = Object.keys(LazyBundles);", sb, { filename: absSrc("js/core/lazy-bundles.js") });
+  assert.deepEqual([...sb.keys], ["create", "live"], "the global carries no door of its own");
+  let live = null;
+  const { ui } = loadSeasonUi(["a"], {}, null, { LazyBundles: { create() {}, live: () => live } });
+  ui.open();   // before game.js made the instance: no throw
+  live = { ensureRouteCss: (id) => flipped.push(id) };
+  ui.open();
+  assert.deepEqual(flipped, ["career"]);
+});
+
 // #16433 m3: focus landed on the next row's ✕, so a second Enter or pad press deleted that round too.
 test("season setup: a second press after ✕ removes nothing, whichever row it was", () => {
   const ids = ["a", "b", "c"];

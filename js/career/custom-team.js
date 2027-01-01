@@ -351,7 +351,7 @@ const CustomTeam = (function () {
         f.setAttribute("aria-invalid", String(f === input));
         f.setAttribute("aria-describedby", "cz-error");
       }
-      if (input) { input.focus(); czNote.scrollIntoView({ block: "nearest" }); }
+      if (input) { input.focus(); czNote.scrollIntoView({ block: "center" }); }
     }
 
     // A code or number the team already has is kept, so its other fields still save.

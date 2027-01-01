@@ -30,7 +30,7 @@ test("paired hub panes reserve foot height (calendar R13–R16, contract row)", 
 });
 
 test("Customise Season scroll regions override to tap+pad when career.css loads", () => {
-  assert.match(seasonUi, /LazyBundles\.ensureRouteCss\("career"\)/,
+  assert.match(seasonUi, /LazyBundles\.live\(\)\?\.ensureRouteCss\("career"\)/,
     "SeasonUI.open must load career.css so #ss-inner footer pins apply");
   const stacked = '#ss-inner:not([data-pair="on"]) > #ss-body';
   const paired = '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)';
