@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #<n> (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
+
+`(tree) assertPinsAll` 11754 → **11755** (+1). Deliberate raise past the absorb: one assert in the new free-cam a11y unit test (#16322).
+`(tree) eagerCodeBytes` 4173250 → **4173298** (+48). Deliberate raise past the absorb: `paintSlider` sets `aria-valuetext` from the visible label (#16322).
+Fragment: `ratchets.d/cursor--free-cam-valuetext-16322.json`.
+
 ## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
 
 `js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).
