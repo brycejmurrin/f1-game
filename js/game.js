@@ -6811,8 +6811,8 @@ function retireCar(c, reason) {
   c.boostOn = false; c.deploying = false; OvertakeMode.reset(c); pits.clearArm(c);   // PitLane.update skips a retirement, so a car dead in the lane / box kept its crew, jacks and lifted body until the flag
   // The broadcast call. Every retirement is announced, not only the player's:
   // losing a rival is race information, and it is the only way a DNF that
-  // happened half a lap away is visible at all. A stall says WHY in this ONE banner (#6634 F7).
-  announce(...(reason === "stationary" ? ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"] : [RetiredCard.banner(c), 2, "info"]));
+  // happened half a lap away is visible at all. A did-not-start has no driver to lose (#16394).
+  if (reason !== "dns") announce(...RetiredCard.notice(c, reason));
   if (c.local && soundOn) GameAudio.offtrack();
 }
 
@@ -9540,6 +9540,8 @@ const resultsNav = {
     else startRaceCovered();
   },
 };
+// VIEW CHAMPION becomes MAIN MENU under the finger, and MAIN MENU clears the season: a double tap is one press, as END SESSION (#16381).
+{ let t = -1e3; const b = els.resNext; b.addEventListener("click", (e) => { if (e.isTrusted && performance.now() - t < 350 && els.results.dataset.resultsView === "champion") e.stopImmediatePropagation(); }, true); b.addEventListener("click", () => { t = performance.now(); }); }   // ahead of onclick; then after it, so a slow build of the sheet does not use the time up
 
 function setPaused(p, why) {
   if (state !== "race" && state !== "count") return; hideCamPicker();
@@ -9569,7 +9571,7 @@ function setPaused(p, why) {
     // closes the same way.
     closeSettings();
   }
-  Screens.go("pausemenu", !p); $("pm-skip-results").hidden = !(p && postFinishWait());
+  Screens.go("pausemenu", !p); $("pm-skip-results").hidden = !(p && postFinishWait()); $("pm-restart").hidden = !!p && roundDone();
   if (els.pmStandings) els.pmStandings.hidden = !(isChampionship() && SeasonCal.hasProgress(season) && season.round < SeasonCal.rounds(season));
   if (!p) closeRaceSheets();   // never leave an overlay up after resume
   if (p) { GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt(); $("pm-restart").disabled = !!(netPlay.active() || qualiNet.hasArmed()); }   // rotate-block / photo hide the card in this task, so the #pausemenu observer never sees it (#988's garage was the same miss)
@@ -9581,7 +9583,7 @@ function setPaused(p, why) {
 }
 els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
-function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && RaceControl.isOut(player); }
+function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && RaceControl.isOut(player); } const roundDone = () => isChampionship() && soloPlayerDone();   // a championship round the player has finished or retired from is recorded, never run again: no RESTART (#16381)
 function postFinishWait(quit) { return soloPlayerDone() && (quit || !drills?.active()?.result) && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }   // a LEARN medal card up: only a quit settles (#14490)
 function skipToResults(quitting, now) { if (!now && !postFinishWait(quitting)) return false; resultT = 0; replayBuf.endScrub(); G.endRace(undefined, quitting); return true; }   // RealRace's wrap; a scrub skips it
 $("pm-skip-results").onclick = () => skipToResults();
@@ -9642,7 +9644,7 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
-$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; if (netPlay.status().active) netPlay.stop("local"); Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
+$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; if (roundDone()) return; if (netPlay.status().active) netPlay.stop("local"); Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });
 

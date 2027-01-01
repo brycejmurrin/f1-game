@@ -518,14 +518,14 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
 const isLine = (key, vars) => (s) => RL.POOLS[key].some((tpl) => RL.fill(tpl, vars) === s.msg);
 const placeCall = (s) => /\bP\d|PLACES|NICE MOVE|GOOD PASS/.test(s.msg);
 // Every step below stays inside lap one: the end-of-lap-one call names the place too.
-function rivalAheadRetires(opts, saturated) {
+function rivalAheadRetires(opts, saturated, dnf = "engine", out = 1) {
   const cars = [car("AAA", 1300, 60), car("BBB", 1200, 60), car("CCC", 1100, 60),
     car("PLY", 1000, 60, { isPlayer: true, local: true }), car("DDD", 900, 60)];
   const r = (saturated ? raceSaturated : race)(Object.assign({ cars }, opts));
   r.step(0.05, 300);
   r.since = r.said.length;
   if (saturated) r.G.announce("BLOCK", 3, "race");
-  cars[1].retired = true; cars[1].dnf = "engine";
+  cars[out].retired = true; cars[out].dnf = dnf;
   r.calls = () => r.said.slice(r.since).filter(placeCall);
   r.move = (behind) => { r.since = r.said.length; r.G.player.prog = behind.prog + 40; r.step(0.05, 120); };
   return r;
@@ -539,6 +539,23 @@ test("#15720: a retirement call that is spoken is the whole news, and the next p
   r.move(r.cars[2]);
   assert.equal(r.calls().length, 1, JSON.stringify(r.said));
   assert.ok(isLine("eng.gain", { pos: 2, passed: "CCC" })(r.calls()[0]), JSON.stringify(r.said));
+});
+
+test("a non-starter ahead is neither a retirement call nor a pass, from the engineer or the booth (#16394)", () => {
+  const cam = ctx.CamModes.CAM_MODES.findIndex((c) => c.id === "heli");   // the booth is live
+  // CCC, not P2: the "leads second" line names P2 from 15 s, when a real non-starter is long gone.
+  const about = (r) => r.said.slice(r.since).filter((s) => /CCC/.test(s.msg));
+  const ids = (r) => r.radio.debug().log.map((l) => l.id).filter((id) => id === "retire" || id === "rivalOut");
+  for (const opts of [{}, { cam }]) {
+    const dns = rivalAheadRetires(opts, false, "dns", 2);
+    dns.step(0.05, 400);
+    assert.equal(dns.calls().length + about(dns).length + ids(dns).length, 0, JSON.stringify([dns.said, ids(dns)]));
+    const broke = rivalAheadRetires(opts, false, "engine", 2);
+    broke.step(0.05, 400);
+    assert.ok(about(broke).length >= 1, "a mechanical retirement is still told: " + JSON.stringify(broke.said));
+    assert.ok(ids(broke).includes(opts.cam == null ? "rivalOut" : "retire"), JSON.stringify(ids(broke)));
+    assert.ok(!broke.calls().some((s) => /PASS|NICE MOVE/.test(s.msg)), JSON.stringify(broke.said));
+  }
 });
 
 test("#15720: a refused retirement call is not a pass, and the next pass counts from the place last heard", () => {
