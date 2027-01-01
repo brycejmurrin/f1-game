@@ -140,13 +140,13 @@
         "addBox@-272.5,-9.3,497.9"
       ],
       "qatar": [
-        "addFrustum@-93.8,-2.7,-1188.8",
+        "addFrustum@-93.9,-2.7,-1188.8",
         "addFrustum@420.0,-3.3,-62.0",
         "addFrustum@447.4,-2.6,15.6",
         "addFrustum@453.0,-2.7,123.8",
         "addFrustum@471.4,-3.9,-524.9",
-        "addFrustum@508.2,-4.1,-475.9",
-        "addFrustum@521.5,-2.6,-51.5",
+        "addFrustum@508.2,-4.1,-476.0",
+        "addFrustum@521.7,-2.6,-51.6",
         "addFrustum@669.3,-4.1,-187.1"
       ],
       "redbull": [
