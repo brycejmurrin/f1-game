@@ -12,7 +12,7 @@ Frozen copies of the four legacy file formats other than settings, read by
 | `career-v1-populated.json` | `apex26-career-v1` | hand (`v: 1`, legacy pts keys) | same |
 | `career-v2-populated.json` | `apex26-career-v1` | hand (`v: 2`, stable pts ids) | same |
 | `career-backup-v1.json` | `apex26-career-backup-v1` | `CareerBackup.build` | CAREER MODES › RESTORE … SAVES (`validate`, `applyWithUndo`) |
-| `recovery-v1.json` | `apex26-recovery-v1` | the shape `select-screen.js` `exportRecovery` writes | CAREER MODES › RECOVER SLOT (`recoveryEnvelope`) |
+| `recovery-v1.json` | `apex26-recovery-v1` | the shape `SaveFile.exportRecovery` hands its writer | CAREER MODES › RECOVER SLOT (`recoveryEnvelope`) |
 
 Each was written once, on 2026-11-26 from deploy tip `6de4bc80`, by that writer in a node VM over a seeded
 store: six careers (`driver` and `myteam`, slots 0-2, money 110/120/130 and 210/220/230, stored at

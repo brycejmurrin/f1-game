@@ -17,6 +17,8 @@ var RetiredCard = (function () {
   const knockedOut = (c) => !!c && c.dnf === "eliminated";
   /** The banner retireCar (js/game.js) announces for a car that is out. */
   const banner = (c) => (knockedOut(c) ? "ELIMINATED — " : "RETIREMENT — ") + c.code;
+  /** What retireCar passes to announce(): text, seconds, kind. A stall says WHY in this ONE banner (#6634 F7). */
+  const notice = (c, reason) => (reason === "stationary" ? ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"] : [banner(c), 2, "info"]);
 
   // Built on first show, not shipped in index.html: the shell-node ratchet
   // (tests/data/ratchets.json shellNodes) is shrink-only without the owner's label.
@@ -98,6 +100,6 @@ var RetiredCard = (function () {
     tick(view);
   }
 
-  return { wanted, banner, tick, tickG, preview, hide: () => show(false), get shown() { return shown; } };
+  return { wanted, banner, notice, tick, tickG, preview, hide: () => show(false), get shown() { return shown; } };
 })();
 Object.freeze(RetiredCard);

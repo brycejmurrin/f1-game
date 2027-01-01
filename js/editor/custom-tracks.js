@@ -200,6 +200,14 @@ const CustomTracks = (function () {
     }
     return parts.join("|");
   }
+  /** What a lap is driven on: the road, its kerbs, and whether the theme lines it with street walls and pits. The
+   *  rest of the content id (time of day, trees, crowd, props, seed) counts as scenery: #16388 keeps the records
+   *  through it, though the id also seeds a height ripple (tracks.js, under 0.5 m) and props can narrow the run-off. */
+  function roadOf(it) {
+    const t = TrackThemes.defFields(it.theme);
+    return JSON.stringify([t.street, t.pit || null, it.baseHW, it.pts, it.heights && !heightsFlat(it.heights) ? it.heights : null,
+      it.hwZones, it.bankZones, it.elevations, it.bridges, sanitizeKerbStyle(it.kerbStyle)]);
+  }
   function idOf(it) { return "custom-" + ("00000000" + Hash32.fnv1a(canonical(it)).toString(16)).slice(-8); }
 
   /** Control-polygon perimeter (m, the closing chord included). O(points): no
@@ -317,23 +325,22 @@ const CustomTracks = (function () {
     if (held.length) Log.warn("track", "customTracks: " + held.length + " stored design(s) need repair; kept in storage, hidden from the list");
     return { v: V, items };
   }
-  // Circuits whose board and ghosts wait on a durable write (#2192): a refused
-  // write (quota) leaves the old design on disk, so its runs must outlive it.
-  const pendingDrops = new Set();
+  // Edits whose records wait on a durable write (#2192): a refused write (quota) leaves the old design on disk, so
+  // its runs must outlive it. { from, to, road }: `to` null = deleted; `road` = the lap is no longer the same one.
+  const pending = [];
   /** Persist `items` (sanitized designs) AFTER the held raw records read fresh
    *  from storage: no writer can drop a record it could not read. */
   function write(items) {
     const held = scan(store.get(KEY, null)).held;
     const r = store.write(KEY, { v: V, items: held.length ? items.concat(held) : items });
-    if (r && r.durable && pendingDrops.size) {
-      for (const id of pendingDrops) if (!items.some((x) => x.id === id)) dropRuns(id);
-      pendingDrops.clear();
+    if (r && r.durable) for (const p of pending.splice(0)) if (!items.some((x) => x.id === p.from)) {
+      if (p.road) dropRuns(p.from); else moveRuns(p.from, p.to);
+      if (p.to) moveStar(p.from, p.to);
     }
     return r;
   }
   /** How many stored records are held for repair (hidden, never dropped). */
   function heldCount() { return scan(store.get(KEY, null)).held.length; }
-  function dropRunsOnceDurable(r, id) { if (r && r.durable) dropRuns(id); else pendingDrops.add(id); }
 
   /** A lap fraction measured along the CONTROL POLYGON's arc → the control
    *  INDEX fraction ((i + t) / N) at the same place, interpolated inside the
@@ -437,12 +444,52 @@ const CustomTracks = (function () {
    *  slot, or a replaced geometry it no longer fits. Each module is optional
    *  (the registry loads alone in a unit test) and a failed clear never blocks
    *  the save / delete. */
+  const ghostModules = () => [typeof Ghost !== "undefined" ? Ghost : null, typeof InputGhost !== "undefined" ? InputGhost : null];
+  const setPhoto = (id, still) => (still ? store.rawSet("trackPhoto." + id, still) : store.rawDel("trackPhoto." + id));
   function dropRuns(id) {
-    try { if (/^custom-/.test(id)) store.rawDel("trackPhoto." + id); } catch (_) { /* optional still */ }
+    try { if (/^custom-/.test(id)) setPhoto(id); } catch (_) { /* optional still */ }
     try { store.rawDel("ttlb." + id); } catch (_) { /* never had one */ }
-    for (const M of [typeof Ghost !== "undefined" ? Ghost : null, typeof InputGhost !== "undefined" ? InputGhost : null]) {
+    for (const M of ghostModules()) {
       try { if (M && typeof M.clear === "function") M.clear(id); } catch (e) { Log.warn("track", "customTracks: ghost not cleared for " + id + ": " + (e && e.message || e)); }
     }
+  }
+
+  /** The road is the same under a new content id (#16388 P3): its board, ghosts and picture move to it. A record's
+   *  class names its circuit inside its own text, so the id is rewritten there too; the old
+   *  copy goes once the new one is on disk. One that cannot be moved stays where it is and never blocks the
+   *  save. clear() after a ghost store's write is what makes that module read the store again. */
+  function moveRuns(from, to) {
+    const rename = (v) => JSON.parse(JSON.stringify(v).split(from).join(to));
+    const board = () => {
+      if (store.refreshLaps) for (const id of [from, to]) store.refreshLaps("ttlb." + id);
+      const b = store.get("ttlb." + from, null);
+      if (b == null) return;
+      const moved = store.get("ttlb." + to, null) == null ? store.write("ttlb." + to, rename(b)).durable
+        : GameStore.ttBoard(from).every((lap) => GameStore.ttBoardAddResult(to, rename(lap)).durable);   // the same road was saved twice: one board holds both
+      if (moved) store.rawDel("ttlb." + from);
+    };
+    const photo = () => { const still = store.raw("trackPhoto." + from); if (still && (store.raw("trackPhoto." + to) || setPhoto(to, still))) setPhoto(from); };
+    const ghosts = (M, key, save) => {
+      if (!M) return;
+      if (M.flush) M.flush();   // a lap still waiting for an idle write
+      if (store.refreshLaps) store.refreshLaps(key);   // another tab may have saved a lap
+      const all = store.get(key, null) || {}, next = {}, mine = (k) => k === from || k.startsWith("v2:" + from + ":");
+      if (!Object.keys(all).some(mine)) return;
+      for (const k of Object.keys(all)) {
+        const at = mine(k) ? rename(k) : k, g = mine(k) ? rename(all[k]) : all[k];
+        if (!next[at] || (g && g.time < next[at].time)) next[at] = g;
+      }
+      if (save(next).durable) M.clear(from);
+    };
+    const [pose, tape] = ghostModules();
+    for (const move of [board, photo, () => ghosts(pose, "ghost.v1", (v) => store.write("ghost.v1", v)), () => ghosts(tape, "inputGhost.v1", (v) => store.write("inputGhost.v1", v))]) {
+      try { move(); } catch (e) { Log.warn("track", "customTracks: a record stayed with " + from + ": " + (e && e.message || e)); }
+    }
+  }
+  /** The favourite star follows the circuit through any edit, a new road included. */
+  function moveStar(from, to) {
+    const favs = store.get("favTracks", null);
+    if (Array.isArray(favs) && favs.includes(from)) store.set("favTracks", [...new Set(favs.map((id) => (id === from ? to : id)))]);
   }
 
   /** Save (new id = new entry; same content id = refresh the label).
@@ -456,12 +503,12 @@ const CustomTracks = (function () {
     const items = load().items;
     const origin = opts && typeof opts.replace === "string" && opts.replace !== it.id ? items.findIndex((x) => x.id === opts.replace) : -1;
     const i = items.findIndex((x) => x.id === it.id);
+    if (origin >= 0) pending.push({ from: opts.replace, to: it.id, road: roadOf(items[origin]) !== roadOf(it) });
     if (i >= 0) { it.created = items[i].created; items[i] = it; if (origin >= 0) items.splice(origin, 1); }
     else if (origin >= 0) { it.created = items[origin].created; items[origin] = it; }
     else { if (items.length >= LIMITS.items) return { ok: false, reason: "full", limit: LIMITS.items }; items.push(it); }
     it.updated = Date.now();
     const r = write(items);
-    if (origin >= 0) dropRunsOnceDurable(r, opts.replace);
     if (sync() >= 0 && sel) reselect(sel === (opts && opts.replace) ? it.id : sel);
     return { ok: true, id: it.id, replaced: origin >= 0 ? opts.replace : null, durable: !!(r && r.durable), reason: r && r.reason };
   }
@@ -469,9 +516,8 @@ const CustomTracks = (function () {
   function remove(id) {
     const sel = selectedId();
     const items = load().items.filter((x) => x.id !== id);
+    pending.push({ from: id, to: null, road: true });   // its picture, time-trial board and ghosts go with it
     const r = write(items);
-    // Its circuit still, time-trial board and ghosts go with it.
-    dropRunsOnceDurable(r, id);
     // Re-resolve by id: the tail re-syncs, so the removed circuit's index now
     // names its successor (or nothing) and every later custom slid down one.
     if (sync() >= 0 && sel) reselect(sel === id ? null : sel);

@@ -298,7 +298,7 @@ var AiPitWall = (function () {
     const near = temper ? rivalsOf(c, world) : null;
     if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
     else c._stuckFrom = null;
-    const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;
+    const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * (world.track ? world.track.total : Infinity);
     const caution = world.caution;
     let fits = true;
     if (near || (!plan.scripted && AiStrategy.cautionReach(caution, stopsLeft, lapsToStop))) {

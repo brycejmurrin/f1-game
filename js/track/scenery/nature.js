@@ -138,7 +138,7 @@ const SceneryNature = (function () {
       const base = dist < 2.2
         ? py[k] + bankOffsetAt(track, k, o)
         : (() => { const ty = terrainYAt(cx, cz);
-                   return ty != null ? ty : groundYAt(k, dist) + bankOffsetAt(track, k, o); })();
+                   return ty != null ? ty : groundYAt(k, dist, side) + bankOffsetAt(track, k, o); })();
       // `k` is the RESOLVED node — on a shifted/reversed circuit the wrapper
       // remapped the caller's index, so a circuit pairing this anchor with an
       // unwrapped node query (groundYAt) must read the node from here.

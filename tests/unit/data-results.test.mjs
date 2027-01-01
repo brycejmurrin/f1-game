@@ -81,7 +81,8 @@ function loadModule(api) {
 // jsdom: the assertions are about which text lands in which cell, and a plain
 // tree makes that a direct read instead of a query-selector hunt.
 function makeDom() {
-  return makeDataTabDom("results");
+  const dom = makeDataTabDom("results");
+  return { ...dom, el: (...args) => Object.assign(dom.el(...args), { style: {} }) };
 }
 
 function find(node, pred, out = []) {
@@ -237,6 +238,29 @@ test("the cut band names an unclassified car without a position", async () => {
   const bands = cuts(tree);
   assert.deepEqual(bands, [["5", "ELIMINATED IN Q2 · P6 MAY HAVE ADVANCED WITHOUT A TIME"], ["6", "ELIMINATED IN Q1 · AN UNCLASSIFIED CAR MAY HAVE ADVANCED WITHOUT A TIME"]]);
   for (const [, text] of bands) assert.ok(!/null/i.test(text), "no band prints null: " + text);
+});
+
+test("a qualifying DSQ remains visible even with a retained fastest time", async () => {
+  const dsq = { ...ZANDVOORT[7], pos: null, dsq: true, duration: [71.5, null, null], gap: [0, null, null] };
+  const tree = await render(QUALI_META, ZANDVOORT.slice(0, 7).concat(dsq), Z_DRIVERS);
+  const car = () => rows(tree).find((r) => r[1].includes("Bottas"));
+  const overall = car()[0];
+  const posWidth = (t) => find(t, (n) => n.tag === "th" && n.text === "POS")[0].style?.width || "";
+  assert.ok(posWidth(tree), "POS widens so DSQ clears the driver chip");
+  assert.equal(posWidth(await render(QUALI_META, ZANDVOORT, Z_DRIVERS)), "", "an ordinary field keeps the stylesheet width");
+  clickPill(tree, "Q1");
+  assert.deepEqual([overall, car()[0], car()[3], car()[4]], ["DSQ", "1", "1:11.500", "DSQ"]);
+});
+
+test("a qualifying DSQ takes no podium styling in either view, and its neighbours keep theirs", async () => {
+  // Position kept by the feed, so the overall row would otherwise be styled as a pole.
+  const dsq = { ...ZANDVOORT[3], pos: 1, dsq: true };
+  const tree = await render(QUALI_META, [dsq].concat(ZANDVOORT.slice(1, 3)), Z_DRIVERS);
+  const podiums = () => find(tree, (n) => n.tag === "tr" && n.children.some((c) => c.tag === "td") && !hasCls(n, "dh-cut"))
+    .map((n) => ["dh-lr-p1", "dh-lr-p2", "dh-lr-p3"].filter((c) => hasCls(n, c)).join());
+  assert.deepEqual(podiums(), ["", "dh-lr-p2", "dh-lr-p3"]);
+  clickPill(tree, "Q1");
+  assert.deepEqual(podiums(), ["", "dh-lr-p2", "dh-lr-p3"]);
 });
 
 test("a round view re-sorts on THAT round's time, not the classification", async () => {

@@ -260,3 +260,13 @@ test('an infinite lap total still sees a car beside the target lane', () => {
   assert.equal(p.side, 1);
   assert.match(p.left.reason, /traffic in the passing lane/);
 });
+
+test('a zero or negative lap total still sees a car beside the target lane (#16221)', () => {
+  for (const total of [0, -1]) {
+    const car = { prog: 100, x: 0, speed: 40 }, blocker = { prog: 115, x: 0, speed: 37 };
+    const ctx = { roomL: 6, roomR: 6, roadL: 6, roadR: 6, kAhead: .01, lane: 0 };
+    const p = A.choose(ctx, car, blocker, [car, blocker, { prog: 100, x: -2.8, speed: 40 }], total, 2.8);
+    assert.equal(p.side, 1, 'total ' + total);
+    assert.equal(p.left.reason, 'traffic in the passing lane');
+  }
+});

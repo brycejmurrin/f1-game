@@ -17,7 +17,7 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootEditor } from "../helpers/editor-vm.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
-import { makeStorageFaults } from "../helpers/storage-faults.mjs";
+import { makeStorage, makeStorageFaults } from "../helpers/storage-faults.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { cssRules, ruleFor } from "../helpers/css-rules.mjs";
@@ -386,6 +386,89 @@ test("remove() / a replacing upsert re-resolve the selection by id and rewrite b
   const r2 = C.upsert(design({ pts: ellipse(36, 999, 450) }), { replace: r.id });
   assert.equal(r2.ok, true, "replacing needs no free slot");
   assert.equal(C.list().length, C.LIMITS.items);
+});
+
+test("a scenery-only edit keeps the board and the star under the new id; a new road keeps only the star (#16388 P3)", () => {
+  const { C, data } = boot();
+  const a = C.upsert(design({ bankZones: [{ frac: 0.2, angleDeg: 8, widthM: 100 }] })).id;
+  const rec = (id) => ({ v: 2, classes: [JSON.stringify({ circuit: id, layout: [1, 9, 9] })], laps: [{ t: 80, c: 0 }] });
+  data["ttlb." + a] = rec(a); data.favTracks = ["monza", a, "spa"];
+  const edit = (id, extra) => C.upsert(Object.assign({}, plain(C.get(id)), extra), { replace: id }).id;
+  let id = a;
+  for (const extra of [{ look: { time: "dusk" } }, { theme: "alpine" }, { seed: 99 }, { berms: false }]) {
+    const next = edit(id, extra), why = JSON.stringify(extra);
+    assert.notEqual(next, id, why);
+    assert.deepEqual(data["ttlb." + next], rec(next), why + ": the lap, filed in the new circuit's own class");
+    assert.equal(data["ttlb." + id], undefined, why);
+    assert.deepEqual(plain(data.favTracks), ["monza", next, "spa"], why);
+    id = next;
+  }
+  // Another width, kerb or wall line is another lap: the board goes, the star stays.
+  for (const extra of [{ baseHW: 6 }, { kerbStyle: "sausage" }, { theme: "harbour" }]) {
+    data["ttlb." + id] = rec(id);
+    const next = edit(id, extra), why = JSON.stringify(extra);
+    assert.deepEqual([data["ttlb." + id], data["ttlb." + next]], [undefined, undefined], why);
+    assert.deepEqual(plain(data.favTracks), ["monza", next, "spa"], why);
+    id = next;
+  }
+});
+
+/** The registry over the real store and both real ghost modules, on one localStorage Map. */
+function bootRuns(disk) {
+  let full = false;   // true = every write is refused; a string = only keys holding it
+  const s = boot({}, (ctx) => {
+    const storage = makeStorage(disk), set = storage.setItem;
+    storage.setItem = (k, v) => { if (full === true || (full && k.includes(full))) throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); set(k, v); };
+    ctx.localStorage = storage;
+    for (const f of ["js/career/save-migrate.js", "js/core/store.js", "js/car/ghost.js", "js/car/input-ghost.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  });
+  return Object.assign(s, { fill: (v) => { full = v; } });
+}
+
+test("a time-of-day edit moves the real ghosts, board and picture, once the save is on disk (#16388 P3)", () => {
+  const disk = new Map(), s = bootRuns(disk), { C, ctx } = s, { Ghost, InputGhost, GameStore } = ctx;
+  const cls = (id) => JSON.stringify({ circuit: id, tod: "default" });
+  const a = C.upsert(design()).id, n = 40, row = (v) => Array(n).fill(v), up = Array.from({ length: n }, (_, i) => i);
+  // A lap on each store: the pose ghost recorded through its module (still unwritten), the input tape on disk.
+  Ghost.setTrack(a, cls(a)); Ghost.startLap(); for (const i of up) Ghost.record(i / 10, i * 5, 0);
+  assert.equal(Ghost.finishLap(80), true);
+  GameStore.store.write("inputGhost.v1", { ["v2:" + a + ":" + cls(a)]: { time: 80, seed: 1, dt: 1 / 60, physRev: "x", build: 0, steer: row(0), flags: row(1), track: a, context: cls(a) },
+    "monza": { time: 70, seed: 1, dt: 1 / 60, physRev: "x", build: 0, steer: row(0), flags: row(1) } });
+  GameStore.ttBoardAdd(a, { t: 80, context: cls(a) });
+  disk.set("apex26.trackPhoto." + a, "data:image/jpeg;base64,ZmFrZQ==");
+  const edit = (from, time) => C.upsert(Object.assign({}, plain(C.get(from)), { look: { time } }), { replace: from });
+  // Storage full: the old circuit is still the one on disk, so its records stay with it.
+  s.fill(true);
+  const r = edit(a, "night"), b = r.id;
+  assert.equal(r.durable, false);
+  assert.ok(disk.has("apex26.trackPhoto." + a)); assert.ok(disk.has("apex26.ttlb." + a));
+  s.fill(false);
+  C.upsert(Object.assign({}, plain(C.get(b)), { name: "RENAMED" }));
+  const found = (id, mods) => {
+    mods.Ghost.setTrack(id, cls(id)); mods.InputGhost.setTrack(id, cls(id));
+    return [mods.Ghost.bestTime(), mods.InputGhost.bestTime(), mods.GameStore.ttBoard(id, cls(id)).map((e) => e.t).join(), disk.has("apex26.trackPhoto." + id)];
+  };
+  assert.deepEqual(found(b, ctx), [80, 80, "80", true], "in this visit");
+  assert.deepEqual(found(b, bootRuns(disk).ctx), [80, 80, "80", true], "and after a reload");
+  assert.deepEqual(found(a, ctx), [Infinity, Infinity, "", false], "nothing is left under the old id");
+  assert.equal(JSON.parse(disk.get("apex26.inputGhost.v1")).monza.time, 70, "another circuit's tape is untouched");
+  // The same road saved twice: the edit lands on the other copy, and one board holds both circuits' laps.
+  const twin = C.upsert(Object.assign({}, plain(C.get(b)), { look: { time: "dusk" } })).id;
+  GameStore.ttBoardAdd(twin, { t: 78, context: cls(twin) });
+  disk.set("apex26.trackPhoto." + twin, "data:image/jpeg;base64,dHdpbg==");
+  assert.equal(edit(b, "dusk").id, twin);
+  assert.deepEqual(found(twin, ctx), [80, 80, "78,80", true]);
+  assert.equal(disk.get("apex26.trackPhoto." + twin), "data:image/jpeg;base64,dHdpbg==", "the copy keeps its own picture");
+  // Only the board's new key is refused: the old board stays on disk.
+  s.fill("ttlb.");
+  const c = edit(twin, "day").id;
+  s.fill(false);
+  assert.ok(disk.has("apex26.ttlb." + twin) && !disk.has("apex26.ttlb." + c), "a board that cannot be written is not deleted");
+  assert.equal(edit(c, "dusk").id, twin);
+  // A new road still starts clean.
+  const road = C.upsert(Object.assign({}, plain(C.get(twin)), { pts: ellipse(36, 700, 450) }), { replace: twin }).id;
+  assert.deepEqual(found(road, ctx), [Infinity, Infinity, "", false]);
+  assert.deepEqual(found(twin, ctx), [Infinity, Infinity, "", false]);
 });
 
 test("toRaw maps hwZone ARC fractions to INDEX fractions exactly on unequal spacing", () => {

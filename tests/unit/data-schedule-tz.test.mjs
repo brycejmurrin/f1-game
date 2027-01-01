@@ -554,13 +554,13 @@ const O1_SESSIONS = [   // Las Vegas first: the feed's order is not the calendar
   o1(1318, "Practice 1", "2027-06-18T12:30:00+00:00"), o1(1318, "Practice 2", "2027-06-18T16:00:00+00:00", true),
   o1(1318, "Race", "2027-06-20T14:00:00+00:00")
 ];
-const jolpica = (Races) => ({ MRData: { total: String(Races.length), RaceTable: { Races } } });
+const jolpica = (Races, season) => ({ MRData: { total: String(Races.length), RaceTable: { season, Races } } });
 const JOLPICA_BAHRAIN = { season: "2027", round: "1", raceName: "Bahrain Grand Prix (Jolpica)", date: "2027-03-14", time: "15:00:00Z",
   Circuit: { circuitId: "bahrain", circuitName: "Bahrain International Circuit", Location: { locality: "Sakhir", country: "Bahrain" } } };
 const JOLPICA_2026 = { season: "2026", round: "22", raceName: "Abu Dhabi Grand Prix", date: "2026-12-06", time: "13:00:00Z" };
 
 /** The real api.js over a stub transport, and the real Schedule tab, with the clock at `iso`. */
-function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_SESSIONS, realTransport = false,
+function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_SESSIONS, realTransport = false, tableSeason,
   store = new Map(), offline = false, onUrl = () => {} } = {}) {
   const now = Date.parse(iso), urls = [], forgotten = [];
   class ClockDate extends Date {
@@ -571,7 +571,7 @@ function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_
     urls.push(url);
     onUrl(url);
     if (offline) throw new TypeError("offline");
-    if (/jolpi\.ca/.test(url)) return jolpica(/\/2027\.json/.test(url) ? j2027 : [JOLPICA_2026]);
+    if (/jolpi\.ca/.test(url)) return jolpica(/\/2027\.json/.test(url) ? j2027 : [JOLPICA_2026], tableSeason);
     if (/\/meetings\?/.test(url)) { if (meetings instanceof Error) throw meetings; return meetings; }
     return sessions;
   };
@@ -640,6 +640,40 @@ test("a cancelled OpenF1 round is dropped and the rounds close up", async () => 
   for (const h of [byMeeting, byRace]) {
     assert.deepEqual(plain((await h.api.schedule()).map((r) => [r.round, r.circuitId])), [[1, "bahrain"], [2, "portimao"], [3, "vegas"]]);
   }
+});
+
+test("a wrong-season Jolpica race cannot replace the requested OpenF1 calendar or stick on retry", async () => {
+  const j2027 = [JOLPICA_2026];
+  const h = seasonHarness("2027-01-01T08:00:00Z", { j2027, realTransport: true });
+  const tab = await h.load();
+  assert.equal(tab.wrap.feed, "openf1");
+  assert.equal(tab.attr("data-nextgp", "name").textContent, "Bahrain Grand Prix");
+  j2027[0] = JOLPICA_BAHRAIN;
+  assert.equal((await h.load()).attr("data-nextgp", "name").textContent, "Bahrain Grand Prix (Jolpica)");
+  assert.equal(h.urls.filter((u) => /jolpi/.test(u)).length, 2);
+});
+
+test("a wrong season on the Jolpica table alone is refused; rows that name no season are kept", async () => {
+  const { season: _, ...unnamed } = JOLPICA_BAHRAIN;
+  const j2027 = [unnamed];
+  const kept = await seasonHarness("2027-01-01T08:00:00Z", { j2027 }).api.schedule();
+  assert.deepEqual(plain(kept.map((r) => [r.season, r.name])), [[2027, "Bahrain Grand Prix (Jolpica)"]]);
+  const h = seasonHarness("2027-01-01T08:00:00Z", { j2027, tableSeason: "2026" });
+  assert.equal((await h.api.schedule())[0].source, "openf1");
+  assert.ok(h.forgotten.some((u) => /jolpi\.ca.*\/2027\.json/.test(u)), "the refused page is not kept");
+});
+
+test("wrong-season OpenF1 sessions never become the calendar, and the corrected feed is read on retry", async () => {
+  const at = { meeting_key: 42, ...VENUES[1310] };
+  const meetings = [{ ...at, year: 2026, meeting_name: "Abu Dhabi Grand Prix", date_start: "2026-12-04T09:00:00Z" }];
+  const sessions = [{ ...at, year: 2026, session_name: "Race", date_start: "2026-12-06T13:00:00Z" }];
+  const h = seasonHarness("2027-01-01T08:00:00Z", { meetings, sessions, realTransport: true });
+  assert.deepEqual(plain(await h.api.schedule()), []);
+  meetings.splice(0, 1, ...O1_MEETINGS);
+  sessions.splice(0, 1, ...O1_SESSIONS);
+  assert.equal((await h.api.schedule())[0].name, "Bahrain Grand Prix");
+  const unnamed = O1_SESSIONS.map(({ year: _, ...s }) => s);
+  assert.equal((await seasonHarness("2027-01-01T08:00:00Z", { sessions: unnamed }).api.schedule()).length, 4, "no year named: kept");
 });
 
 test("Jolpica wins as soon as it has the year, and OpenF1 is not asked", async () => {
