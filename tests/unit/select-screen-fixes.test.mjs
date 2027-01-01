@@ -1045,6 +1045,12 @@ test("#14213 f29, #15753: Customize is two fixed columns with 44px touch control
   assert.equal(grid.at(-1).decls.get("grid-template-columns"), "repeat(2, minmax(0, 1fr))");
   const rung = inShort(/^#customize #cz-body$/);
   assert.equal(rung.at(-1)?.decls.get("--chip-h"), "max(var(--tap-min), var(--tap-floor44))");
+  // #16287 T2: every other wide sheet pairs the same way, so ACCENT never drops to a row of its own.
+  for (const body of [/#customize \.sheet\[data-shape="wide"\] #cz-body(,|$)/, /#customize \.sheet\[data-shape="wide"\] #cz-paint-rows(,|$)/]) {
+    const wide = rulesFor(rules, body).filter((r) => !r.context.includes(SHORT_LANDSCAPE) && r.decls.has("grid-template-columns"));
+    assert.ok(wide.length, `a wide-sheet grid rule exists outside short landscape for ${body}`);
+    assert.equal(wide.at(-1).decls.get("grid-template-columns"), "repeat(2, minmax(0, 1fr))");
+  }
 });
 
 test("#14213 f32: fitPreviewMapBand hides an outline whose band is under the floor, and brings it back", () => {
