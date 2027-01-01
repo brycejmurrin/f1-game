@@ -156,8 +156,8 @@ test("tierMoved only flags a changed autoTier between two reads", () => {
 });
 
 // Local execution of the shipped Device Farm scripts; no AWS, Safari or GPU.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { join } from "node:path";
 import { nodeRun } from "../helpers/node-run.mjs";
 import vm from "node:vm";
@@ -287,6 +287,6 @@ test("devicefarm --test: the id is checked first and passed through to BENCHMARK
   const from = FARM.indexOf("const SPEC = ("), spec = vm.runInNewContext(FARM.slice(from, FARM.indexOf("\n`;", from) + 3) + ";SPEC", {}, at("tools/perf/devicefarm-iphone.mjs"));
   assert.ok(spec({ legs: 7, test: "compare", perf: "none", url: "u" }).includes("APEX_LEGS=7 APEX_TEST=compare "));
   // The package carries the host script alone: run from an empty folder it must still start (#16442).
-  const dir = mkdtempSync(join(tmpdir(), "apex-df-"));
+  const dir = mkTmpDir("apex-df-");
   try { writeFileSync(join(dir, "devicefarm-host.mjs"), HOST); assert.equal(nodeRun(join(dir, "devicefarm-host.mjs"), ["--help"]).status, 0); } finally { rmSync(dir, { recursive: true, force: true }); }
 });
