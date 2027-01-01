@@ -181,18 +181,7 @@ if (!ctxLostNotice) {
   dismiss.setAttribute("aria-expanded", "true");
   ctxLostNotice.append(title, detail, retry, dismiss);
   els.overlay.appendChild(ctxLostNotice);
-  Object.assign(ctxLostNotice.style, {
-    position: "fixed", top: "max(8px, env(safe-area-inset-top, 0px))", left: "50%",
-    transform: "translateX(-50%)", width: "min(48rem, calc(100vw - 16px))", display: "grid", gap: "8px", padding: "8px",
-    border: "1px solid rgba(255, 209, 128, 0.72)", borderRadius: "8px",
-    background: "rgba(25, 18, 8, 0.96)", color: "#fff3d6", fontSize: "12px",
-  });
-  for (const btn of ctxLostNotice.querySelectorAll("button")) {
-    Object.assign(btn.style, {
-      minHeight: "44px", padding: "0 8px", border: "1px solid rgba(255,255,255,.2)",
-      borderRadius: "999px", background: "rgba(255,255,255,.08)", color: "#fff", fontWeight: "800",
-    });
-  }
+  ctxLostNotice.style.position = "fixed";   // css/overlays.css loads late: until then the card must not push the title about
 }
 let ctxLostSpoken = false;
 const hideCtxLostNotice = () => {
