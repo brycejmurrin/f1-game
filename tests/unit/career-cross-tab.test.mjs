@@ -1559,6 +1559,138 @@ test("SeasonCal keeps its revision armed across a retryFailed rewrite (#4823)", 
   assert.notEqual(SeasonCal.saveStatus && SeasonCal.saveStatus().reason, "conflict");
 });
 
+// #16648: the other tab's save is on disk, but its storage event has not reached this tab yet.
+const seasonAt = (round) => ({ round, pts: { "haas:0": round * 10 }, teamPts: {}, driverCodes: {}, config: { trackIds: CAL10.map((t) => t.id) } });
+const SEASON = "apex26.season";
+function seasonRig(flow, over = {}) {
+  const rig = { full: false };
+  const disk = new Map(over.empty ? [] : [[SEASON, JSON.stringify(seasonAt(2))]]);
+  Object.assign(rig, load({ disk, mirrorRows: over.mirrorRows, setItem(k, v, d) {
+    if (rig.full) { const e = new Error("full"); e.name = "QuotaExceededError"; throw e; }
+    d.set(k, v);
+  } }));
+  rig.SeasonCal.engage(flow);
+  rig.season = rig.SeasonCal.load();
+  rig.round = () => JSON.parse(disk.get(SEASON)).round;
+  rig.other = (n) => disk.set(SEASON, JSON.stringify(seasonAt(n)));
+  return rig;
+}
+
+for (const flow of ["season", "gp"]) {
+  test(`#16648 a save refuses another tab's newer season before its event arrives (${flow})`, () => {
+    const h = seasonRig(flow);
+    h.other(5);
+    assert.equal(h.SeasonCal.save(h.season).reason, "conflict");
+    assert.equal(h.SeasonCal.save(h.season).reason, "conflict", "and again");
+    assert.equal(h.round(), 5);
+    h.foreign(SEASON);
+    assert.equal(h.SeasonCal.save(h.season).reason, "conflict", "the late event does not let it through");
+    assert.equal(h.SeasonCal.clear().reason, "conflict");
+    assert.equal(h.round(), 5);
+    const winner = h.SeasonCal.load();
+    assert.equal(winner.round, 5, "re-entering the season reads the newer one");
+    winner.round = 6;
+    assert.equal(h.SeasonCal.save(winner).durable, true);
+    assert.equal(h.round(), 6);
+  });
+}
+
+test("#16648 SETUP APPLY refuses an unannounced newer season", () => {
+  const h = seasonRig("season");
+  h.other(5);
+  const r = h.SeasonCal.applyConfig({ ...h.SeasonCal.config(), laps: 10 });
+  assert.equal(r.reason, "conflict");
+  assert.equal(r.season, null);
+  assert.equal(h.round(), 5);
+});
+
+test("#16648 load() reads an unannounced newer season, and its late event is no false conflict", () => {
+  const h = seasonRig("season");
+  h.other(5);
+  const s = h.SeasonCal.load();
+  assert.equal(s.round, 5);
+  h.foreign(SEASON);
+  assert.equal(h.SeasonCal.conflicted(), false);
+  s.round = 6;
+  assert.equal(h.SeasonCal.save(s).durable, true);
+  assert.equal(h.round(), 6);
+});
+
+for (const empty of [false, true]) {
+  test(`#16648 RETRY SAVE still lands a season refused by a full disk (${empty ? "nothing on disk, as in private browsing" : "older save on disk"})`, () => {
+    const h = seasonRig("season", { empty });
+    h.full = true;
+    for (const round of [3, 4]) {
+      h.season.round = round;
+      const st = h.SeasonCal.save(h.season);
+      assert.equal(st.ok, true, "a refused write is not a conflict");
+      assert.equal(st.durable, false);
+      assert.equal(h.store.retryFailed().durable, false);
+    }
+    const reloaded = h.SeasonCal.load();
+    assert.equal(reloaded.round, 4, "the session keeps its own rounds");
+    h.full = false;
+    assert.equal(h.SeasonCal.save(reloaded).durable, true);
+    assert.equal(h.store.retryFailed().durable, true);
+    assert.equal(h.round(), 4);
+    reloaded.round = 5;
+    assert.equal(h.SeasonCal.save(reloaded).durable, true, "a normal race finish after it");
+    assert.equal(h.round(), 5);
+  });
+}
+
+for (const reload of [false, true]) {
+  test(`#16648 RETRY SAVE does not put a refused season over another tab's newer one${reload ? " after a reload of it" : ""}`, () => {
+    const h = seasonRig("season");
+    h.full = true;
+    h.season.round = 3;
+    h.SeasonCal.save(h.season);
+    h.full = false;
+    h.other(5);
+    const s = reload ? h.SeasonCal.load() : h.season;
+    assert.equal(h.SeasonCal.save(s).reason, "conflict");
+    h.store.retryFailed();   // what RETRY SAVE does next
+    assert.equal(h.round(), 5);
+  });
+}
+
+test("#16648 a retry refused again does not adopt another tab's bytes as its own", () => {
+  const h = seasonRig("season");
+  h.full = true;
+  h.season.round = 3;
+  h.SeasonCal.save(h.season);
+  h.other(5);
+  h.store.retryFailed();
+  h.full = false;
+  h.foreign(SEASON);
+  assert.equal(h.SeasonCal.save(h.season).reason, "conflict");
+  assert.equal(h.round(), 5);
+});
+
+for (const full of [false, true]) {
+  test(`#16648 a season restored from the backup copy still saves${full ? " when the restore itself met a full disk" : ""}`, async () => {
+    const h = seasonRig("gp", { mirrorRows: [{ k: SEASON, v: JSON.stringify(seasonAt(4)), lsOk: false, baseline: JSON.stringify(seasonAt(2)) }] });
+    h.full = full;
+    await h.store.mirror.ready;
+    h.full = false;
+    assert.equal(h.SeasonCal.save(h.season).reason, "conflict", "the season held from before the restore is older");
+    const s = h.SeasonCal.load();
+    assert.equal(s.round, 4);
+    h.SeasonCal.engage("season");
+    s.round = 5;
+    assert.equal(h.SeasonCal.save(s).durable, true);
+    assert.equal(h.round(), 5);
+  });
+}
+
+test("#16648 a season save that vanished from disk can be written again", () => {
+  const h = seasonRig("season");
+  h.disk.delete(SEASON);
+  h.season.round = 3;
+  assert.equal(h.SeasonCal.save(h.season).durable, true);
+  assert.equal(h.round(), 3);
+});
+
 function atFinale() {
   const rig = load({ disk: new Map([
     ["apex26.career.driver.0", JSON.stringify({ ...save(24, 100), deal: { salary: 0, bonusPt: 0, left: 1, years: 1 } })],
