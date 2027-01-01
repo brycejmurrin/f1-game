@@ -1293,7 +1293,7 @@ function bootBackupUi(options = {}) {
     setTimeout: () => 0, clearTimeout() {},
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} },
     ScrollFade: { refresh() {} },
-    Career, CareerBackup,
+    Career, CareerBackup, SaveFile: options.SaveFile,
     Teams: {
       byId(id) { return this.LIST.find((t) => t.id === id); },
       LIST: [{ id: "haas", name: "Haas", short: "HAA", tier: 4, engine: "Ferrari",
@@ -3266,6 +3266,29 @@ for (const flavour of ["driver", "myteam"]) {
       { flavour, i: 1 }).reason, "newer-version");
   });
 }
+
+test("#16298: a confirmed import whose only slot a newer build saved says to update", async () => {
+  const h = loadHarness(), ui = bootBackupUi(h);
+  await ui.selectBackup({ format: "apex26-career-backup-v1", slots: [
+    { flavour: "driver", i: 0, data: save({ v: h.SaveMigrate.CAREER_V, team: "newteam" }) }] }, "left");
+  await ui.clickImport("left");
+  assert.equal(ui.notices.at(-1), "NOTHING RESTORED — 1 SLOT SKIPPED; YOUR SAVES ARE UNCHANGED. UPDATE THE GAME TO LOAD WHAT A NEWER VERSION SAVED");
+  const g = loadHarness(), both = bootBackupUi(g);
+  await both.selectBackup({ format: "apex26-career-backup-v1", slots: [
+    { flavour: "driver", i: 0, data: save({ v: g.SaveMigrate.CAREER_V, team: "newteam" }) }, { flavour: "driver", i: 1, data: save({ money: 8 }) }] }, "left");
+  await both.clickImport("left");
+  assert.equal(both.notices.at(-1), "CAREER RESTORED — 1 SLOT SKIPPED. UPDATE THE GAME TO LOAD WHAT A NEWER VERSION SAVED");
+  const o = loadHarness(), other = bootBackupUi(o);
+  await other.selectBackup({ format: "apex26-career-backup-v1", slots: [
+    { flavour: "driver", i: 0, data: save({ v: o.SaveMigrate.CAREER_V, team: "newteam" }) }, { flavour: "myteam", i: 0, data: save({ flavour: "myteam", team: "custom" }) }] }, "right");
+  await other.clickImport("right");
+  assert.equal(other.notices.at(-1), "CAREER RESTORED. UPDATE THE GAME TO LOAD WHAT A NEWER VERSION SAVED", "the other mode's skipped career counts too");
+  const k = loadHarness(); fillSix(k); const rec = bootBackupUi({ ...k, SaveFile: vm.runInContext("SaveFile", k.ctx) });
+  await chooseRecovery(rec, { format: "apex26-recovery-v1", career: save({ v: k.SaveMigrate.CAREER_V, team: "newteam" }), season: { round: 2, pts: {} } });
+  rec.G.$("cr-left").querySelectorAll('[data-cr-act="recover"]')[1].onclick({ stopPropagation() {} });
+  for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+  assert.equal(rec.notices.at(-1), "CAREER RESTORED. UPDATE THE GAME TO LOAD WHAT A NEWER VERSION SAVED");
+});
 
 test("#16298: a refused import and a skipped recovery say to update the game", async () => {
   const h = loadHarness(); fillSix(h);

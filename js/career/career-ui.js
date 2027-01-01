@@ -246,9 +246,9 @@ function create(G) {
       pending.unconfirmed = pending.unconfirmed || result.durable === false || !!result.failed;
       const bad = (result.rejected || []).length;
       const nothing = bad && !(result.written || []).length && !(result.applied || []).length;
-      const restored = nothing ? "NOTHING RESTORED — " + bad + " SLOT" + (bad > 1 ? "S" : "") + " SKIPPED; YOUR SAVES ARE UNCHANGED" : (pending.unconfirmed
+      const restored = (nothing ? "NOTHING RESTORED — " + bad + " SLOT" + (bad > 1 ? "S" : "") + " SKIPPED; YOUR SAVES ARE UNCHANGED" : (pending.unconfirmed
         ? "RESTORED FOR THIS SESSION — SAVE NOT CONFIRMED; KEEP YOUR BACKUP"
-        : "CAREER RESTORED") + (bad ? ` — ${bad} SLOT${bad > 1 ? "S" : ""} SKIPPED` : "");
+        : "CAREER RESTORED") + (bad ? ` — ${bad} SLOT${bad > 1 ? "S" : ""} SKIPPED` : "")) + (pending.newer ? ". UPDATE THE GAME TO LOAD WHAT A NEWER VERSION SAVED" : "");
       if (result.needsConfirm && !otherConfirmed) {
         pendingImport = pending;
         armedImport = `${focusFlavour}:other`;
@@ -435,7 +435,7 @@ function create(G) {
             return;
           }
           pendingImport = { envelope: v.envelope || obj, focusFlavour: flavour, rawText: text, filename, revisions: expectedRevisions(),
-            recovery, skippedRows, seasonRevision: recovery && GameStore.store.keyRevision ? GameStore.store.keyRevision("season") : null };
+            recovery, skippedRows, newer: [...skippedRows, ...(v.rejected || [])].some((r) => r.reason === "newer-version"), seasonRevision: recovery && GameStore.store.keyRevision ? GameStore.store.keyRevision("season") : null };
           armedImport = id;
           if (slot != null) recoverOpen[flavour] = true;   // the staged slot's chip reads HIDE RECOVER, and CANCEL keeps its row
           build();

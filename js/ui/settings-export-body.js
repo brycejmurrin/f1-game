@@ -990,16 +990,15 @@ function create(G) {
           ? " Preferences are saved and apply after a reload; retry to save the rest."
           : r.failed && reloadNeeded ? " Reload to use saved changes, or retry to save the rest." : ""), r.applied > 0 && (!r.failed || reloadNeeded));
         // A career stop on a changed slot is no storage fault (#11464 U2).
-        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : r.reason === "conflict" ? "DESTINATION CHANGED" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
-        if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
+        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : r.reason === "conflict" ? "DESTINATION CHANGED" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}${SaveFileUI.updateHint(r.rows)}`, prefsLanded ? 6000 : 3200); return; }
+        const skips = r.skipped ? `${r.skipped} SKIPPED${SaveFileUI.updateHint(r.rows)}` : "";
+        if (!r.applied) { flash(b, label, `NO CHANGES${skips && " — " + skips}`, SaveFileUI.updateHint(r.rows) ? 3200 : 2200); return; }
         if (settingsFile && !reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
-        // A reload is the honest way to apply this: half these values are read
-        // once at boot (the backend pick, the grid, every tuner's first
-        // paint), so re-reading them without one would leave the page showing
-        // a mix of old and new.
-        b.textContent = `${label} — ${r.applied} APPLIED${r.skipped ? `, ${r.skipped} SKIPPED` : ""}${r.droppedLiveries ? `, ${r.droppedLiveries} LIVERIES SKIPPED` : ""}, RELOADING…`;
+        // A reload is the honest way to apply this: half these values are read once at boot (the backend pick,
+        // the grid, every tuner's first paint), so without one the page would show a mix of old and new.
+        b.textContent = `${label} — ${r.applied} APPLIED${skips && ", " + skips}${r.droppedLiveries ? `, ${r.droppedLiveries} LIVERIES SKIPPED` : ""}, RELOADING…`;
         reloading = true; SaveFileUI.setBusy(b, true);
-        setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);
+        setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, SaveFileUI.updateHint(r.rows) ? 3200 : 600);   // time to read it
       };
       pick((obj, why) => {
         // Over the size cap is its own reason: "NOT A JSON FILE" for a 2 MB .json misled (#5743 S5).

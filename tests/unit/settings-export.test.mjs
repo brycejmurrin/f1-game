@@ -3596,6 +3596,23 @@ test("#16298 LOAD FILE: what a newer build saved is refused in plain words that 
   const c = bootImportUI();
   assert.equal((await loadFileReview(c, { format: "apex26-save", v: 99, sections: {} })).textContent, "CHOOSE BACKUP FILE — UPDATE THE GAME FIRST");
 });
+test("#16298 LOAD CAREER FILE and LOAD FILE: a skipped newer career says to update, alone or beside one that loads", async () => {
+  const load = async (careers) => {
+    const b = bootImportUI({ careerLazy: true }), button = b.dom.byId("pm-career-load");
+    pickerFile(b, button, { text: () => Promise.resolve(JSON.stringify({ format: b.SettingsExport.CAREER_FORMAT, careers })) });
+    for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+    const seen = button.textContent;
+    b.flushReloads(); assert.equal(b.reloads(), 0, "the message outlives the usual 600 ms reload");
+    b.flushTimers(); assert.equal(b.reloads(), seen.includes("APPLIED") ? 1 : 0);
+    return [seen, b.disk.has("apex26.career.driver.1")];
+  };
+  const newer = { ...CAREER_SAVE, v: bootImportUI({ careerLazy: true }).careerVersion, team: "newteam" };
+  assert.deepEqual(await load({ "career.driver.1": newer }), ["LOAD CAREER FILE — NO CHANGES — 1 SKIPPED; UPDATE THE GAME TO LOAD IT", false]);
+  assert.deepEqual(await load({ "career.driver.1": newer, "career.driver.2": CAREER_SAVE }),
+    ["LOAD CAREER FILE — 1 APPLIED, 1 SKIPPED; UPDATE THE GAME TO LOAD IT, RELOADING…", false]);
+  const whole = await loadFileReview(bootImportUI(), { format: "apex26-save", v: 1, sections: { career: { v: 99, data: {} } } });
+  assert.equal(whole.textContent, "CHOOSE BACKUP FILE — NOTHING TO LOAD — 1 SKIPPED; UPDATE THE GAME TO LOAD IT");
+});
 test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recovery file goes to RECOVER SLOT", async () => {
   const b = bootImportUI();
   const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: {

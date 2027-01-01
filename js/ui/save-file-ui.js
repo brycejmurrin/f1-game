@@ -15,6 +15,9 @@ const LABEL = "CHOOSE BACKUP FILE";
 const setBusy = (b, on) => { if (on) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled"); };
 const isBusy = (b) => b.getAttribute("aria-disabled") === "true";
 
+// Said after a skip count when a newer build saved one of the skipped rows (#16298).
+const updateHint = (rows) => ((rows || []).some((r) => r.reason === "newer-version") ? "; UPDATE THE GAME TO LOAD IT" : "");
+
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons and LOAD FILE's career section await
 // it so poisonedCareerMoney never runs without its gate.
 function careerReady() {
@@ -140,7 +143,7 @@ function button(ui, cancel) {
       if (!rd.ok) { flash(b, label, rd.reason === "newer-version" ? "UPDATE THE GAME FIRST" : String(rd.reason).replace(/-/g, " ").toUpperCase(), 2600); return; }
       const pv = SaveFile.preview(rd);
       if (pv.door) { flash(b, label, pv.door === "recovery" ? "USE RECOVER SLOT IN CAREER MODES" : "USE RESTORE SAVES IN CAREER MODES", 3200); return; }
-      if (!pv.sections.length) { flash(b, label, "NOTHING TO LOAD" + (pv.skipped.length ? ` — ${pv.skipped.length} SKIPPED` : ""), 2600); return; }
+      if (!pv.sections.length) { flash(b, label, "NOTHING TO LOAD" + (pv.skipped.length ? ` — ${pv.skipped.length} SKIPPED${updateHint(pv.skipped)}` : ""), 2600); return; }
       review(rd, pv, filename);
     }, SaveFile.MAX_BYTES);
     ui.tick();
@@ -204,5 +207,5 @@ function saveButton(ui) {
   return [box, b];
 }
 
-return Object.freeze({ button, saveButton, careerReady, restoreRunner, reloadWarning, setBusy, isBusy, LABEL, SAVE_LABEL });
+return Object.freeze({ button, saveButton, careerReady, restoreRunner, reloadWarning, setBusy, isBusy, updateHint, LABEL, SAVE_LABEL });
 })();
