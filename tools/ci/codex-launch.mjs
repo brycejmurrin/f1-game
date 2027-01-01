@@ -19,7 +19,8 @@
 // retire requires evidence, also after a start that provably failed: that releases the claim, never the ledger slot.
 // Every orchestrator step needs the newest Codex seat on #8679 to be the caller's: a newer seat or a HANDBACK fences it.
 // Once the draft PR is open, `codex-admission.mjs move --to done --pr <n>` frees the slot; verify still passes after it.
-// reserve and deliver also refuse an issue whose `dependsOn:` names an open issue or PR, or that an open batch lists.
+// reserve and deliver also refuse an issue whose `dependsOn:` names an open issue or PR, or that an open batch lists,
+// and a batch issue with a member that an open PR names.
 // Never repeat an uncertain create or delivery.
 // `--status` lists through the gateway and prints one line per task; with `--issue <n>` it maps that issue's live
 // `codex:<task>` claims to their task status.
@@ -36,7 +37,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { REPO, DEPLOY } from "./github-api.mjs";
-import { LAUNCH_SKIP, batchHolders, dependsOnIn, laneReserved, openDeps } from "./ready-sweep.mjs";
+import { LAUNCH_SKIP, batchHolders, dependsOnIn, laneReserved, openDeps, prLinks, takenBy } from "./ready-sweep.mjs";
 import { claimState, pendingLaunch, refsIssue } from "./open-pr.mjs";
 import { admitArg } from "./brief.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
@@ -138,6 +139,8 @@ export function launchRefusal({ admit, issue, comments = [], prs = [], open = []
   if (lanes.length !== 1 || lanes[0] !== "lane:codex") return `codex-launch refused: #${n} must carry \`lane:codex\` and no other lane`;
   const pr = prs.find((p) => refsIssue(p.body, n));
   if (pr) return `codex-launch refused: open PR #${pr.number} already names #${n}`;
+  const taken = takenBy(issue, prLinks(prs));
+  if (taken) return `codex-launch refused: open PR #${taken.pr} already names #${taken.issue}${taken.issue === Number(n) ? "" : `, a member of batch #${n}`}`;
   const { blocking } = claimState(comments, n);
   if (blocking) return `codex-launch refused: #${n} has a live claim by ${blocking.owner}${blocking.url ? ` (${blocking.url})` : ""}`;
   const numbers = new Set(open.map((i) => Number(i.number)));
@@ -217,6 +220,14 @@ const readOpen = (gh) => getAll((p) => {
   if (!Array.isArray(json)) throw new StepError("read open issues returned no list");
   return { json };
 }, OPEN);
+/** readOpen plus each `dependsOn:` number of `issue` that the list lacks and that does not read as closed: a short page
+ *  looks like the last one, and a dependency is usually older than the issue that names it (#16557). */
+const readOpenFor = (gh, issue) => {
+  const open = readOpen(gh), listed = new Set(open.map((i) => Number(i.number)));
+  for (const d of dependsOnIn(issue?.body).filter((x) => !listed.has(x)))
+    if (gh(calls.issue(d), `read dependency #${d}`)?.state !== "closed") open.push({ number: d });
+  return open;
+};
 
 const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const check = (ok, message) => { if (!ok) throw new StepError(message); };
@@ -368,7 +379,7 @@ function session(repo, issue, launch, runtime, gh, log) {
       return;
     }
     const target = gh(calls.issue(issue), "read issue");
-    const why = launchRefusal({ admit: 1, issue: target, prs: asRows(gh(calls.prs(), "read open PRs")), open: readOpen(gh) });
+    const why = launchRefusal({ admit: 1, issue: target, prs: asRows(gh(calls.prs(), "read open PRs")), open: readOpenFor(gh, target) });
     check(!why && target.number === issue, why || "issue mismatch");
     const brief = v["--brief-file"] ? read(v["--brief-file"]).trim() : defaultBrief(target);
     check(brief, "empty brief");
@@ -502,7 +513,7 @@ export function main(argv, { repo = ledgerRepo(), env = process.env, run = spawn
     const issue = gh(calls.issue(n), `read #${n}`);
     const comments = gh(calls.comments(n), `read #${n} comments`) || [];
     const prs = gh(calls.prs(), "read open PRs") || [];
-    const why = launchRefusal({ admit, issue, comments: asRows(comments), prs: asRows(prs), open: readOpen(gh) });
+    const why = launchRefusal({ admit, issue, comments: asRows(comments), prs: asRows(prs), open: readOpenFor(gh, issue) });
     if (why) { log(why); return 1; }
     check(issue.number === Number(n), "issue mismatch");
 
