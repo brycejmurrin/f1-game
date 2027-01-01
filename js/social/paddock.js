@@ -13,8 +13,8 @@ const Paddock = (function () {
   const MEDAL_TO = Object.freeze({ gold: "g", silver: "s", bronze: "b", platinum: "p" });
   const MEDAL_FROM = Object.freeze({ g: "gold", s: "silver", b: "bronze", p: "platinum" });
 
-  // C0/C1, zero-width and bidi format chars — aligned with js/data/teams.js + ZWSP (#16310).
-  const CTRL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+  // C0/C1 and bidi format chars; ZWSP/ZWNJ but not U+200D ZWJ (emoji joiner). #16310
+  const CTRL = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
   function cleanName(text) {
     const s = String(text || "").replace(CTRL, "").replace(/\s+/g, " ").trim();
     return Array.from(s).slice(0, MAX_NAME).join("");
@@ -79,7 +79,13 @@ const Paddock = (function () {
   function normalizeLeague(row, id, fallbackName) {
     if (!row || typeof row !== "object" || Array.isArray(row)) row = {};
     const name = cleanName(row.name || fallbackName || id);
-    const members = row.members && typeof row.members === "object" && !Array.isArray(row.members) ? row.members : {};
+    const membersRaw = row.members && typeof row.members === "object" && !Array.isArray(row.members) ? row.members : {};
+    const members = {};
+    for (const key of Object.keys(membersRaw)) {
+      const m = membersRaw[key];
+      members[key] = m && typeof m === "object" && !Array.isArray(m)
+        ? Object.assign({}, m, { name: cleanName(m.name || key) }) : m;
+    }
     const posts = row.posts && typeof row.posts === "object" && !Array.isArray(row.posts) ? row.posts : {};
     const selfId = typeof row.selfId === "string" ? row.selfId : null;
     const selfName = cleanName(row.selfName || "");
@@ -280,8 +286,9 @@ const Paddock = (function () {
 
   function activeLeague(store) {
     const root = read(store);
-    if (!root.active || !root.leagues[root.active]) return null;
-    return root.leagues[root.active];
+    const id = root.active;
+    if (!id || !root.leagues[id]) return null;
+    return normalizeLeague(root.leagues[id], id);
   }
 
   function buildDailyResult(store, G, ghost) {

@@ -325,7 +325,7 @@ test("fromGhost alone draws one trace; a broken lap yields no chart", () => {
 });
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
-const CTRL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+const CTRL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
 test("text strips control and bidi characters from card copy (#16310)", () => {
   const data = load();
