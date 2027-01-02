@@ -116,7 +116,7 @@ const retrySave = () => {
   const pending = store.writeFailed?.();
   if (typeof Ghost !== "undefined") Ghost.flush();
   if (typeof InputGhost !== "undefined") InputGhost.flush();
-  // Retry the remaining failures after career, season and ghosts have saved their current state.
+  if (pending) SeasonCal.writeConflict();   // in a career too: drops a refused season older than another tab's
   const rest = store.retryFailed();
   if (pending || rest.retried) saves.push(rest);
   // Without a pending save, probe whether storage is writable again.

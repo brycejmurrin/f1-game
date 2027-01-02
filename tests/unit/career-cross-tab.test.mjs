@@ -1683,6 +1683,60 @@ for (const full of [false, true]) {
   });
 }
 
+// #16656 m1: the real retrySave, pressed inside a career, where SeasonCal.save is skipped.
+function pressRetrySave(h) {
+  const src = readFileSync(join(ROOT, "js/ui/select-screen.js"), "utf8");
+  const from = src.indexOf("const retrySave = () => {"), to = src.indexOf("let recoveryExporting");
+  assert.ok(from > 0 && to > from, "retrySave moved: repoint this cut");
+  const said = [];
+  Object.assign(h.ctx, { __G: { season: h.season, announce: (t) => said.push(t) }, __said: said });
+  vm.runInContext(`{ const G = __G, { store } = GameStore;
+    const hideSaveWarning = () => {}, showSaveWarning = (r) => __said.push("warn " + r);
+    ${src.slice(from, to)}
+    retrySave(); }`, h.ctx, { filename: absSrc("js/ui/select-screen.js") });
+  return said;
+}
+function refusedThenCareer({ reload = false, refusals = 0 } = {}) {
+  const h = seasonRig("season");
+  h.full = true;
+  h.season.round = 3;
+  assert.equal(h.SeasonCal.save(h.season).durable, false);
+  if (reload) h.season = h.SeasonCal.load();   // the title menu reads it again on the way
+  h.SeasonCal.engage("career");
+  h.Career.start({ teamId: "haas", flavour: "driver", slot: 0 });
+  h.Career.engage(true);
+  assert.equal(h.Career.inCareer(), true);
+  for (let i = 0; i < refusals; i++) pressRetrySave(h);
+  return h;
+}
+for (const reload of [false, true]) for (const refusals of [0, 2]) {
+  const how = `${reload ? ", season read again" : ""}${refusals ? ", after retries a full disk refused" : ""}`;
+  for (const event of [false, true]) {
+    test(`#16656 RETRY SAVE in a career keeps another tab's newer season (event ${event ? "arrived" : "pending"}${how})`, () => {
+      const h = refusedThenCareer({ reload, refusals });
+      h.full = false;
+      h.other(5);
+      if (event) h.foreign(SEASON);
+      pressRetrySave(h);
+      assert.equal(h.round(), 5);
+      assert.equal(h.store.writeFailed(), null, "nothing older is left to retry");
+      assert.equal(h.SeasonCal.conflicted(), false, "the career can still keep its qualifying order");
+      assert.equal(h.SeasonCal.load().round, 5);
+    });
+  }
+  test(`#16656 RETRY SAVE in a career lands the refused season when no other tab saved${how}`, () => {
+    const h = refusedThenCareer({ reload, refusals });
+    h.full = false;
+    assert.deepEqual(pressRetrySave(h), ["SAVE RESTORED"]);
+    assert.equal(h.round(), 3);
+    h.SeasonCal.engage("season");
+    const s = h.SeasonCal.load();
+    s.round = 4;
+    assert.equal(h.SeasonCal.save(s).durable, true);
+    assert.equal(h.round(), 4);
+  });
+}
+
 test("#16648 a season save that vanished from disk can be written again", () => {
   const h = seasonRig("season");
   h.disk.delete(SEASON);
