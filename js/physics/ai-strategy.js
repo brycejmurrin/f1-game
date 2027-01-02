@@ -118,11 +118,18 @@ const AiStrategy = (function () {
   // The dependency is circular — the fuel aboard a stint depends on where the
   // stint falls, which depends on the split — so it is solved by iterating. It
   // converges in two passes at these sizes; three is cheap and leaves margin.
-  function splitStints(laps, lives, fuelWear) {
+  // `ran`, when given, is the laps the FIRST set has already done (a rival's re-cut, #16674): the whole stint is
+  // shared, run and to come, so a re-cut on a set wearing as planned lands on the same stop lap.
+  function splitStints(laps, lives, fuelWear, ran, tank = 1) {
     // Never more stints than laps: every stint floors at 1 lap, so [l,l,l] over
     // 2 laps summed to 3 (hunt H10). Trailing stints are dropped.
     if (lives.length > laps) lives = lives.slice(0, Math.max(1, Math.floor(laps)));
-    const share = (v) => {
+    const share = (v, head) => {
+      if (head > 0 && v.length > 1) {
+        const whole = (laps + head) * v[0] / (v.reduce((a, x) => a + x, 0) || 1);
+        const first = clamp(Math.round(whole - head), 1, laps - (v.length - 1));
+        return [first].concat(splitStints(laps - first, v.slice(1)));
+      }
       const total = v.reduce((a, x) => a + x, 0) || 1;
       const out = v.map((x) => Math.max(1, Math.round(laps * x / total)));
       let drift = out.reduce((a, x) => a + x, 0) - laps;
@@ -137,12 +144,12 @@ const AiStrategy = (function () {
       if (drift < 0) out[out.length - 1] -= drift;
       return out;
     };
-    let out = share(lives);
+    let out = share(lives, ran);
     if (fuelWear > 0 && lives.length > 1) {
       for (let pass = 0; pass < 3; pass++) {
         let done = 0;
         const eff = lives.map((v, i) => {
-          const fuel = 1 - (done + out[i] / 2) / laps;   // mean fuel across THIS stint
+          const fuel = tank * (1 - (done + out[i] / 2) / laps);   // mean fuel across THIS stint
           done += out[i];
           // DIVIDED, matching stintPlan's cost below and the sim itself: fuel
           // multiplies tyre LOAD by (1 + FUEL_LOAD·fuel), so the life a set has
@@ -151,7 +158,7 @@ const AiStrategy = (function () {
           // so the form has to match or the lap numbers drift from the cost.
           return Math.max(0.5, v / (1 + fuelWear * fuel));
         });
-        out = share(eff);
+        out = share(eff, ran / (1 + fuelWear * tank * (1 - out[0] / 2 / laps)));
       }
     }
     return out;
@@ -196,6 +203,11 @@ const AiStrategy = (function () {
     // no stop on the last). The pin is stored per circuit, not per distance, so
     // a 2-stop pin met a 2-lap sprint leg and made a zero-length stint: "BOX L0".
     let pinStops = ctx.stops != null && ctx.stops >= 0 ? Math.min(MAX_STOPS, ctx.stops | 0, Math.max(0, laps - 1)) : null;
+    // `firstRan` (a rival's re-cut, #16674): the laps that set has done, at the rate `firstLife` is priced at. Without
+    // it a worn set is priced as a fresh one with a short life, and each re-cut puts the stop later. The player's
+    // reference plan never passes it.
+    const ran = ctx.firstLife > 0 && ctx.firstRan > 0 ? ctx.firstRan : 0;
+    const tank = ran > 0 && ctx.tank > 0 ? Math.min(1, ctx.tank) : 1;   // …and the fuel still aboard, 1 on the grid
     let pinStart = ctx.start && TYRE[ctx.start] ? ctx.start : null;
     // TWO DRY SPECIFICATIONS (FIA Sporting Regulations B6.3.6): a dry race
     // must use at least two different compounds. `used` is what a mid-race
@@ -216,13 +228,15 @@ const AiStrategy = (function () {
       // (measured: 2 low rolls of 21 planned hard-hard with a stop after lap 1).
       if (stops > 0 && laps <= ONE_SET_LAPS && pinStops == null && !pinStart && !(ctx.firstLife > 0)) return;
       const lives = seq.map((cls, i) => (i === 0 && ctx.firstLife > 0 ? ctx.firstLife : lifeLaps(cls)));
-      const stints = splitStints(laps, lives, FUEL_WEAR);
+      if (ran > 0) lives[0] += ran;   // the set's whole life: what is left, plus what is run
+      const stints = splitStints(laps, lives, FUEL_WEAR, ran, tank);
       let cost = stops * pitLossLaps + stops * bias;
       let done = 0;
       for (let i = 0; i < seq.length; i++) {
         const t = TYRE[seq[i]] || TYRE.medium;
         // Mean fuel aboard across THIS stint, 1 on the grid to 0 at the flag.
-        const fuel = 1 - (done + stints[i] / 2) / laps;
+        const fuel = tank * (1 - (done + stints[i] / 2) / laps);
+        const mul = 1 + FUEL_WEAR * fuel, head = i === 0 && ran > 0 ? ran / mul : 0;
         cost += -(t.off + (taste[seq[i]] || 0)) * stints[i]
               // DIVIDED, NOT SUBTRACTED. The sim raises tyre LOAD by
               // (1 + FUEL_LOAD·fuel) — js/physics/tyre-model.js, where
@@ -234,7 +248,10 @@ const AiStrategy = (function () {
               // splitStints above): 381 plans move, the first stint runs LONGER
               // in 326 and shorter in 46, and the stop COUNT is a wash.
               // Same constant on both sides; now the same FORM.
-              + degCost(stints[i], lives[i] / (1 + FUEL_WEAR * fuel));
+              // A set part run is charged for the drop it already carries (#16674): the whole stint less what is run.
+              // Never less than the laps left alone cost, or a run past the set's life would come out cheaper.
+              + (head > 0 ? Math.max(degCost(head + stints[i], lives[i] / mul) - degCost(head, lives[i] / mul),
+                degCost(stints[i], lives[i] / mul - head)) : degCost(stints[i], lives[i] / mul));
         done += stints[i];
       }
       if (!best || cost < best.cost) best = { cost, seq: seq.slice(), stints: stints.slice(), stops, lives: lives.slice() };
@@ -272,7 +289,7 @@ const AiStrategy = (function () {
     // cars over 100 % wear before their stop); and a -1 shift is not "always
     // safe" — it lengthens the NEXT stint, and the early third finished on
     // 1.17-1.25 wear. A shift stands only while the stint it lengthens fits.
-    const effLife = (i, from, len) => best.lives[i] / (1 + FUEL_WEAR * (1 - (from + len / 2) / laps));
+    const effLife = (i, from, len) => (best.lives[i] - (i === 0 ? ran : 0)) / (1 + FUEL_WEAR * tank * (1 - (from + len / 2) / laps));
     const minStint = Math.max(1, Math.min(MIN_STINT, Math.floor(laps / Math.max(1, stints.length))));
     for (let i = 0; i < stints.length - 1; i++) {
       acc += best.stints[i];

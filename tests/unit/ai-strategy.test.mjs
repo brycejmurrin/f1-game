@@ -653,3 +653,26 @@ test("one reach rule each: pitNow fires caution/cover/undercut exactly where cau
 test("#12618 stintPlan has no flat-life fallback: lifeLaps is required", () => {
   assert.throws(() => A.stintPlan({ laps: 10, pitLossLaps: 0.2, roll: 0.5 }), /lifeLaps/);
 });
+
+test("#16674: a re-cut that counts the laps on the set lands on the lap the grid plan had", () => {
+  const LAPS = 53, lives = lifeFor(LAPS);
+  const grid = A.stintPlan({ laps: LAPS, lifeLaps: lives, pitLossLaps: 0.25, roll: 0.5, twoCompound: true });
+  assert.equal(grid.stops, 1, "a one-stop plan");
+  const stop = grid.lapsAt[0], life = lives(grid.seq[0]);
+  for (let done = 4; done < stop; done += 4) {
+    // The wear so far, in laps at the plan's own rate, with the fuel the set has carried.
+    const ran = done * (1 + A.STRAT.FUEL_WEAR * (1 - done / 2 / LAPS));
+    const again = A.stintPlan({ laps: LAPS - done, lifeLaps: lives, pitLossLaps: 0.25, roll: 0.5, twoCompound: true,
+      start: grid.seq[0], firstLife: life - ran, firstRan: ran, tank: (LAPS - done) / LAPS });
+    assert.equal(again.stops, 1);
+    assert.ok(Math.abs(done + again.lapsAt[0] - stop) <= 1, `re-cut after ${done} laps: L${done + again.lapsAt[0]}, grid L${stop}`);
+  }
+});
+
+test("#16674: a set that has run laps never makes a longer run on it cheaper", () => {
+  const LAPS = 20, lives = lifeFor(50);
+  const cost = (firstLife, firstRan) => A.stintPlan({ laps: LAPS, lifeLaps: lives, pitLossLaps: 0.25, roll: 0.5, start: "medium", stops: 0, firstLife, firstRan }).cost;
+  for (const left of [3, 10, 19, 20, 30]) for (const ran of [2, 10, 30]) {
+    assert.ok(cost(left, ran) >= cost(left, 0) - 1e-9, `${left} laps left, ${ran} done`);
+  }
+});

@@ -165,7 +165,7 @@ test("an alert wall acts on a two-lap move, a slow wall waits for three", () => 
 // R32. Red when AiStrategy's REPLAN_GAP is 0.
 test("an AI that has just re-cut its plan holds it for four laps", () => {
   const c = recutCar(1);
-  assert.equal(recut(c, 0.3), true, "lap 9: an easy set, the stop goes later");
+  assert.equal(recut(c, 0.2), true, "lap 9: an easy set, the stop goes later");
   const held = c.pitPlan.lapsAt.join();
   for (const lap of [10, 11, 12]) {
     c.lap = lap;
