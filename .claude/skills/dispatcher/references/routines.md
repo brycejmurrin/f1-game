@@ -93,7 +93,7 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    `→` says (a NONE is a session launch, never the `-pass` agent; an idle shepherd is woken or replaced by its page §Health, not by the line) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
    launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
-   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; archive a
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; when one reports a hook or classifier refusal (Hand-off `next:` or a digested NOTIF), the refusal is final for that worker and for you: tell Bryce the session's name and the exact text to type there; never ask in your own chat; never say or imply another agent may repeat or pass the refused action; only his own words in that session lift it. Archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. Read every open PR's line (CI, gate, conflict, owner, lease) in `artifacts/logs/orch-cycle/prboard.log`; act
@@ -266,11 +266,9 @@ D-081. Pass that one list to the subagent; never call `archive_session` yourself
    `node tools/ci/orch-launch.mjs digest <those files>` and returns that output verbatim plus the saved page paths,
    nothing else. A notification it digests is delivered: the `NOTIF <source> <ref> <kind> — <text>` line is the
    orchestrator's whole copy; read one body in full only by opening its `notif-<k>.txt` for a line you act on.
-3. **The orchestrator** acts on the lines: a `LAUNCHED #<n> <session>` goes on the task list; a `REFUSED #<n>` from
-   prep is final for you and that worker — tell Bryce the refused session's name and the exact text to type there,
-   never ask in your own chat, and never say or imply another agent may repeat or pass the refused action; only his
-   own words in that session lift it. Any other `REFUSED` or `*-UNREAD` line is a failed act (re-read before retry).
-   `<k> remaining` above 0 is one more drain. After a worker finishes here, run **Fill free places** (FULL step 4).
+3. **The orchestrator** acts on the lines: a `LAUNCHED #<n> <session>` goes on the task list, a `REFUSED` or
+   `*-UNREAD` line is a failed act (re-read the issue or session before any retry), `<k> remaining` above 0 is one
+   more drain. After a worker finishes here, run **Fill free places** (FULL step 4).
    Pass the saved `sessions-<k>.json` paths to `pr-board`, `child-health` and `orch-restore` as `--sessions`.
 
 A wake that carries one notification inline (a PR event, a child-session event) is already in context: act on it and
