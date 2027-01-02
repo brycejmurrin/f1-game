@@ -249,8 +249,10 @@ const DataTelemetryPlayer = (function () {
           card.appendChild(w); return [v];
         }
         const row = el("div", "dh-gvalrow");
-        const v1 = el("span", "dh-gval", "—"); v1.style.color = cssColor(view.colP);
-        const v2 = el("span", "dh-gval dh-gval2", "—"); v2.style.color = cssColor(view.colC);
+        const v1 = el("span", "dh-gval", "—");
+        v1.style.setProperty("--lane-color", cssColor(view.colP));
+        const v2 = el("span", "dh-gval dh-gval2", "—");
+        v2.style.setProperty("--lane-color", cssColor(view.colC));
         row.appendChild(v1); row.appendChild(v2);
         w.appendChild(row); card.appendChild(w); return [v1, v2];
       }
