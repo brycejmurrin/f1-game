@@ -175,13 +175,13 @@ test("the mirror's wheel material is the main pass's, night term included", () =
 });
 
 // ONE stamp helper (CarDraw.carVisual) keys every car in BOTH places: makeCars
-// (the player and MY TEAM's hire on getTeamParts, a career rival on its shelf)
+// (the player and MY TEAM's hire on raceParts: getTeamParts, or the factory car a friend race gives an over-budget one; a career rival on its shelf)
 // and the menu prep's field, with the same `own` rule. The helper's behaviour
 // is in car-presentation-vm.test.mjs; makeCars lives in game.js.
 test("makeCars and the menu prep stamp cars through the one carVisual helper", () => {
   const cd = read("js/car/car-draw.js"), game = read("js/game.js");
   const prep = cd.slice(cd.indexOf("async function prepareMenuCarAssets("), cd.indexOf("function drawCarDecals("));
-  assert.match(game, /\.\.\.CarDraw\.carVisual\(team, d\.num, isP \|\| mate \|\| RealRace\.isWatch\(\), getTeamParts\),/, "makeCars stamps through the shared helper");
+  assert.match(game, /\.\.\.CarDraw\.carVisual\(team, d\.num, isP \|\| mate \|\| RealRace\.isWatch\(\), raceParts\),/, "makeCars stamps through the shared helper");
   assert.match(prep, /carVisual\(team, d\.num, ti === teamPick && \(isPlayer \|\| !!team\.custom\), G\.getTeamParts\)/, "…and so does the menu prep");
   assert.match(game, /const mate = !isP && ti === teamIdx && !!team\.custom;/, "the prep's own rule is makeCars' mate rule");
   const stampExpr = 'Parts.CATALOG.map((cat) => setup[cat.id] || "").join(",")';

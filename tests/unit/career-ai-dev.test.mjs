@@ -259,7 +259,7 @@ function makeCarsBoot() {
     var seasonDriverId=(t,i)=>t+':'+i;
     var flow='career';   // makeCars' season seat move (#5877) runs in flow 'season' only
     var daily={isActive:()=>false},SetupTune={mods:()=>null,balance:()=>0,aero:()=>undefined};
-    var getTeamParts=id=>saved||Parts.getFactorySetup(Teams.LIST.find(t=>t.id===id));
+    var getTeamParts=id=>saved||Parts.getFactorySetup(Teams.LIST.find(t=>t.id===id)),raceParts=getTeamParts;   // no friend race here
     var modsFor=(t,s)=>Parts.getMods(s,t),tyreBaseModsFor=modsFor;
     var buildPace=DriverRatings.buildPace,RealRace={isWatch:()=>false},CarDraw={carVisual:()=>({})},driverSkill=()=>({skill:1});
   `, ctx);

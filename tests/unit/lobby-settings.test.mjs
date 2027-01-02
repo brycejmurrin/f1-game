@@ -244,6 +244,8 @@ const CONNECTED_USES = {
 const code = (src) => src.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").replace(/\s\/\/\s.*$/gm, "");
 const asks = (src) => (code(src).match(ASKS_CONNECTED) || []).length;
 
+// What these two guards do NOT see: a setting with another name than `set race*` or an rs-* row; a rule outside js/,
+// js/race and js/physics; a renamed `active`; one use swapped for another in the same file (the count is equal).
 test("a new race rule reads the agreed race, not 'is my friend connected?' (#16672)", () => {
   const found = {};
   for (const d of ["", "race/", "physics/"]) for (const f of fs.readdirSync(path.join(ROOT, "js", d))) {   // "" is the entry script alone
