@@ -278,7 +278,7 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
 /**
  * Launch admission (transcript review 2026-12-03 item 2, PR #8502: waves at 19:36–23:02Z merged 4 of 25 while the
  * queue held 18–28 at 5.4 merges/h): admit = clamp(round(2 h × R) − landQ − activeDrafts, 0, 5), where R is
- * mergeRate, landQ the ready+land PRs (not one waitsOnBryce, #16210: it holds no merge slot; `waiting` lists those) and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
+ * mergeRate, landQ the ready+land PRs (not a `train/` branch, whose cars are already counted, #16727; not one waitsOnBryce, #16210: it holds no merge slot; `waiting` lists those) and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
  * or another PR, so it holds no merge slot) and not quietDraft (#16210: nobody works on it; `skipped` lists those by
  * number). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
  * with no merges in 6 h can restart. `boardRead` false (pr-board.json missing or unreadable) gives admit null, printed

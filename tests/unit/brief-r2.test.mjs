@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned, ownedTests,
   carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE, handoverList, HANDOVER_FILE, GUARD_LINE, sharedPaths } from "../../tools/ci/brief.mjs";
+import { parseLaunch } from "../../tools/ci/orch-launch.mjs";
 import { parseSentinelBlock } from "../../tools/ci/pr-line.mjs";
 
 const SPEC = {
@@ -213,7 +214,7 @@ test("#16727 m2: render warns once, naming the shared paths and the draft PR or 
     batches: [{ number: 16707, body: `Files (OWNED): \`${B}\`, \`${D}z.md\`.` }, { number: 9001, body: `Files (OWNED): \`${A}\`.` }],
   });
   assert.equal(r.rc, 0, r.text);
-  assert.deepEqual(r.shared, [`warning: OWNED files shared with work in flight: PR #16706 (${A}); issue #16707 (${B}); the later PR to land syncs`]);
+  assert.deepEqual(r.shared, [`warning: shared OWNED files: also in PR #16706, issue #16707 — PR #16706 (${A}); issue #16707 (${B})`]);
   assert.equal(splitLaunch(r.text).launch.startsWith("LAUNCH:"), true, "the brief still prints");
   assert.deepEqual(launchWith({ pulls: [draft(16706)], files: { 16706: [A] }, flags: ["--no-dup"] }).shared, [], "--no-dup skips it");
 });
@@ -229,11 +230,15 @@ test("#16727 m2: only fragment directories in common, or nothing, prints no warn
 test("#16727 m2: a failed read says unread, keeps what was found, and never refuses the launch", () => {
   const r = launchWith({ pulls: [draft(16706), draft(16708)], files: { 16706: [A], 16708: new Error("HTTP 502") }, batches: new Error("HTTP 403") });
   assert.equal(r.rc, 0, r.text);
-  const claims = "claimed batches: issues?labels=batch,claimed&state=open&per_page=100&page=1: HTTP 403";
-  assert.deepEqual(r.shared, [`warning: OWNED files shared with work in flight: PR #16706 (${A}); the later PR to land syncs; shared files unread (PR #16708 files: pulls/16708/files?per_page=100&page=1: HTTP 502; ${claims})`]);
+  const claims = "claimed batches (issues?labels=batch,claimed&state=open&per_page=100&page=1: HTTP 403)";
+  assert.deepEqual(r.shared, [`warning: shared OWNED files: unread PR #16708 files, claimed batches; also in PR #16706 — PR #16706 (${A}); PR #16708 files (pulls/16708/files?per_page=100&page=1: HTTP 502); ${claims}`]);
+  const many = Array.from({ length: 9 }, (_, i) => `${CI}a-long-enough-file-name-${i}.mjs`);
+  const long = launchWith({ owned: many, pulls: [draft(16706), draft(16708)], files: { 16706: many, 16708: many }, batches: new Error("HTTP 403") });
+  const kept = parseLaunch(long.text).notes.find((n) => n.text.startsWith("shared OWNED files")).text;
+  assert.equal(kept.split(" — ")[0], "shared OWNED files: unread claimed batches; also in PR #16706, PR #16708", "orch-launch prep's 200-character cut keeps every name");
   const none = launchWith({ batches: new Error("HTTP 403") });
   assert.equal(none.rc, 0, none.text);
-  assert.deepEqual(none.shared, [`warning: shared files unread (${claims})`]);
+  assert.deepEqual(none.shared, [`warning: shared OWNED files: unread claimed batches — ${claims}`]);
 });
 
 test("#16727 m2: a CONTINUE PR never warns about its own PR or the issue that PR closes", () => {

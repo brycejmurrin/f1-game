@@ -2209,8 +2209,8 @@ export function sharedWarning(spec, { listOpen, api, prefetch = api === ghApi ? 
   if (!owned.length) return null;
   const self = Number(spec.number), own = new Set([self]), hits = [], unread = [];
   const pick = (j) => { if (!Array.isArray(j)) throw new Error("no list"); return j; };
-  const attempt = (what, fn) => { try { return fn(); } catch (e) { unread.push(`${what}: ${e?.message || e}`); return []; } };
-  const hit = (who, paths) => { const both = sharedPaths(owned, paths); if (both.length) hits.push(`${who} (${both.join(", ")})`); };
+  const attempt = (what, fn) => { try { return fn(); } catch (e) { unread.push([what, e?.message || e]); return []; } };
+  const hit = (who, paths) => { const both = sharedPaths(owned, paths); if (both.length) hits.push([who, both.join(", ")]); };
   const drafts = attempt("open PRs", () => {
     const l = listOpen();
     if (l?.error || !Array.isArray(l?.json)) throw new Error(l?.error || "no list");
@@ -2223,7 +2223,10 @@ export function sharedWarning(spec, { listOpen, api, prefetch = api === ghApi ? 
   const batches = attempt("claimed batches", () => getAll(api, "issues?labels=batch,claimed&state=open", { pick }));
   for (const b of batches) if (!b.pull_request && !own.has(b.number)) hit(`issue #${b.number}`, pathsFromOwnedLine(withoutNotOwned(ownedLine(b.body) || "")));
   if (!hits.length && !unread.length) return null;
-  return `warning: ${[hits.length && `OWNED files shared with work in flight: ${hits.join("; ")}; the later PR to land syncs`, unread.length && `shared files unread (${unread.join("; ")})`].filter(Boolean).join("; ")}`.replace(/\s*\n\s*/g, " ");
+  // Names first, detail after: orch-launch prep keeps only the first 200 characters of a warning.
+  const names = (xs) => xs.map(([who]) => who).join(", ");
+  const head = [unread.length && `unread ${names(unread)}`, hits.length && `also in ${names(hits)}`].filter(Boolean).join("; ");
+  return `warning: shared OWNED files: ${head} — ${[...hits, ...unread].map(([who, what]) => `${who} (${what})`).join("; ")}`.replace(/\s*\n\s*/g, " ");
 }
 
 /** `render`'s checks and print on a parsed spec: shape, problems, attended, quota, admit, dup, hold, live tip. The
@@ -2294,7 +2297,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged"), member: specMember(spec) });
       if (code) return code;
       let shared;
-      try { shared = sharedWarning(spec, { listOpen, api }); } catch (e) { shared = `warning: shared files unread (${e?.message || e})`; }
+      try { shared = sharedWarning(spec, { listOpen, api }); } catch (e) { shared = `warning: shared OWNED files: unread (${e?.message || e})`; }
       if (shared) log(shared);
     }
     if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {
