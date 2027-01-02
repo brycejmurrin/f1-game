@@ -1191,3 +1191,38 @@ test("hud.js: a paused race runs no tick, so GAPS, TIME and DELTA paint when ARR
   G.paused = true; off.delete("time"); hud.invalidateFit();
   assert.equal(els.time.textContent, "20.00");
 });
+
+test("hud.js: OVERTAKE, AERO, ENERGY, BB, DAMAGE and TYRES off are not written, and each paints when it returns in a pause (#16658)", () => {
+  const ALL = ["ot", "aero", "energy", "bb", "damage", "tyre"], off = new Set(ALL);
+  let ticks = 0, heat = "cold", hurt = 0;
+  const { $, els, player, G, tick, hud, dom } = boot({ sandbox: { HudElements: { isOn: (id) => !off.has(id) },
+    HudStrategy: { tick() { ticks++; } }, HudInputs: { frame() { ticks++; }, reset() {} }, HudRelative: { tick() { ticks++; } },
+    HudDamage: { sync() { $("hud-damage").textContent = "FW L " + hurt; } },
+    HudTyres: { paint(el) { el.dataset.temp = heat; }, compactPlan: (pl) => pl.text } } });
+  Object.assign(els, { tyre: $("hud-tyre"), tyreCode: $("hud-tyre-code"), tyreFill: $("hud-tyre-fill"), plan: $("hud-plan") });
+  let plan = "BOX L9", left = 6;
+  G.tyres = { on: () => true, spent: () => 0.4, lapsLeft: () => left, temperatureInfo: () => ({}) };
+  G.pits = { planInfo: () => ({ text: plan, state: "now", called: true }), commitFrac: () => 0, cue: () => null };
+  Object.assign(player, { tyre: { code: "M" }, energy: 0.5 });
+  const written = [els.ot, els.aero, els.energy, $("hud-energy"), $("hud-energy-n"), $("hud-bb"), $("hud-damage"), els.tyre, els.tyreCode, els.tyreFill, els.plan];
+  const logs = written.map(writesTo);
+  for (let i = 1; i <= 5; i++) { player.energy += 0.05; player.s += 10; tick(); }   // the store harvests on every tick
+  Object.assign(player, { brakeBias: 0.58 }); heat = "hot"; hurt = 40; plan = "BOX NOW"; left = 3; tick();
+  assert.deepEqual(logs.flat(), [], "no write while off");
+  const read = { ot: () => els.ot.textContent, aero: () => els.aero.textContent, energy: () => $("hud-energy-n").textContent, bb: () => $("hud-bb").textContent,
+    damage: () => $("hud-damage").textContent, tyre: () => [els.tyreCode.textContent, els.tyre.dataset.temp, els.tyre.dataset.plan, els.plan.textContent].join(" ") };
+  const want = { ot: "OT · LAP 1", aero: "CORNER MODE", energy: "3.0 MJ", bb: "BB 58%", damage: "FW L 40", tyre: "M hot now BOX NOW" };
+  G.otEnabled = () => false;
+  G.paused = true; ticks = 0; hud.invalidateFit();
+  assert.deepEqual(logs.flat(), [], "a refit while they are still off writes none");
+  for (const id of ALL) {
+    const others = ALL.filter((o) => off.has(o) && o !== id), before = others.map((o) => read[o]());
+    off.delete(id); hud.invalidateFit();
+    assert.equal(read[id](), want[id], id + " shows its current value, still paused");
+    assert.deepEqual(others.map((o) => read[o]()), before, id + " paints alone");
+  }
+  // ARRANGE HUD closing puts its sample's `hidden` back on the chip: the refit after it syncs DAMAGE again.
+  hurt = 50; hud.invalidateFit();
+  assert.equal(read.damage(), "FW L 50");
+  assert.equal(ticks, 0, "no whole tick ran");
+});

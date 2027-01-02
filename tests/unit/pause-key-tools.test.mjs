@@ -14,6 +14,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
+import { symbolSource } from "../helpers/game-source.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/platform-session.js"), "utf8");
 
@@ -26,24 +27,25 @@ function onPauseBody() {
   return SRC.slice(i + open.length, end) + "\n  setPaused(!G.paused, \"key\");";
 }
 
-function rig({ paused = true, top = null, upright = false } = {}) {
+function rig({ paused = true, top = null, upright = false, src = "", extra = {} } = {}) {
   const clicks = [], toggles = [];
   const el = (id, extra = {}) => ({ id, hidden: true, dataset: {}, ...extra });
-  const els = { howtoplay: el("howtoplay"), pmsettings: el("pmsettings"), pausemenu: el("pausemenu", { hidden: false }) };
+  const els = { howtoplay: el("howtoplay", { dataset: { escClose: "htp-close" } }), pmsettings: el("pmsettings"), pausemenu: el("pausemenu", { hidden: false }) };
   const doors = { "ga-close": { click: () => clicks.push("ga-close") }, "ps-close": { click: () => clicks.push("ps-close") }, "sp-close": { click: () => clicks.push("sp-close") } };
   doors["screen-arranger-cancel"] = { click: () => clicks.push("screen-arranger-cancel") };
   doors["dock-edit-cancel"] = { click: () => clicks.push("dock-edit-cancel") };
   doors["hud-arrange-cancel"] = { click: () => clicks.push("hud-arrange-cancel") };
   const layer = () => (top === "pausemenu" ? els.pausemenu : top === "pmsettings" ? els.pmsettings : top);
+  const Screens = { go: (id, hide = false) => { els[id].hidden = hide; } };
   const ctx = {
-    G: { paused }, els,
+    G: { paused }, els, Screens,
     UiLayers: { top: () => (upright ? { id: "rotate-device", dataset: {} } : layer()), topUnderRotate: () => layer() },
-    document: { getElementById: (id) => doors[id] || null },
+    document: { body: extra.body, getElementById: (id) => doors[id] || extra.$?.(id) || null },
     setPaused: (p, why) => toggles.push([p, why]),
-    settingsBack: () => true, closeSettings: () => clicks.push("closeSettings"),
+    settingsBack: () => true, closeSettings: () => clicks.push("closeSettings"), ...extra,
   };
   vm.createContext(ctx);
-  const fn = vm.runInContext(SRC.slice(SRC.indexOf("function closeTool("), SRC.indexOf("function initInput(")) + "\n(function onPause() {" + onPauseBody() + "\n})", ctx);
+  const fn = vm.runInContext(src + SRC.slice(SRC.indexOf("function closeTool("), SRC.indexOf("function initInput(")) + "\n(function onPause() {" + onPauseBody() + "\n})", ctx);
   return { fn, clicks, toggles, els };
 }
 
@@ -91,6 +93,25 @@ test("settings on top keeps its own BACK path", () => {
   r.fn();
   assert.deepEqual(r.clicks, ["closeSettings"]);
   assert.deepEqual(r.toggles, []);
+});
+
+// #16658 m2: CONTROLS opened from the turn-your-phone screen marks the body; only the sheet's own CLOSE drops the mark,
+// and while it stays, turning the phone sideways does not release the pause. The real handlers from js/game.js.
+test("CONTROLS from the turn-your-phone screen, then gamepad Start: the sheet closes, its mark goes and the blocker is read again", () => {
+  const marks = new Set(), synced = [], nodes = {};
+  const $ = (id) => (nodes[id] ||= { focus() {}, click() { this.onclick(); } });
+  const body = { classList: { add: (c) => marks.add(c), remove: (c) => marks.delete(c), contains: (c) => marks.has(c) } };
+  const r = rig({ top: null, extra: { $, body, syncRotateBlocker: (on) => synced.push(on) },
+    src: symbolSource('$("htp-close").onclick = ') + "\n" + symbolSource('$("rotate-controls").onclick = ') + "\n" });
+  $("rotate-controls").onclick();
+  assert.equal(r.els.howtoplay.hidden, false, "precondition: CONTROLS is open");
+  assert.ok(marks.has("rotate-help-open"), "precondition: opened from the turn-your-phone screen");
+  synced.length = r.toggles.length = 0;
+  r.fn();
+  assert.equal(r.els.howtoplay.hidden, true);
+  assert.equal(marks.size, 0, "the mark is gone, so turning the phone releases the pause");
+  assert.deepEqual(synced, [true]);
+  assert.deepEqual(r.toggles, [], "the press closes the sheet only");
 });
 
 test("racing (not paused): the key pauses, whatever layer the DOM reports", () => {
