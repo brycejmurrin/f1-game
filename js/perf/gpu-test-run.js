@@ -25,6 +25,10 @@
    more than LATE_SHARE of the frames come late. `headroom.score` is the largest picture, in megapixels, that still kept
    up: it can move on a phone that holds 60 throughout. atLeast: nothing ever came late, so the true figure is higher.
 
+   HELD AT 30 (#16683). iOS Low Power Mode calls the page back 30 times a second, so at a 60 target every frame reads late
+   at every size. screenHold() tells that from a phone too slow for 60 by the CPU and GPU time at the smallest picture; a
+   row that cannot tell says so. Neither gets a score. A step with no frame drawn (paused throughout) is in `notMeasured`.
+
    Quality tier and resolution are held from before the race starts (holdQuality), so the governor cannot trade
    picture for frame rate mid-run; each phase stores both at its start and end with the number of changes, and the
    mean CPU time of the SPANS (watch). A phase's frames are frames DRAWN (RenderRate.drawCount), not rAF callbacks: a 30 or
@@ -47,6 +51,7 @@ const GpuTestRun = (function () {
     { id: "default", stretch: true }, { id: "boost", boost: true }, { id: "s50", scale: 0.5 }, { id: "mirrorOff", mirror: "off", stretch: true },
     { id: "s75", scale: 0.75 }, { id: "s100", scale: 1.0 }, { id: "again", stretch: true },
   ];
+  const SWEEP_MIN = PHASES.filter((p) => p.scale).reduce((a, b) => (b.scale < a.scale ? b : a)).id;   // "s50"
   const soakBoost = (on) => { try { return typeof SoakRun !== "undefined" && SoakRun.boost ? SoakRun.boost(on) : false; } catch (_) { return false; } };
   const TOTAL_MIN = Math.ceil((0.8 + (PHASES.length * (SETTLE_MS + MEASURE_MS) + RAMP_DPR.length * (RAMP_SETTLE_MS + RAMP_MEASURE_MS)) / 60000) * 10) / 10;   // the waits for the default stretch: ~20 s each on a Monza lap
 
@@ -69,7 +74,7 @@ const GpuTestRun = (function () {
     const pts = rows.filter((r) => r && r.scale > 0 && r.p50 > 0).map((r) => [r.scale * r.scale, r.p50]);
     if (pts.length < 2) return null;
     const ms = pts.map((p) => p[1]);
-    if (Math.max(...ms) - Math.min(...ms) <= PINNED_MS) return { limited: rows.every((r) => r.late > LATE_SHARE) ? "late at every picture size" : "limited by the screen", msPerFullFrame: null, interceptMs: null, points: pts.length };
+    if (Math.max(...ms) - Math.min(...ms) <= PINNED_MS) return { limited: rows.every((r) => r.late > LATE_SHARE || r.late === null) ? "late at every picture size" : "limited by the screen", msPerFullFrame: null, interceptMs: null, points: pts.length };
     const n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
     const sxx = pts.reduce((a, p) => a + (p[0] - mx) * (p[0] - mx), 0);
     if (!(sxx > 0)) return null;
@@ -83,15 +88,35 @@ const GpuTestRun = (function () {
     return deltas.length ? deltas.filter((d) => BenchSummary.missed(d) >= allowed).length / deltas.length : null;
   }
   // rows: { px, late }, one per phase with a known picture size. The score is the largest picture below the first that
-  // came late; a size measured twice counts by its worse reading. Pure.
+  // came late; a size measured twice counts by its worse reading. late null is a size not measured: no score when it is
+  // smaller than the first late one, where the answer may lie. Pure.
   function headroom(rows) {
     const by = new Map();
     for (const r of rows) if (r && r.px > 0 && r.late !== null) by.set(r.px, Math.max(r.late, by.has(r.px) ? by.get(r.px) : 0));
-    const steps = [...by].sort((a, b) => a[0] - b[0]).map(([px, late]) => ({ mpx: r2(px / 1e6), late: Math.round(late * 1000) / 1000 }));
+    const sizes = [...by].sort((a, b) => a[0] - b[0]), steps = sizes.map(([px, late]) => ({ mpx: r2(px / 1e6), late: Math.round(late * 1000) / 1000 }));
     if (!steps.length) return { score: null, unit: "megapixels", atLeast: false, missedAt: null, steps, why: "no picture size" };
     const i = steps.findIndex((x) => x.late > LATE_SHARE);
+    const gap = i < 0 ? [] : rows.filter((r) => r && r.late === null && r.px > 0 && r.px < sizes[i][0] && !by.has(r.px));
+    if (gap.length) return { score: null, unit: "megapixels", atLeast: false, missedAt: steps[i].mpx, steps,
+      why: "a picture smaller than the first late one was not measured (" + gap.map((r) => r.id).join(", ") + ")" };
     return { score: i < 0 ? steps[steps.length - 1].mpx : i ? steps[i - 1].mpx : 0, unit: "megapixels", atLeast: i < 0, missedAt: i < 0 ? null : steps[i].mpx, steps,
       why: i === 0 ? "frames already come late at the smallest picture" : null };
+  }
+
+  // rows: the sweep's phases. null, or why the callbacks sat at 30 a second at every size under a higher target: the screen
+  // is held there (the smallest picture's CPU and GPU time fit one refresh together), or the row cannot tell. Time over the
+  // budget is a slow phone: null. iOS GPU time reads too long (relative), so there only a short one is evidence; WGX and GLX
+  // time part of the frame (whole: false), so there only a long one is. The middle frame says 30, as one stall lowers the
+  // callback average. Pure.
+  function screenHold(rows, whole) {
+    const seen = rows.filter((r) => r.late !== null), least = seen.find((r) => r.id === SWEEP_MIN);
+    const target = (r) => (r.renderRate && r.renderRate.end.tier) || 60;
+    if (!least || !seen.every((r) => r.callbacks && r.callbacks.fps <= 31.5 && Math.abs(1000 / r.p50 - 30) <= 1.5 && target(r) > 30)) return null;
+    const budget = 1000 / target(least), cpu = least.spans && least.spans.frame.n ? least.spans.frame.mean : null, gpu = least.gpu ? least.gpu.mean : null;
+    if (cpu >= budget || (gpu >= budget && least.gpu.scale !== "relative")) return null;
+    return whole && cpu !== null && gpu !== null && least.gpu.n >= 10 && cpu + gpu < budget
+      ? { limited: "held at 30 by the screen", why: "the screen is being held at 30 updates a second. Low Power Mode may be on: turn it off and run again" }
+      : { limited: "at 30 at every picture size", why: "every picture size ran at 30 updates a second, and this run cannot tell a screen held at 30 (Low Power Mode) from a phone too slow for more. Turn Low Power Mode off and run again" };
   }
 
   // Where the player is: { s, total } along the lap, or null when no race is up. The reader comes from BenchRun.create
@@ -272,6 +297,8 @@ const GpuTestRun = (function () {
       if (keep && now.sampleAt >= t0) ms.push(now.ms);
     }, sampling: () => ({ state: ms.length ? "fresh" : state === "resolved" ? "no fresh sample" : state, basis: "resolved-during-window" }) };
   }
+  // three's timer adds up every pass; the others time the lit pass, or from the main pass on.
+  const wholeGpu = () => attempt(() => !!backend().__tlx, false);
   // phaseStats over a window's own readings, saying how they were sampled and whether they are only relative.
   function windowStats(deltas, reader, counts) {
     const st = phaseStats(deltas, reader.ms, counts);
@@ -372,17 +399,17 @@ const GpuTestRun = (function () {
     const rate = attempt(() => RenderRate.state().tier, 60), share = lateShare(r.deltas, rate);
     row.late = share === null ? null : Math.round(share * 1000) / 1000;
     if (ph.dpr || ph.scale === 1) r.fullPx = canvasPx();
-    if (ph.dpr) r.loads.push({ px: r.fullPx, late: share });
-    else if (ph.scale) r.sweep.push({ scale: ph.scale, late: share });
+    if (ph.dpr) r.loads.push({ id: ph.id, px: r.fullPx, late: share });
+    else if (ph.scale) r.sweep.push({ id: ph.id, scale: ph.scale, late: share });
     if (ph.scale === 1 && !ph.dpr) r.sweepPx = r.fullPx;
   }
-  const loads = (r) => r.sweep.map((x) => ({ px: Math.round(r.sweepPx * x.scale * x.scale), late: x.late })).concat(r.loads);
+  const loads = (r) => r.sweep.map((x) => ({ id: x.id, px: Math.round(r.sweepPx * x.scale * x.scale), late: x.late })).concat(r.loads);
   // After the fixed phases: the ramp, if the screen hid the sweep's answer and the full picture still kept up. It stops at the first late step.
   function nextPhase(r, now) {
     r.i++;
     if (r.i === PHASES.length) {
       const fill = fillSlope(r.rows.filter(isSweep)), h = headroom(loads(r));
-      if (fill && fill.limited && h.atLeast) r.phases = r.phases.concat(rampSteps(r.hold.boost));
+      if (fill && fill.limited && h.atLeast && !screenHold(r.rows.filter(isSweep), wholeGpu())) r.phases = r.phases.concat(rampSteps(r.hold.boost));
     } else if (r.i > PHASES.length && !headroom(loads(r)).atLeast) r.i = r.phases.length;
     if (r.i >= r.phases.length) { finish("complete"); return; }
     r.phaseAt = now; r.prev = 0;
@@ -404,9 +431,10 @@ const GpuTestRun = (function () {
     const vs = (id) => compareStretch(r.stretch.default, r.stretch[id]), off = vs("mirrorOff"), again = vs("again");
     const drew = (id) => (r.rows.find((x) => x.id === id) || {}).mirrorDrew;
     if (drew("default") !== true || drew("mirrorOff") !== false) { off.ms = null; off.why = "the mirror was not drawn in one phase and off in the other"; }
-    const sweep = r.rows.filter(isSweep);
+    const sweep = r.rows.filter(isSweep), fill = fillSlope(sweep), head = headroom(loads(r)), held = screenHold(sweep, wholeGpu());
+    if (held) { Object.assign(head, { score: null, atLeast: false, missedAt: null, why: held.why }); if (fill && fill.limited) fill.limited = held.limited; }
     const result = { schema: "apex26.gpu-test/1", reason, settleMs: SETTLE_MS, measureMs: MEASURE_MS, gpuTimer: r.timer,
-      drive: attempt(() => SoakRun.fingerprint(), null), phases: r.rows, fill: fillSlope(sweep), headroom: headroom(loads(r)),
+      drive: attempt(() => SoakRun.fingerprint(), null), phases: r.rows, fill, headroom: head, notMeasured: r.rows.filter((x) => x.late === null).map((x) => x.id),
       mirrorMs: off.ms === null ? null : r2(-off.ms), driftMs: again.ms,
       mirrorTrack: { sharedM: off.sharedM, frames: off.frames, why: off.why }, driftTrack: { sharedM: again.sharedM, frames: again.frames, why: again.why },
       firstBoost: (() => { const b = r.rows.find((x) => x.id === "boost"); return b && b.boost ? b.boost : null; })() };
@@ -448,7 +476,7 @@ const GpuTestRun = (function () {
 
   return {
     locate(read, canvas) { _place = read; _canvas = canvas || null; },
-    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, gpuReader, windowStats, fillSlope, lateShare, headroom, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
+    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, gpuReader, windowStats, fillSlope, lateShare, headroom, screenHold, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
     start, stop: () => finish("stopped"), active: () => !!_run,
     status: () => Object.assign({}, _last, _run ? { state: _run.i < 0 ? "starting" : "phase " + (_run.i + 1) + "/" + _run.phases.length + " " + _run.phases[_run.i].id } : null),
   };

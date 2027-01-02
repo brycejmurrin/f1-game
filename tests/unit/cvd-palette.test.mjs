@@ -380,7 +380,7 @@ test("js/ui/ holds the sRGB knee once, and HudSkin reads CvdPalette.srgbToLinear
   // Behaviour, not source: both callers linearise through the shared helper at call time.
   let calls = 0;
   const spy = { srgbToLinear: (v) => (calls++, lin(v)) };
-  const hud = vm.createContext({ Math, String, parseInt, CvdPalette: spy, Teams: { isReal: () => false },
+  const hud = vm.createContext({ Math, String, parseInt, CvdPalette: spy, Teams: { isReal: () => false, ink: (t) => t && t.color },
     document: { documentElement: { style: { setProperty() {}, removeProperty() {} } } },
     getComputedStyle: () => ({ getPropertyValue: (k) => ({ "--text": "#888888", "--bg": "#777777" })[k] || "" }) });
   vm.runInContext(read("js/ui/hud-skin.js").replace(/^const\b/gm, "var"), hud, { filename: absSrc("js/ui/hud-skin.js") });

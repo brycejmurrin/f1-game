@@ -335,7 +335,7 @@ test("Screen profile scope covers pause layout keys and HUD style (#4920)", () =
   for (const p of body.PRESETS) for (const k of Object.keys(p.values)) {
     assert.ok(owned.has(k) || DEVICE_WIDE.has(k), p.id + " sets " + k + ", which no THIS SCREEN scope owns");
   }
-  for (const k of ["pauseLayout", "pauseSide", "pauseDim", "lookPause"]) assert.ok(studio.SCREEN_KEYS.pause.includes(k), "pause scope owns " + k);
+  for (const k of ["pauseLayout", "pauseSide", "pauseDim", "pauseMenu", "lookPause"]) assert.ok(studio.SCREEN_KEYS.pause.includes(k), "pause scope owns " + k);
   assert.equal(values.uiTheme, "light");
 });
 
@@ -360,7 +360,7 @@ test("#16041: the theme in use is read from the saved look, and the preview star
 test("every ScreenLooks page has a screen scope and a preview entry", () => {
   const { studio, dom } = loadStudioRenderCounts();
   const keys = id => Array.from(studio.SCREEN_KEYS[id]);
-  assert.deepEqual(keys("pause"), ["lookPause", "pauseLayout", "pauseSide", "pauseDim"]);
+  assert.deepEqual(keys("pause"), ["lookPause", "pauseLayout", "pauseSide", "pauseDim", "pauseMenu"]);
   assert.deepEqual(keys("datahub"), ["lookDatahub"]);
   assert.deepEqual(keys("select"), ["lookSelect"]);
   assert.deepEqual(keys("race"), ["lookRace"]);
@@ -1378,4 +1378,16 @@ test("Home menu is standard until chosen, and looks saved before it leave it alo
     assert.equal("homeMenu" in clean([{ id: "old", name: "Old", values: old }])[0].values, false, "an old look does not claim Standard");
   for (const { id } of body.PRESETS) { assert.equal(studio.applyPreset(id), true); assert.equal(values.homeMenu, "grouped", id + " keeps the Home order"); }
   studio.reset("home"); assert.equal(studio.homeMenu(), "classic", "Home's own reset covers it");
+});
+
+test("Pause menu is standard until chosen, and looks saved before it leave it alone (#16675)", () => {
+  assert.equal(load().studio.snapshot().pauseMenu, "standard");
+  assert.equal(load({ pauseMenu: "sideways" }).studio.snapshot().pauseMenu, "standard");
+  const { studio, body, values } = load({ pauseMenu: "grouped" });
+  assert.equal(studio.snapshot().pauseMenu, "grouped");
+  const old = plain(studio.snapshot()); delete old.pauseMenu;
+  for (const clean of [studio.normalizeProfiles, body.normalizeProfiles])
+    assert.equal("pauseMenu" in clean([{ id: "old", name: "Old", values: old }])[0].values, false, "an old look does not claim Standard");
+  for (const { id } of body.PRESETS) { assert.equal(studio.applyPreset(id), true); assert.equal(values.pauseMenu, "grouped", id + " keeps the Pause order"); }
+  studio.reset("pause"); assert.equal(studio.snapshot().pauseMenu, "standard", "Pause's own reset covers it");
 });

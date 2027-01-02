@@ -338,7 +338,7 @@ test("a language change repaints the Paddock door, text and label (#14317)", () 
   const h = boot(), door = h.G.$("mb-paddock"), attrs = {};
   Object.assign(door, { lastChild: { textContent: "PADDOCK" }, setAttribute: (k, v) => { attrs[k] = v; } });
   h.listeners.lang();
-  assert.deepEqual([door.lastChild.textContent, attrs["aria-label"]], ["PADDOCK", "Paddock — Daily mini-league via links"]);
+  assert.deepEqual([door.lastChild.textContent, attrs["aria-label"]], ["PADDOCK", "Paddock — Mini-league via links"]);
   h.ctx.I18n.t = (key) => key;
   h.listeners.lang();
   assert.deepEqual([door.lastChild.textContent, attrs["aria-label"]], ["title.paddock", "title.paddock.label"]);

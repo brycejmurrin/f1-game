@@ -2301,6 +2301,7 @@ test("HUD plan and actual Strategy share one caution field scan and preserve vis
   const root = mk(); root.hidden = true;
   ctx.document = { body: { classList: { contains: () => false } }, getElementById: id => id === "hud-strat" ? root : null, createElement: mk };
   ctx.HudElements = { isOn: () => true };
+  ctx.Dom = { writer: () => ({ hText: (el, v) => { el.textContent = v; } }) };
   withI18n(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/ui/hud-strategy.js"), "utf8"), ctx, { filename: absSrc("js/ui/hud-strategy.js") });
   const S = vm.runInContext("HudStrategy", ctx);

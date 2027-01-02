@@ -48,7 +48,7 @@ test("m1: spec --planner over a staging issue prints the planner TASK spec", () 
   assert.deepEqual(lintBrief(splitLaunch(brief).brief, { now: NOW }), []);
   const line = (head) => brief.split("\n").find((l) => l.startsWith(head));
   assert.deepEqual([line("ROLE:"), line("OWNED:"), line("TASK plan-")?.split(" ").slice(0, 2).join(" ")], ["ROLE: planner", "OWNED: none", "TASK plan-garage-10137"]);
-  assert.equal(line("  env:"), `  env: planner ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:task-plan-garage-10137"]`);
+  assert.equal(line("  env:"), `  env: planner ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:task-plan-garage-10137", "apex:cap-5"]`);
 });
 
 test("m1: a non-tracking issue, a closed one and a pull request are refused with the reason", () => {

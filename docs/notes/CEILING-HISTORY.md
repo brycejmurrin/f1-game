@@ -4,6 +4,10 @@
 
 `(tree) eagerCodeBytes` 4205596 → **4205833** (+237). Deliberate raise past the absorb: caution wear in the tyre model, the declared `_scCaution` mark, and the racing `loadK` learned in `replan` (#16674).
 Fragment: `ratchets.d/cursor--sc-tyre-wear-16674.json`.
+## 2027-01-01 — PR #<n> (cursor/grouped-pause-16675): optional grouped Pause menu (#16675)
+
+`(tree) eagerCodeBytes` 4206144 → **4209688** (+3544). Inside the 5,000 B absorb (D-036): the MENU row, arrange of the real pause buttons, and the finger-down guard in `js/ui/pause-opts.js`, plus the `pauseMenu` setting in Appearance Studio and its backup row in `js/ui/settings-export.js`.
+Fragment: `ratchets.d/cursor--grouped-pause-16675.json`.
 
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)
 

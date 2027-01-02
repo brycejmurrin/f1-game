@@ -1,0 +1,1 @@
+Fixed: race HUD team accents and strategy panel text updates now use each team's on-screen ink colour (Teams.ink) with readable number-plate text, and strategy readouts update text nodes in place instead of replacing them.

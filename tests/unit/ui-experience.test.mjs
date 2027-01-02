@@ -51,10 +51,10 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   assert.equal(opens, before + 1); assert.equal(goal.value, 'corner'); assert.equal(coach.goal, 'corner');
   assert.equal(local.api.isPracticePick(), true); assert.equal(dom.byId('practice-brief').hidden, false);
 });
-test('WEEKLY CUP and EVENING RUN drop the practice choice, as the other title doors do (#16381 w1)', () => {
+test('RACE A FRIEND, WEEKLY CUP and EVENING RUN drop the practice choice, as the other title doors do (#16381 w1, #16658)', () => {
   const { dom, coach, local } = bootDoors();
   local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { coach, trackReady: () => true, openPractice() {} });
-  for (const id of ['mb-weekly', 'mb-evening', 'mb-tt', 'mb-race', 'mb-daily', 'mb-season', 'mb-career', 'mb-continue']) {
+  for (const id of ['mb-weekly', 'mb-evening', 'mb-tt', 'mb-race', 'mb-vs', 'mb-daily', 'mb-season', 'mb-career', 'mb-continue']) {
     dom.byId('mb-practice').onclick();
     assert.equal(local.api.isPracticePick(), true, 'precondition: a practice was chosen');
     dom.dispatch(dom.byId(id), { type: 'click', bubbles: true });

@@ -161,6 +161,7 @@ const SPEC = [
   { k: "pauseSide", lane: "json", group: "appearance", def: "centre", src: "js/ui/pause-opts.js PAUSE MENU › SIDE (centre | left | right)", oneOf: ["centre", "left", "right"] },
   { k: "pauseDim", lane: "json", group: "appearance", def: "full", src: "js/ui/pause-opts.js PAUSE MENU › BACKGROUND (full | soft | off)", oneOf: ["full", "soft", "off"] },
   { k: "pauseConfirm", lane: "json", group: "appearance", def: "on", src: "js/ui/pause-opts.js PAUSE MENU › CONFIRM QUIT (on | off; two presses on QUIT / RESTART)", oneOf: ["on", "off"] },
+  { k: "pauseMenu", lane: "json", group: "appearance", def: "standard", src: "js/ui/pause-opts.js PAUSE MENU › MENU (standard | grouped)", oneOf: ["standard", "grouped"] },
   { k: "screenPlacement", lane: "json", group: "appearance", def: null, src: "js/ui/screen-placement.js (explicit viewport-relative regions by orientation)",
     normalize: v => normalizePlacement(v, dep.ScreenRegions),
     // LOAD SETTINGS counts each screen, region or field the cleaner drops as a skip (#14141 H5).

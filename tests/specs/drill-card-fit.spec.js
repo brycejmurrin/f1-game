@@ -116,13 +116,28 @@ test.describe("a result card over its guide card at 852x393", () => {
       alpha: c.getImageData(0, 0, 1, 1).data[3], opacity: css.opacity };
   }, guide);
 
-  test("Aero: no instruction text shows through", async ({ page }) => {
+  test("Aero: no instruction text shows through, and no message covers the card until it closes", async ({ page }) => {
     test.setTimeout(BOOT_MS + 150000);
     await launchDrill(page, "aero", PHONES[0].insets);
     await bindAutopilot(page);
     await runToCard(page, 0);
     await expect(page.locator("#learn-aero-guide")).toBeVisible();   // it comes back on a drawn frame
     expect(await cover(page, "learn-aero-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
+
+    // #16657: #announce (z 15) painted over the card (z 12). Here it is as its painter leaves it
+    // (js/race/announce-banner.js), read in the same task, before a tick can take it down.
+    const message = () => page.evaluate(() => {
+      const card = document.getElementById("drill-card")?.getBoundingClientRect(), el = document.getElementById("announce");
+      document.getElementById("announce-text").textContent = "FULL THROTTLE EARLIER NEXT TIME, THEN HOLD IT TO THE LINE";
+      el.hidden = false;
+      const r = el.getBoundingClientRect();
+      return { painted: r.width > 0 && getComputedStyle(el).visibility === "visible",
+        over: !!card && r.width > 0 && r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top };
+    });
+    expect(await message(), "its box is kept, over the card, and unpainted").toEqual({ painted: false, over: true });
+    await page.locator("#drill-card-retry").tap();
+    await expect(page.locator("#drill-card")).toHaveCount(0);
+    await expect.poll(async () => (await message()).painted, { timeout: BOOT_MS }).toBe(true);
   });
 
   test("Racing Lines: no instruction text shows through, and its question can still be answered", async ({ page }) => {
@@ -141,5 +156,97 @@ test.describe("a result card over its guide card at 852x393", () => {
     await late.tap();
     await expect(late).toBeHidden();
     await expect(page.locator("#drill-card-verdict")).toHaveText(/^Right: LATE/);
+  });
+});
+
+/** #16682: LEARN scrolled on past its last door into a band two tap heights tall, kept for a BACK button that has its own row. */
+async function expectLearnEndsOnItsLastDoor(page) {
+  await page.locator("#mb-learn").tap();
+  await expect(page.locator("#learn-close")).toBeVisible();
+  for (const { name, viewport, insets } of PHONES) {
+    await page.setViewportSize(viewport);
+    await page.evaluate((v) => { for (const [k, px] of Object.entries(v)) document.documentElement.style.setProperty("--safe-area-inset-" + k, px + "px"); }, insets);
+    const end = () => page.evaluate(() => {
+      const list = document.querySelector("#learn .sheet-body"), door = [...list.querySelectorAll("button")].at(-1);
+      list.scrollTop = list.scrollHeight;
+      const l = list.getBoundingClientRect(), d = door.getBoundingClientRect(), back = document.getElementById("learn-close").getBoundingClientRect();
+      const at = (y) => door.contains(document.elementFromPoint(d.x + d.width / 2, y));
+      return { scrolls: list.scrollTop > 0, whole: d.height > 0 && d.top >= l.top && d.bottom <= l.bottom + 0.5,
+        tappable: at(d.top + 3) && at(d.top + d.height / 2) && at(d.bottom - 3),
+        clearOfBack: d.bottom <= back.top || d.top >= back.bottom, aboveBack: d.bottom <= back.top, band: l.bottom - d.bottom };
+    });
+    // BACK is under the list upright and in the heading row sideways. Polled: the sheet settles on the resize's own frames.
+    await expect.poll(end, { message: name }).toMatchObject({ scrolls: true, whole: true, tappable: true, clearOfBack: true, aboveBack: viewport.height > viewport.width });
+    expect((await end()).band, name + ": blank space under the last door").toBeLessThan(24);
+  }
+  await page.evaluate(() => { for (const k of ["top", "right", "bottom", "left"]) document.documentElement.style.removeProperty("--safe-area-inset-" + k); });
+  await page.setViewportSize(PHONES[0].viewport);
+  await page.locator("#learn-close").tap();
+  await expect(page.locator("#learn")).toBeHidden();
+}
+
+/** #16682: the upright and desktop pause cards are a two-column grid, where a hidden RESTART left half the row empty. */
+async function expectSettingsFillsTheRow(page) {
+  const doors = (hidden) => page.evaluate((h) => {
+    document.getElementById("pm-restart").hidden = h;
+    SheetShape.reclassify();
+    const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width }; };
+    return { resume: box("pm-resume"), restart: box("pm-restart"), settings: box("pm-settings") };
+  }, hidden);
+  for (const viewport of [PHONES[1].viewport, { width: 1728, height: 1117 }]) {
+    await page.setViewportSize(viewport);
+    if (viewport.height > viewport.width) await page.locator("#rotate-race").tap();   // RACE IN PORTRAIT: the pause was the player's, so its card comes back
+    await expect(page.locator("#pm-resume")).toBeVisible();
+    const at = `${viewport.width}x${viewport.height}: `;
+    // Polled: the sheet settles on the resize's own frames.
+    await expect.poll(async () => {
+      const { resume, restart, settings } = await doors(false);
+      return Math.max(...[restart.top - settings.top, restart.width - settings.width, restart.left - resume.left, settings.right - resume.right].map(Math.abs));
+    }, { message: at + "RESTART and SETTINGS share the row in equal halves" }).toBeLessThan(1);
+    const { resume, restart, settings } = await doors(true);
+    expect(restart.width, at + "RESTART is hidden").toBe(0);
+    expect(Math.abs(settings.left - resume.left), at + "SETTINGS starts where RESUME does").toBeLessThan(1);
+    expect(Math.abs(settings.width - resume.width), at + "SETTINGS fills the row").toBeLessThan(1);
+  }
+}
+
+// #16657: RESTART hides once a championship round is over (tests/unit/race-flow-fixes-vm.test.mjs pins when) and left its cell empty.
+test.describe("the phone pause card's door row at 852x393", () => {
+  test.use({ viewport: PHONES[0].viewport, hasTouch: true });
+
+  test("no empty cell without RESTART in the default, SIDE RIGHT and WIDE layouts, nor in the two columns at 393x852 and 1728x1117; no blank band ends LEARN", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 90000);
+    await bootApex(page);
+    // One boot for the three: a sixth test() here would move this spec out of ci-gate-selection's over-budget fixture.
+    await expectLearnEndsOnItsLastDoor(page);
+    await page.evaluate(() => window.__apex.race("monza", null, null, { grid: "tier" }));
+    await page.evaluate(() => { window.__apex.park(0.1); document.getElementById("pausebtn").click(); });
+    await expect(page.locator("#pm-resume")).toBeVisible();
+    const row = (layout, side, hidden) => page.evaluate(([l, s, h]) => {
+      const de = document.documentElement.dataset, $ = (id) => document.getElementById(id);
+      if (l) de.pauseLayout = l; else delete de.pauseLayout;
+      if (s) de.pauseSide = s; else delete de.pauseSide;
+      $("pm-restart").hidden = h;
+      SheetShape.reclassify();
+      const body = $("pm-restart").parentElement, css = getComputedStyle(body), z = body.currentCSSZoom || 1, b = body.getBoundingClientRect();
+      const y = $("pm-settings").getBoundingClientRect(), mid = y.top + y.height / 2;
+      const cells = [...body.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width && r.top < mid && r.bottom > mid; })
+        .map((c) => ({ id: c.id, r: c.getBoundingClientRect() })).sort((p, q) => p.r.left - q.r.left);
+      // The client box: a desktop-style browser keeps a 15px scrollbar gutter (.sheet-body, css/components.css) that is no cell.
+      const left = b.left + body.clientLeft * z;
+      const edges = [left + parseFloat(css.paddingLeft) * z, ...cells.flatMap((c) => [c.r.left, c.r.right]), left + (body.clientWidth - parseFloat(css.paddingRight)) * z];
+      const holes = []; for (let i = 0; i < edges.length; i += 2) holes.push(edges[i + 1] - edges[i]);
+      return { ids: cells.map((c) => c.id), hole: Math.max(...holes), gap: (parseFloat(css.columnGap) || 0) * z };
+    }, [layout, side, hidden]);
+    for (const [layout, side, full] of [["", "", ["pm-race-context", "pm-restart", "pm-settings"]],
+      ["", "right", ["pm-settings", "pm-restart", "pm-race-context"]], ["wide", "", ["pm-resume", "pm-restart", "pm-settings", "pm-quit"]]]) {
+      for (const hidden of [false, true]) {
+        const tag = `${layout || "grid"} ${side || "left"} RESTART ${hidden ? "hidden" : "shown"}`, r = await row(layout, side, hidden);
+        expect(r.ids, tag).toEqual(hidden ? full.filter((id) => id !== "pm-restart") : full);
+        expect(r.hole, tag + ": the widest space in the row is the grid's own gap").toBeLessThanOrEqual(r.gap + 2);
+      }
+    }
+    await row("", "", false);
+    await expectSettingsFillsTheRow(page);
   });
 });

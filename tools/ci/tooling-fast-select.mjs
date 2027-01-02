@@ -810,7 +810,7 @@ export function classifyNarrowableInfra(file, opts = {}) {
 }
 
 /** The CI-only VM group: test:game-vm (= vm-a ∪ vm-b1 ∪ vm-b2). Its suites boot the game and run for minutes, so
- *  the floor never runs them and before #8353 row 7 `--changed` could not reach them either: about half of the red
+ *  the floor never runs them (QUICK_GATE_VM is the exception) and before #8353 row 7 `--changed` could not reach them either: about half of the red
  *  unit jobs in the review's sample were these files, one branch red five times on ai-field-spread-vm. */
 export const GATE_VM_GROUP = "test:game-vm";
 
@@ -826,10 +826,24 @@ function vmPinIndex() {
   return _vmPinIndex;
 }
 
+/** THE QUICK ONES RUN BY DEFAULT (#16660 m1). A `--changed` floor passed and CI then failed on a suite the floor had
+ *  only listed (#16387, #16411, #16484: a new car field; #16372: "netPlay is not defined"). These three cost 3.2, 16.7
+ *  and 6.3 s alone, so selectToolingFastChanged puts one the diff reaches in `files`; the CI guards shards then run it
+ *  and run-group `--skip-tf` drops it from its VM job. car-fields-vm (47.7 s) stays behind `--with-vm`.
+ *  The value is what reaches the suite beyond the paths it names: car-field-writes scans every file of
+ *  tools/check/car-field-writes.mjs scopeFiles(); quali-handoff-vm stands in for the js/net/ side of the friend-race
+ *  qualifying handoff (finishStart, netPlay, the peer-lap wire) and so names none of those files. */
+const QUICK_GATE_VM = Object.freeze({
+  "tests/unit/car-field-writes.test.mjs": /^js\/(?:game|physics\/[^/]+|race\/[^/]+)\.js$/,
+  "tests/unit/car-fields-lifetimes-vm.test.mjs": null,
+  "tests/unit/quali-handoff-vm.test.mjs": /^js\/net\/(?:lobby|netplay|quali-wire)\.js$/,
+});
+
 /** The gate-only VM suites a diff reaches: a changed path one of them names EXACTLY (no directory walk: a VM file
- *  that names one js/physics/ file is not evidence for every other one), or a changed VM file itself. Reported as
- *  `vm` beside the selection, never folded into `files`: the merge gate's retest and the CI guards shards read
- *  `files`, and these suites have their own CI jobs. `--with-vm` runs them locally. */
+ *  that names one js/physics/ file is not evidence for every other one) or its QUICK_GATE_VM pattern matches, or a
+ *  changed VM file itself. All but the quick ones are reported as `vm` beside the selection, never folded into
+ *  `files`: the merge gate's retest and the CI guards shards read `files`, and these suites have their own CI jobs.
+ *  `--with-vm` runs them locally. */
 export function gateVmMatches(changed, { vmFiles, index } = {}) {
   const pool = vmFiles || gateVmPool();
   if (!pool.length) return [];
@@ -841,6 +855,7 @@ export function gateVmMatches(changed, { vmFiles, index } = {}) {
     if (set.has(norm)) out.add(norm);
     if (!/\.[^/]+$/.test(norm)) continue;
     for (const t of idx.get(norm) || []) if (set.has(t)) out.add(t);
+    for (const [t, re] of Object.entries(QUICK_GATE_VM)) if (re?.test(norm) && set.has(t)) out.add(t);
   }
   return [...out].sort();
 }
@@ -1482,7 +1497,8 @@ function coupledSources(opts) {
 }
 
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
- *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
+ *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them), except the QUICK_GATE_VM ones, which
+ *  join `files`; a caller passing its own `allFiles`
  *  gets none unless it passes `vmFiles` too. */
 function withAlwaysGate(sel, changed, opts) {
   if (!sel.files?.length || sel.widened) return sel;
@@ -1499,7 +1515,9 @@ export function selectToolingFastChanged(changed, opts = {}) {
   const sel = withCoupled(sel0, changed, opts);
   if (!changed.length || (opts.allFiles && !opts.vmFiles)) return sel;
   const vm = new Set([...gateVmMatches(changed, { vmFiles: opts.vmFiles }), ...(sel.routedVm || [])]);
-  return { ...sel, vm: [...vm].filter((f) => !sel.files.includes(f)).sort() };
+  const left = [...vm].filter((f) => !sel.files.includes(f)).sort();
+  const quick = left.filter((f) => f in QUICK_GATE_VM);
+  return { ...sel, files: [...sel.files, ...quick], vm: left.filter((f) => !quick.includes(f)) };
 }
 
 /** Run the tests coupled to the change (pick-tests coupledTests): a VM suite among them is promoted out of the

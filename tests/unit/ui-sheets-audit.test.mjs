@@ -1455,7 +1455,7 @@ test("classification and championship lists are named and separate from result s
   for (const list of lists) for (const row of list.children) {
     assert.equal(row.getAttribute("role"), "listitem");
     const sw = row.children.find(e => e.classList.contains("res-swatch"));
-    if (list.getAttribute("aria-label") === "Race classification") {
+    if (list.getAttribute("aria-label") !== "Constructor standings") {
       assert.equal(sw.getAttribute("role"), "img");
       assert.equal(sw.getAttribute("aria-label"), row.classList.contains("you") ? "RED" : "BLUE");
       assert.ok(!sw.getAttribute("aria-hidden"), "a named swatch is not hidden");
@@ -1465,6 +1465,30 @@ test("classification and championship lists are named and separate from result s
   assert.ok(h.els.resultsTable.children.find(e => e.getAttribute("data-results-part") === "story"));
   h.api.buildStandings();
   assert.deepEqual(h.dom.byId("standings-body").children.filter(e => e.getAttribute("role") === "list").map(e => e.getAttribute("aria-label")), ["Driver standings", "Constructor standings"]);
+});
+
+test("driver standings speak each team once; a constructor row's swatch stays hidden (#16659)", () => {
+  const { season, cars } = tiedSeason(), h = bootResults({ season, cars });
+  const swatches = (el, kind) => rowsOf(el.children.find((e) => e.getAttribute("data-ranking") === kind)).map((r) => {
+    const sw = r.children.find((e) => e.classList.contains("res-swatch"));
+    return [nameOf(r), sw.getAttribute("role") || "", sw.getAttribute("aria-label") || "", sw.getAttribute("aria-hidden") || ""];
+  });
+  const body = h.dom.byId("standings-body"), table = h.els.resultsTable;
+  const drivers = [["BBB  Bravo", "img", "BLUE", ""], ["AAA  Alpha", "img", "RED", ""]];
+  const constructors = [["BLUE", "", "", "true"], ["RED", "", "", "true"]];
+  h.api.buildStandings();
+  assert.deepEqual(swatches(body, "drivers"), drivers, "STANDINGS");
+  assert.deepEqual(swatches(body, "constructors").sort(), constructors, "STANDINGS constructors");
+  h.api.buildResults(cars.slice());
+  assert.deepEqual(swatches(table, "drivers"), drivers, "RESULTS");
+  assert.deepEqual(swatches(table, "constructors").sort(), constructors, "RESULTS constructors");
+  clear(table);
+  h.api.buildChampion();
+  assert.deepEqual(swatches(table, "drivers"), [["BBB", "img", "BLUE", ""], ["AAA", "img", "RED", ""]], "CHAMPION");
+  // Off this grid the seat id still names the team; an unknown team's grey swatch says nothing.
+  Object.assign(season.pts, { "red:1": 2, "gone:0": 1 }); clear(body);
+  h.api.buildStandings();
+  assert.deepEqual(swatches(body, "drivers").slice(2), [["red:1", "img", "RED", ""], ["gone:0", "", "", "true"]]);
 });
 
 test("tyre stint details expose the same compound names and completed ranges as the strip", () => {

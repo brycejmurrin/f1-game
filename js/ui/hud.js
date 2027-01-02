@@ -128,7 +128,7 @@ const _posLabel = els.pos?.parentElement?.querySelector?.(".hud-label") || null;
 const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
 const signedFixed = _ro ? _ro.signedFixed : (v) => v.toFixed(3);   // the bare fallback is the harness's only
-let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0, _bestIn = NaN, _bbIn = NaN;   // _bestIn / _bbIn: what BEST and BB were last spelled from
+let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0, _bestIn = NaN, _bbIn = NaN, _eState = "idle";   // _bestIn / _bbIn: what BEST and BB were last spelled from
 const BCAM_IDS = { heli: 1, side: 1, cinematic: 1, low: 1, overhead: 1, rival: 1, pitwall: 1, drone: 1 };
 const ONBOARD_IDS = typeof CamGroups !== "undefined" ? CamGroups.ONBOARD : {};   // js/camera/cam-groups.js
 const MET_LAYOUTS = ["full", "timing", "driver", "compact"];
@@ -719,26 +719,15 @@ function speakHud(player, cars, timeTrial) {
 /** A piece HUD ELEMENTS turned off is display:none (body[data-hud-hide]): skip its per-tick JS (#7239).
  *  ARRANGE HUD lifts that hide and shows it as a ghost, so it paints while the editor is open. */
 const hudShown = (id) => (id === "gaps" ? !_hudVis.hideGaps : !dep.HudElements || dep.HudElements.isOn(id)) || !!document.body.hasAttribute?.("data-hud-arrange");
+/** The pieces a tick skips while off, and how invalidateFit paints one that comes back during a pause. */
+const PIECES = { gaps: (p, tt) => { _gapsOff = false; gapsReturn(p, tt); }, time: (p, tt) => paintTime(p, sessionOf(tt)), delta: (p) => _sec?.paintDelta(p),
+  ot: (p, tt) => paintOt(p, tt), aero: (p) => paintAero(p), energy: paintEnergy, bb: paintBb,
+  tyre: (p) => { if (G.tyres?.on()) { paintTyre(p); paintTyrePit(p); } } }, PIECE_IDS = Object.keys(PIECES);
 /** The cue may be all the bottom strip holds (upright as shipped), so the strip's "empty" mark goes with it (#16039). */
 const showCue = (on) => { if (els.pitCue && els.pitCue.hidden === on) { hHidden(els.pitCue, !on); if (els.pitCue.parentNode) hData(els.pitCue.parentNode, "cue", on ? "1" : null); dep.HudLayout?.syncBottomStrip?.(); } };
-function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
-  // The touch dock and the pit actions remain operable when HIDE HUD is on.
+// The touch buttons and the chips read one answer.
+function otGate(player, timeTrial, spokenFlag) {
   const pit = G.pits;
-  const canWork = canService && pit?.canWork?.(player) && !G.netPlay?.active?.();
-  const workHidden = !canWork, endHidden = !canWork || !timeTrial;
-  const pitVisChanged = (els.workBtn && els.workBtn.hidden !== workHidden)
-    || (els.endSessionBtn && els.endSessionBtn.hidden !== endHidden);
-  hHidden(els.workBtn, workHidden); hHidden(els.endSessionBtn, endHidden);
-  if (pitVisChanged) dep.HudLayout?.syncBottomStrip?.();
-  const gasFeedback = els.btnThrottle?.dataset?.touchFeedback, brakeFeedback = els.btnBrake?.dataset?.touchFeedback;
-  if (_ro && (gasFeedback || brakeFeedback)) {
-    const cue = _ro.pedalGrip(player, typeof WheelState !== "undefined" && WheelState.enabled());
-    hData(els.btnThrottle, "gripCue", gasFeedback && (cue === "spin" || cue === "slip") ? cue : null);
-    hData(els.btnBrake, "gripCue", brakeFeedback && cue === "lock" ? cue : null);
-  }
-  hToggle(els.btnBoost, "on", player.boostOn);
-  hData(els.btnBoost, "held", G.state === "race" && player.boostOn && (player.pitState === "box" || pit?.held?.(player) || G.cautionLevel?.() >= 2) ? "1" : null);   // ON but game.js ersHeld blocks deploy (#5783 K3)
-  hStyle(els.btnBoost, "--e", (Math.round((player.energy || 0) * 20) / 20).toFixed(2));
   // OVERTAKE (FIA 2026 B7.2.3(c), js/race/overtake-mode.js): EARNED under 1 s at
   // the detection line, granted at the timing line as a 0.5 MJ allowance for
   // that lap. The chip reads the allowance in MJ, the rule's own unit.
@@ -766,72 +755,88 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   }
   const otReady = !!player.otArmed;
   const otPaused = otHeld && !!player.otOn;
-  const otUnavailable = (!(player.otT > 0) && !otReady && !otPaused) || otOff;
+  return { otMJ, otHeld, otOff, otReason, otReady, otPaused, otUnavailable: (!(player.otT > 0) && !otReady && !otPaused) || otOff };
+}
+const aeroGate = (player) => ({ xOpen: (player.aeroX || 0) > 0.05, noZones: !(G.aeroZones && G.aeroZones.length), autoAero: G.raceAeroMode === "auto" });
+function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
+  // The touch dock and the pit actions remain operable when HIDE HUD is on.
+  const pit = G.pits;
+  const canWork = canService && pit?.canWork?.(player) && !G.netPlay?.active?.();
+  const workHidden = !canWork, endHidden = !canWork || !timeTrial;
+  const pitVisChanged = (els.workBtn && els.workBtn.hidden !== workHidden)
+    || (els.endSessionBtn && els.endSessionBtn.hidden !== endHidden);
+  hHidden(els.workBtn, workHidden); hHidden(els.endSessionBtn, endHidden);
+  if (pitVisChanged) dep.HudLayout?.syncBottomStrip?.();
+  const gasFeedback = els.btnThrottle?.dataset?.touchFeedback, brakeFeedback = els.btnBrake?.dataset?.touchFeedback;
+  if (_ro && (gasFeedback || brakeFeedback)) {
+    const cue = _ro.pedalGrip(player, typeof WheelState !== "undefined" && WheelState.enabled());
+    hData(els.btnThrottle, "gripCue", gasFeedback && (cue === "spin" || cue === "slip") ? cue : null);
+    hData(els.btnBrake, "gripCue", brakeFeedback && cue === "lock" ? cue : null);
+  }
+  hToggle(els.btnBoost, "on", player.boostOn);
+  hData(els.btnBoost, "held", G.state === "race" && player.boostOn && (player.pitState === "box" || pit?.held?.(player) || G.cautionLevel?.() >= 2) ? "1" : null);   // ON but game.js ersHeld blocks deploy (#5783 K3)
+  hStyle(els.btnBoost, "--e", (Math.round((player.energy || 0) * 20) / 20).toFixed(2));
+  const gate = otGate(player, timeTrial, spokenFlag), { otHeld, otOff, otReason, otReady, otPaused, otUnavailable } = gate;
   hToggle(els.btnOT, "on", player.otT > 0 || otPaused);
   hToggle(els.btnOT, "armed", otReady && !otOff);
   hAttr(els.btnOT, "aria-disabled", otUnavailable ? "true" : "false");
   hAttr(els.btnOT, "data-state", otOff ? otReason : player.otT > 0 ? "active"
     : otReady ? "ready" : otPaused ? "paused" : otHeld ? "held" : player.otEarned ? "earned" : "pending");
   hToggle(els.btnOT, "dead", otOff); hText(els.btnOT, !otOff && !player.retired && G.state === "race" && _ro?.otCue?.text || "OT");   // the gap, for the seconds before the Detection Line
-  const xOpen = (player.aeroX || 0) > 0.05;
-  const noZones = !(G.aeroZones && G.aeroZones.length);
-  const autoAero = G.raceAeroMode === "auto";
+  const aero = aeroGate(player), { xOpen, noZones, autoAero } = aero;
   hToggle(els.btnAero, "on", xOpen);
   hToggle(els.btnAero, "armed", !!player.xArmed && !xOpen);
   hToggle(els.btnAero, "dead", noZones);
   hAttr(els.btnAero, "aria-disabled", autoAero || noZones || !player.xArmed ? "true" : "false");
   hAttr(els.btnAero, "data-state", autoAero ? "automatic" : noZones || !player.xArmed ? "unavailable" : xOpen ? "active" : "armed");
   if (!showReadouts) return;
-  if (hudShown("ot")) {
-    const ot = player.otT > 0 ? "ot-active" : otOff ? "ot-off" : otReady ? "ot-armed" : player.otEarned ? "ot-cool" : "ot-off";
-    hClass(els.ot, ot);
-    hData(els.ot, "gate", otReason || null);
-    const mjTxt = otMJ.toFixed(2) + " MJ";
-    const otText = player.otT > 0 ? "OVERTAKE " + mjTxt
-                  : otOff ? (timeTrial ? "OT · OFF IN TT" : otReason === "pit-lane" ? "OT · PIT LANE"
-                    : otReason === "caution" ? "OT · CAUTION"
-                    : otReason === "vsc" ? "OT HELD · VSC"
-                    : otReason === "low-grip" ? "OT · LOW GRIP"
-                    : otReason === "opening-lap" ? "OT · LAP 1"
-                    : otReason === "waiting-for-leader" ? "OT · GRID"
-                    : otReason === "race-control" ? "OT · RESTART"
-                    : "NO OVERTAKE")
-                  : otReady ? "OT READY " + mjTxt
-                  : otPaused ? "OT PAUSED " + mjTxt : (player._otHold || !otHeld && (player.otEarned || (G.session === "quali" && !(player.otT > 0) && !otReady && !otPaused))) ? "OT · NEXT LAP" : otHeld ? "OT HELD " + mjTxt : "OT · CLOSE IN";
-    hText(els.ot, otText);
-    hAttr(els.ot, "aria-label", player.otT > 0 ? hT("hud.overtake.active", { time: mjTxt }, "Overtake active, {time} left")
-      : otOff ? (timeTrial ? hT("hud.overtake.timeTrial", null, "Overtake is not used in Time Trial")
-        : otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
-        : otReason === "caution" || otReason === "vsc" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
-        : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
-        : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
-        : otReason === "waiting-for-leader" ? hT("hud.overtake.waitingLeader", null, "Overtake waiting for the leader")
-        : otReason === "race-control" ? hT("hud.overtake.restart", null, "Overtake held after the restart — available from the next lap")
-        : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
-      : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
-      : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
-      : (player._otHold || !otHeld && (player.otEarned || (G.session === "quali" && !(player.otT > 0) && !otReady && !otPaused))) ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
-      : otHeld ? hT("hud.overtake.held", { time: mjTxt }, "Overtake allowance held, {time} — unavailable at this speed")
-      : hT("hud.overtake.pending", null, "Overtake unavailable — be within one second at the detection line"));
-  }
-  if (!hudShown("aero")) return;
-  const aeroClass = noZones ? "ax-none" : xOpen ? "ax-open"
-    : player.xArmed ? "ax-armed" : "ax-off";
-  hClass(els.aero, aeroClass);
+  if (hudShown("ot")) paintOt(player, timeTrial, gate);
+  if (hudShown("aero")) paintAero(player, aero);
+}
+
+/** The OVERTAKE chip. */
+function paintOt(player, timeTrial, { otMJ, otHeld, otOff, otReason, otReady, otPaused } = otGate(player, timeTrial)) {
+  hClass(els.ot, player.otT > 0 ? "ot-active" : otOff ? "ot-off" : otReady ? "ot-armed" : player.otEarned ? "ot-cool" : "ot-off");
+  hData(els.ot, "gate", otReason || null);
+  const mjTxt = otMJ.toFixed(2) + " MJ", nextLap = player._otHold || !otHeld && (player.otEarned || (G.session === "quali" && !(player.otT > 0) && !otReady && !otPaused));
+  hText(els.ot, player.otT > 0 ? "OVERTAKE " + mjTxt
+                : otOff ? (timeTrial ? "OT · OFF IN TT" : otReason === "pit-lane" ? "OT · PIT LANE"
+                  : otReason === "caution" ? "OT · CAUTION"
+                  : otReason === "vsc" ? "OT HELD · VSC"
+                  : otReason === "low-grip" ? "OT · LOW GRIP"
+                  : otReason === "opening-lap" ? "OT · LAP 1"
+                  : otReason === "waiting-for-leader" ? "OT · GRID"
+                  : otReason === "race-control" ? "OT · RESTART" : "NO OVERTAKE")
+                : otReady ? "OT READY " + mjTxt
+                : otPaused ? "OT PAUSED " + mjTxt : nextLap ? "OT · NEXT LAP" : otHeld ? "OT HELD " + mjTxt : "OT · CLOSE IN");
+  hAttr(els.ot, "aria-label", player.otT > 0 ? hT("hud.overtake.active", { time: mjTxt }, "Overtake active, {time} left")
+    : otOff ? (timeTrial ? hT("hud.overtake.timeTrial", null, "Overtake is not used in Time Trial")
+      : otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
+      : otReason === "caution" || otReason === "vsc" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
+      : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
+      : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
+      : otReason === "waiting-for-leader" ? hT("hud.overtake.waitingLeader", null, "Overtake waiting for the leader")
+      : otReason === "race-control" ? hT("hud.overtake.restart", null, "Overtake held after the restart — available from the next lap")
+      : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
+    : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
+    : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
+    : nextLap ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
+    : otHeld ? hT("hud.overtake.held", { time: mjTxt }, "Overtake allowance held, {time} — unavailable at this speed")
+    : hT("hud.overtake.pending", null, "Overtake unavailable — be within one second at the detection line"));
+}
+
+/** The AERO chip. */
+function paintAero(player, { xOpen, noZones, autoAero } = aeroGate(player)) {
+  hClass(els.aero, noZones ? "ax-none" : xOpen ? "ax-open" : player.xArmed ? "ax-armed" : "ax-off");
   // The TEXT answers "where is the zone", so it keys off position, not arming.
   // Keying it off xArmed showed "AERO 0m" to a car standing INSIDE a zone but
   // too slow to arm — a distance readout of zero, which reads as "the zone is
   // right here" rather than "you are in it". Whether the mode is available is
   // the CLASS's job (ax-armed lights the chip), so the two never contradict.
   const dz = !autoAero && !noZones && !xOpen && G.aeroZoneAhead ? G.aeroZoneAhead(player.s || 0) : Infinity;
-  const aeroText = autoAero ? (xOpen ? "AUTO STRAIGHT" : "AERO AUTO")
-    : noZones ? "NO AERO ZONE"
-    : xOpen ? "STRAIGHT MODE"
-    : dz === 0 ? "AERO ZONE"
-    : dz < 900 ? "AERO " + Math.round(dz) + "m"
-    : "CORNER MODE";
+  hText(els.aero, autoAero ? (xOpen ? "AUTO STRAIGHT" : "AERO AUTO") : noZones ? "NO AERO ZONE" : xOpen ? "STRAIGHT MODE"
+    : dz === 0 ? "AERO ZONE" : dz < 900 ? "AERO " + Math.round(dz) + "m" : "CORNER MODE");
   hData(els.aero, "zone", autoAero ? (xOpen ? "straight" : "auto") : (xOpen || noZones) ? null : dz === 0 ? "in" : dz < 900 ? "near" : null);
-  hText(els.aero, aeroText);
   hAttr(els.aero, "aria-label", autoAero ? (xOpen ? hT("hud.aero.autoStraight", null, "Automatic Straight Mode active") : hT("hud.aero.auto", null, "Active aero automatic"))
     : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active")
     // The name carries what the chip shows (#8334 row 3); metres in 10s so a 10 Hz paint does not chatter.
@@ -881,6 +886,56 @@ const gapsReturn = (player, timeTrial) => { _gapWho.fill(null); paintGaps(player
 // LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
 const paintTime = (player, sess) => { hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && (player.lap | 0) < 1 ? 0 : player.lapTime));
   hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null); };
+
+/** ENERGY as a number (MJ, the 2026 rule's unit) and the last tick's deploy/harvest state, not only a bar length. */
+function paintEnergy(player) {
+  // --fill drives transform: scaleX (css/hud.css): a style/composite write, not a width relayout (#13065).
+  hStyle(els.energy, "--fill", clamp(player.energy, 0, 1).toFixed(2));
+  if (!_ro) return;
+  const en = _ro.energy(player.energy, _eState);
+  hText(_rx.energyN, en.text); hAttr(_rx.energyBox, "aria-label", en.label);
+  hData(_rx.energyBox, "ers", _eState === "idle" ? null : _eState);
+}
+/** BRAKE BIAS: the set-up sheet's split, fixed for the race (game.js recomputePlayerMods). Touch hides it unless placed (css/hud.css, data-hl-user): one spelling per value there. */
+function paintBb(player) {
+  if (!_ro || !_rx.bb || !(player.brakeBias !== _bbIn || Dom.isDesktop() || _rx.bb.hasAttribute?.("data-hl-user"))) return;
+  const bb = _ro.bbText(_bbIn = player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
+  hText(_rx.bb, bb);
+  hAttr(_rx.bb, "aria-label", hT("hud.brakeBias", { pct: bb.slice(3) }, "Brake bias {pct} front"));
+}
+/** DAMAGE chip (js/ui/hud-damage.js): display only. */
+const paintDamage = (player) => { if (typeof HudDamage !== "undefined" && hudShown("damage")) HudDamage.sync(player); };
+/** The plan the pit wall would run; a practice, a time trial and qualifying have no race strategy line. */
+const tyrePlan = (player, timeTrial, pitReadouts) => (sessionOf(timeTrial) === "race" && G.pits?.planInfo ? G.pits.planInfo(player, pitReadouts) : null);
+/** The TYRES chip: wear, heat and the plan line. */
+function paintTyre(player, spent = G.tyres.spent(player), left = tyreLapsLeft(player), pl = tyrePlan(player, G.timeTrial)) {
+  hText(els.tyreCode, (player.tyre && player.tyre.code) || "-");
+  hStyle(els.tyreFill, "--fill", clamp(1 - spent, 0, 1).toFixed(2));
+  hData(els.tyre, "wear", spent >= 1 ? "gone" : spent >= TYRE_WARN ? "warn" : "ok");
+  // How many LAPS that is, at the rate this driver has been using it: a percentage says how worn,
+  // only laps say whether it reaches the flag. Read by the bar's ::after (css/hud.css), not a new node.
+  const bar = els.tyreFill?.parentNode, laps = left == null || spent >= 1 ? "" : left < 0.5 ? "<1 L" : Math.min(99, Math.round(left)) + "L";
+  if (bar?.dataset && bar.dataset.laps !== laps) bar.dataset.laps = laps;
+  // THE PLAN LINE (PitLane.planInfo), under the tyre bar: the stops, the next box lap, the compound;
+  // amber the lap before, --you on the lap, and CHEAPER STOP under a caution that fits it.
+  const ty = typeof HudTyres !== "undefined" && HudTyres;
+  // The seed's plate holds "BOX NEXT LAP · M" whole, so that call keeps its tyre; every other line takes the short form.
+  const chip = pl && ty && vpW() < 960 ? tyreEdgeHelmet() : 0;
+  if (els.plan) hText(els.plan, pl?.called ? pl.text : chip === 2 || (chip && pl.state !== "soon") ? ty.compactPlan(pl) : pl?.text || "");
+  hData(els.tyre, "plan", pl && pl.state || null);
+  // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue when the set is below its window
+  // and red above it, with ❄/▲ after it for anyone the hue does not reach; the chip's aria-label
+  // (role="img") says compound, heat, laps left and the plan in words.
+  if (ty) ty.paint(els.tyre, G.tyres.temperatureInfo?.(player),
+    { code: player.tyre && player.tyre.code, lapsLeft: spent >= 1 ? null : left, spent, plan: pl && pl.text });
+}
+/** The chip fills as a pit commitment runs, then stays lit through the lane and the box. */
+function paintTyrePit(player) {
+  const pit = G.pits, at = player.pitState, frac = pit ? pit.commitFrac(player) : 0, state = !pit ? null : at === "lane" || at === "box" ? at : frac > 0 ? "commit" : null;
+  hData(els.tyre, "pit", state);
+  if (state === "commit") hStyle(els.tyre, "--pit-commit", frac.toFixed(2));
+}
+const tyreLapsLeft = (player) => (G.tyres.lapsLeft ? G.tyres.lapsLeft(player) : null);
 
 function updateHud(force, dtMs) {
   if (!(Number.isFinite(dtMs) && dtMs > 0)) dtMs = 16.7;   // forced refreshes and the first frame: one nominal frame
@@ -948,7 +1003,7 @@ function updateHud(force, dtMs) {
   els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
   const gapsBack = _gapsOff;
-  _unpainted = ["gaps", "time", "delta"].filter((id) => !hudShown(id)); _gapsOff = _unpainted.includes("gaps");
+  _unpainted = PIECE_IDS.filter((id) => !hudShown(id)); _gapsOff = _unpainted.includes("gaps");
   if (gapsBack && !_gapsOff) gapsReturn(player, timeTrial);
   fitHud();                    // below the throttle: this reads layout, per TICK not per frame
   syncAlong();
@@ -972,7 +1027,7 @@ function updateHud(force, dtMs) {
   if (rank) _lastRank = rank;
   paintDash(player);   // this tick frame's instruments, after fitHud's reads (see the top)
   hText(els.lap, Math.min(player.lap || 1, G.lapsTarget) + "/" + G.lapsTarget);
-  if (typeof HudDamage !== "undefined" && hudShown("damage")) HudDamage.sync(player);   // DAMAGE chip (js/ui/hud-damage.js) — display only
+  paintDamage(player);
   // THE LAP JUST DRIVEN. A race showed only the running clock, which snaps to
   // zero at the line, so unless the lap was a best the driver never saw it.
   // Hold it for the first 3 s of the next lap, green when it is a personal best
@@ -988,28 +1043,10 @@ function updateHud(force, dtMs) {
   if (_holdOn && !(player.lapTime < 3)) _holdOn = false;
   if (hudShown("time")) paintTime(player, sess);
   if (player.best !== _bestIn) { _bestIn = player.best; hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-"); }
-  // ENERGY as a number and a state, not only a bar length: MJ (the 2026 rule's
-  // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
-  // Hidden by HUD ELEMENTS: no per-tick strings (#7406); _ePrev still follows the pack.
-  const eOn = hudShown("energy");
-  // --fill drives transform: scaleX (css/hud.css): a style/composite write, not a width relayout (#13065).
-  if (eOn) hStyle(els.energy, "--fill", clamp(player.energy, 0, 1).toFixed(2));
-  if (_ro) {
-    if (eOn) {
-      const st = _ro.ersState(player.deploying && !(player.otT > 0), player.energy, _ePrev);
-      const en = _ro.energy(player.energy, st);
-      hText(_rx.energyN, en.text);
-      hData(_rx.energyBox, "ers", st === "idle" ? null : st);
-      hAttr(_rx.energyBox, "aria-label", en.label);
-    }
-    _ePrev = player.energy;
-    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods). Touch hides it unless placed (css/hud.css, data-hl-user): one spelling per value there.
-    if (_rx.bb && hudShown("bb") && (player.brakeBias !== _bbIn || Dom.isDesktop() || _rx.bb.hasAttribute?.("data-hl-user"))) {
-      const bb = _ro.bbText(_bbIn = player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
-      hText(_rx.bb, bb);
-      hAttr(_rx.bb, "aria-label", hT("hud.brakeBias", { pct: bb.slice(3) }, "Brake bias {pct} front"));
-    }
-  }
+  // Hidden by HUD ELEMENTS: no per-tick strings (#7406); the state and _ePrev still follow the pack.
+  if (_ro) { _eState = _ro.ersState(player.deploying && !(player.otT > 0), player.energy, _ePrev); _ePrev = player.energy; }
+  if (hudShown("energy")) paintEnergy(player);
+  if (hudShown("bb")) paintBb(player);
   const spokenFlag = speakHud(player, cars, timeTrial);
   // TYRES (js/physics/tyre-model.js). The widget is hidden entirely while the
   // setting is off — the shipped default — so a player who never turns it on
@@ -1018,58 +1055,24 @@ function updateHud(force, dtMs) {
   // three colour states are the three things the engineer would say on the
   // radio: fine, think about a stop, you are past it.
   const tyres = G.tyres, pit = G.pits;
-  const tyreOn = !!(tyres && tyres.on());
+  const tyreOn = !!(tyres && tyres.on()), tyreShown = hudShown("tyre");
   syncDriveControls(player, tyreOn || timeTrial, timeTrial, true, spokenFlag);
   hHidden(els.tyre, !tyreOn);
   let pitReadouts;   // synchronous HUD tick only; never retained on a car
   if (tyreOn) {
-    const spent = tyres.spent(player);
-    hText(els.tyreCode, (player.tyre && player.tyre.code) || "-");
-    hStyle(els.tyreFill, "--fill", clamp(1 - spent, 0, 1).toFixed(2));
-    hData(els.tyre, "wear", spent >= 1 ? "gone" : spent >= TYRE_WARN ? "warn" : "ok");
-    // …and how many LAPS that is, at the rate this driver has been using it:
-    // a percentage says how worn, only laps say whether it reaches the flag.
-    // An attribute read by the bar's ::after (css/hud.css), not a new node.
-    const left = tyres.lapsLeft ? tyres.lapsLeft(player) : null;
+    const spent = tyres.spent(player), left = tyreLapsLeft(player);
     if (dep.HudStrategy && (!dep.HudElements || dep.HudElements.isOn("strat"))) pitReadouts = { player, spent, left };
-    const bar = els.tyreFill && els.tyreFill.parentNode;
-    if (bar && bar.dataset) {
-      const txt = left == null || spent >= 1 ? "" : left < 0.5 ? "<1 L" : Math.min(99, Math.round(left)) + "L";
-      if (bar.dataset.laps !== txt) bar.dataset.laps = txt;
-    }
-    // THE PLAN LINE: the reference plan the pit wall would run (PitLane.planInfo),
-    // under the tyre bar \u2014 the stops, the next box lap, the compound; amber the
-    // lap before, --you on the lap, and CHEAPER STOP under a caution that fits it.
-    // Practice / TT / quali: hide the race strategy line.
-    const practice = sessionOf(timeTrial) !== "race";
     // The plan feeds the tyre chip and STRATEGY (pitReadouts): with both hidden nobody reads it.
-    const tyreShown = hudShown("tyre");
-    const pl = (!practice && pit && pit.planInfo && (tyreShown || pitReadouts)) ? pit.planInfo(player, pitReadouts) : null;
+    const pl = tyreShown || pitReadouts ? tyrePlan(player, timeTrial, pitReadouts) : null;
     if (pitReadouts) pitReadouts.plan = pl;
-    const ty = typeof HudTyres !== "undefined" && HudTyres;
-    // The seed's plate holds "BOX NEXT LAP · M" whole, so that call keeps its tyre; every other line takes the short form.
-    const chip = pl && ty && vpW() < 960 ? tyreEdgeHelmet() : 0;
-    if (els.plan) hText(els.plan, pl?.called ? pl.text : chip === 2 || (chip && pl.state !== "soon") ? ty.compactPlan(pl) : pl?.text || "");
-    hData(els.tyre, "plan", pl && pl.state || null);
-    // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue
-    // when the set is below its window and red above it, with ❄/▲ after it for
-    // anyone the hue does not reach — and the chip's aria-label (role="img")
-    // says compound, heat, laps left and the plan in words.
-    if (ty && tyreShown) {
-      ty.paint(els.tyre, tyres.temperatureInfo?.(player),
-        { code: player.tyre && player.tyre.code, lapsLeft: spent >= 1 ? null : left, spent, plan: pl && pl.text });
-    }
+    if (tyreShown) paintTyre(player, spent, left, pl);
   }
   if (tyreOn || timeTrial) {
     // THE PIT CUE, and it replaces a button rather than decorating one. A stop
     // is called by holding the car on the pit side at the entry, so the dwell
     // has to be visible: without it a driver cannot tell the gesture is
-    // registering and will give up on it half a second in. The compound chip
-    // fills as the commitment runs, then stays lit through the lane and the box.
-    const state = pit ? (player.pitState === "lane" || player.pitState === "box" ? player.pitState
-                         : pit.commitFrac(player) > 0 ? "commit" : "") : "";
-    hData(els.tyre, "pit", state || null);
-    if (state === "commit") hStyle(els.tyre, "--pit-commit", pit.commitFrac(player).toFixed(2));
+    // registering and will give up on it half a second in.
+    if (tyreShown) paintTyrePit(player);
     // THE PIT CUE. The chip above says the gesture is REGISTERING; this says where and which way:
     // the lane is 450 m of arc with nothing drawn on it. PitLane.cue owns the rules; this paints them.
     const c = pit && pit.cue(player);
@@ -1197,7 +1200,7 @@ function resetRace() {
   _lastRank = 0; _posFlashT = 0; if (els.pos) delete els.pos.dataset.delta;
   _gearShown = "";   // the grid's first gear: no pop
   _holdLap = 0; _holdPrev = 0; _holdOn = false; if (_gapClk) _gapClk.reset(); if (_sec) _sec.resetDeltas();
-  _ePrev = NaN; _blueSaid = null; _blueLaps = 0;
+  _ePrev = NaN; _eState = "idle"; _blueSaid = null; _blueLaps = 0;
   // THE GAP CHIPS CARRY STATE ACROSS SESSIONS: a time trial paints the ghost
   // delta's colour inline, a race the neighbour's team bar, the tow halo and
   // the pit-window suffix — and neither branch clears the other's. The write
@@ -1222,13 +1225,13 @@ function resetRace() {
 // for the tick.
 function invalidateFit() {
   // A paused race runs no tick: paint a piece just shown here (ARRANGE HUD, the HUD ELEMENTS checklist), and no other: a whole tick would hide ARRANGE HUD's samples.
-  const back = G.paused && (G.state === "race" || G.state === "count") && !hudPaintHidden() ? _unpainted.filter(hudShown) : [];
-  _unpainted = _unpainted.filter((id) => !back.includes(id));
-  if (back.includes("gaps")) { _gapsOff = false; gapsReturn(G.player, G.timeTrial); }
-  if (back.includes("time")) paintTime(G.player, sessionOf(G.timeTrial));
-  if (back.includes("delta")) _sec?.paintDelta(G.player);
-  _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;
+  _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;   // first: the tyre plan line below reads the edge verdict
   _fitPending = true;
+  const held = G.paused && (G.state === "race" || G.state === "count") && !hudPaintHidden(), back = held ? _unpainted.filter(hudShown) : [];
+  _unpainted = _unpainted.filter((id) => !back.includes(id));
+  for (const id of back) PIECES[id](G.player, G.timeTrial);
+  // On every call, not once: ARRANGE HUD closing puts its sample's `hidden` back on a chip painted under it.
+  if (held) paintDamage(G.player);
   invalidateLaneRects();   // MOVE & SIZE / HUD ELEMENTS / scale — clippers moved
   if (!_hudTop || hudPaintHidden()) return;
   const root = document.documentElement;
