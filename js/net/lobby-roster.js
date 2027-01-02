@@ -58,14 +58,15 @@ const LobbyRoster = (function () {
     const car = span("vs-car", rosterDriverName(profile));
     car.title = full;
     frag.appendChild(car);
+    li.appendChild(frag);
+    const row = peerId != null ? decorate(li, peerId) : li;
     if (team && overBudget(profile.parts, team)) {   // said before the start, on every phone in the room (#16672)
       const note = span("vs-hint", peerId == null ? "Over the parts budget: you race a factory car" : "Over the parts budget: races a factory car");
-      note.style.flex = "1 0 100%";   // its own line in the wrapping row
+      note.style.flex = "1 0 100%";   // its own line, after the row's buttons
       note.dataset.factoryCar = "";
-      frag.appendChild(note);
+      row.appendChild(note);
     }
-    li.appendChild(frag);
-    return peerId != null ? decorate(li, peerId) : li;
+    return row;
   }
 
   function replace(el, node) {

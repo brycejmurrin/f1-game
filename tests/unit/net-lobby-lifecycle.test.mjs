@@ -156,7 +156,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
       consumeInviteUrl: () => false,
     }, handshake || null),
     NetQr: { draw: () => false },
-    Parts: parts || { BUDGET: 780, getFactorySetup: () => "factory", getCost: () => 0 },
+    Parts: parts || { BUDGET: 780, getFactorySetup: () => "factory", getCost: () => 0, freeBudget: () => 780 },
     NetScan: {
       supported: () => true,
       create: () => scanFactory(),
