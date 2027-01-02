@@ -100,7 +100,7 @@ test("B3: dependsOn — WAIT while a named PR is open and unmerged, --no-wait ov
   assert.equal(wait.out.split("\n").at(-1).split(";")[0], "= brief waiting — 1 dependsOn issue(s) or PR(s) still open");
   const forced = run({ ...SPEC, dependsOn: [1] }, ["--no-wait"], api);
   assert.equal(forced.rc, 0, forced.out);
-  assert.equal(forced.out.split("\n").find((l) => l.startsWith("DEPENDS ON:")).split(" (")[0], "DEPENDS ON: #1 — sync onto each once it merges");
+  assert.equal(forced.out.split("\n").find((l) => l.startsWith("DEPENDS ON:")).split(" (")[0], "DEPENDS ON: #1 — once it closes or merges, sync onto it");
   assert.equal(run({ ...SPEC, dependsOn: [2] }, [], api).rc, 0, "a merged dependency passes");
   assert.equal(run({ ...SPEC, dependsOn: [9] }, [], api).rc, 3, "an unreadable dependency is cannot-judge");
   assert.deepEqual(lintBrief(renderBrief({ ...SPEC, dependsOn: [1], rows: ["a"] })).length ?? 0, lintBrief(renderBrief(SPEC)).length ?? 0, "the new lines lint clean");
@@ -238,7 +238,7 @@ test("#16676 m2: the intake check adds the batches live planners may still file"
   assert.equal(no.rc, 2, no.out);
   assert.equal(no.out.split("\n").at(-1).split(" (D-059")[0], "= brief intake-paused — 22 open `batch` issues, and up to 8 more from 2 live planning session(s) (plan-a, plan-b)", "5 each, less the 2 plan-b filed");
   assert.equal(at(21, two).rc, 0, "29 in all goes");
-  assert.equal(at(22, [live("plan-a", { status_bucket: "completed" }), live("plan-b"), live("hunt-c"), live("x", { tags: ["apex:issue-4"] })]).rc, 0, "a finished planner, a hunter and a worker add nothing");
+  assert.equal(at(22, [live("plan-a", { status_bucket: "completed" }), live("plan-b"), live("hunt-c"), live("x", { tags: ["apex:issue-4"] }), live("fix-plan-builder"), live("planet-art")]).rc, 0, "a finished planner, a hunter, a worker and a slug that only contains plan add nothing");
   const capped = (slug, n) => live(slug, { tags: [`apex:task-${slug}`, `apex:cap-${n}`] });
   assert.equal(at(10, ["a", "c", "d", "e", "f", "g", "h"].map((x) => capped(`plan-${x}`, 2))).rc, 0, "a wave of 8 at cap 2 admits its last planner");
   assert.equal(at(25, [capped("plan-a", 0), live("plan-c", { status_bucket: "review_ready" })]).rc, 0, "cap 0 and an ended turn add nothing");
@@ -289,6 +289,10 @@ test("#16676 m2: an OWNED file that does not exist is named, unless the spec or 
   assert.deepEqual(spec(`one new \`${made}\``), [made]);
   assert.deepEqual(spec(`\`${made}\` (new)`), [made]);
   assert.deepEqual(spec(`new \`${gone}\`, \`${made}\``), [gone, made]);
+  assert.deepEqual(spec(`one new test file \`${made}\``), [made]);
+  for (const t of [`add a new test for \`${made}\``, `a new line in \`${made}\``, `no new \`${made}\``, `\`${made}\` (not new)`, `\`${made}\` (create nothing here)`])
+    assert.equal(spec(t), undefined, `${t}: does not mark the path new`);
+  assert.equal(run({ ...SPEC, owned: [...SPEC.owned, ["tools/ci", "nope"].join("/")] }).rc, 1, "a file with no extension is judged too");
   assert.equal(spec(`\`${made}\``), undefined, "unmarked: render refuses it");
 });
 

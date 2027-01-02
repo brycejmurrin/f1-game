@@ -632,7 +632,7 @@ export function livePlanners(sessions = [], batches = []) {
     if (!isLive(s) || normalizeSessionBucket(s.status_bucket) === "review_ready") continue;
     const tag = (s.tags || []).find((t) => /^apex:task-/.test(t));
     const slug = tag ? tag.slice("apex:task-".length) : (/(?:^|\W)TASK\s+([a-z0-9-]+)/.exec(String(s.title || "")) || [])[1];
-    if (!slug || !/\bplan/.test(slug)) continue;
+    if (!slug || !/^plan(?:ner)?(?:-|$)/.test(slug)) continue;
     const filed = batches.filter((b) => new RegExp(`(?<![\\w-])${slug}(?![\\w-])`).test(String(b?.body || ""))).length;
     const capTag = (s.tags || []).map((t) => /^apex:cap-(\d+)$/.exec(t)).find(Boolean), cap = capTag ? Number(capTag[1]) : PLANNER_CAP;
     if (filed < cap) left.set(slug, cap - filed);
@@ -745,9 +745,13 @@ const inTree = (p) => fs.existsSync(path.join(REPO_ROOT, p))
 export function missingOwned(s, exists = inTree) {
   if (["CONTINUE PR", "SYNC"].includes(s?.kind)) return [];
   const fresh = (s?.new || []).map(bare);
-  return (s?.owned || []).map(bare).filter((p) => /^[\w./-]+\.\w+$/.test(p) && !/^(?:docs\/changelog\.d|tests\/data\/ratchets\.d)\//.test(p)
+  return (s?.owned || []).map(bare).filter((p) => /^[\w./-]*[\w-]$/.test(p) && /[./]/.test(p) && !/^(?:docs\/changelog\.d|tests\/data\/ratchets\.d)\//.test(p)
     && !fresh.includes(p) && !exists(p));
 }
+/** The word must mark the PATH: `new \`p\``, `one new test file \`p\``, `new \`a\`, \`p\``; never "a new line in \`p\`" or "no new". */
+const NEW_NOUN = "(?:\\s+(?:(?:unit|test|js|docs?)\\s+)?(?:file|module|test|doc|page)s?)?";
+const NEW_BEFORE = new RegExp(`(?<!\\b(?:no|not|never)\\s+(?:an?\\s+)?)\\bnew${NEW_NOUN}:?\\s*(?:\`[^\`\\n]+\`(?:,\\s*(?:and\\s+)?|\\s+and\\s+))*\`?$`, "i");
+const NEW_AFTER = new RegExp(`^\`?\\s*\\((?:(?:both|all|an?|one)\\s+)?(?:new${NEW_NOUN}|created?(?:\\s+(?:it|this|file))?)\\s*[),;:]`, "i");
 /** The derived OWNED files an issue body marks as new (`one new \`path\``, `\`path\` (new)`), or never names (a test
  *  specFromIssue implied from the Done-when). Pure. */
 export function newInBody(owned, body) {
@@ -755,7 +759,7 @@ export function newInBody(owned, body) {
   return owned.filter((p) => {
     const at = [];
     for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + p.length)) at.push(i);
-    return !at.length || at.some((i) => /\bnew\b[^`,;.\n]{0,30}(?:`[^`\n]+`(?:,\s*(?:and\s+)?|\s+and\s+))*`?$/i.test(text.slice(Math.max(0, i - 300), i)) || /^`?\s*\((?:\w+\s+)?(?:new|created?)\b/i.test(text.slice(i + p.length)));
+    return !at.length || at.some((i) => NEW_BEFORE.test(text.slice(Math.max(0, i - 300), i)) || NEW_AFTER.test(text.slice(i + p.length)));
   });
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
@@ -1163,7 +1167,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.grant ? [`ASK (Bryce's grant, ${s.grant.at}): "${s.grant.words}"`] : []),
     `TASK: ${s.task}${isHunter(s) && !String(s.task).includes(DUP_SEARCH_RULE) ? ` Owner check: ${DUP_SEARCH_RULE}.` : ""}`,
     ...(Array.isArray(s.rows) && s.rows.length ? [`ROWS: ${s.rows.join(", ")} (push at each finished row)`] : []),
-    ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — sync onto each once it merges (sync-pr.mjs); never copy its change`] : []),
+    ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — once it closes or merges, sync onto it (sync-pr.mjs); never copy its change`] : []),
     ...(countFirst(s) ? [countFirstLine(s)] : []),
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [adoptBriefLine(s)] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
