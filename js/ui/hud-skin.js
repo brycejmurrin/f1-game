@@ -68,14 +68,13 @@ const HudSkin = (function () {
       }
       return;
     }
-    const cs = getComputedStyle(root);
+    const c = Teams.ink(t), cs = getComputedStyle(root);
     const text = _hexRgb(cs.getPropertyValue("--text")), bg = _hexRgb(cs.getPropertyValue("--bg"));
-    root.style.setProperty("--accent", G.cssCol(t.color));
+    root.style.setProperty("--accent", G.cssCol(c));
     if (!text || !bg) return;
-    const cT = _wcag(t.color, text), cB = _wcag(t.color, bg);
+    const cT = _wcag(c, text), cB = _wcag(c, bg);
     let ink = cT >= cB ? "var(--text)" : "var(--bg)";
-    // WCAG AA floor (#4351): if neither token reaches 4.5:1, pure black or white always does (>= 4.58).
-    if (Math.max(cT, cB) < 4.5) ink = _wcag(t.color, [0, 0, 0]) >= _wcag(t.color, [1, 1, 1]) ? "#000" : "#fff";
+    if (Math.max(cT, cB) < 4.5) ink = _wcag(c, [0, 0, 0]) >= _wcag(c, [1, 1, 1]) ? "#000" : "#fff";
     root.style.setProperty("--accent-ink", ink);
     // Menu accent TEAM resolves a concrete --red from the constructor colour.
     if (typeof AppearanceOpts !== "undefined" && AppearanceOpts && AppearanceOpts.menuAccent() === "team") {

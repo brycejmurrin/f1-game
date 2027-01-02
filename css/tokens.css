@@ -438,7 +438,7 @@
   --accent: var(--red);
   --accent-dim: color-mix(in oklab, var(--accent) 40%, var(--bg));
   /* INK for the one place text stands ON --accent: the radio card's number
-     plate. The accents run from #0f3cc9 (racing bulls) to #f5f5f5 (cadillac),
+     plate. The accents run from #1634cb (racing bulls) to #f5f5f5 (cadillac),
      so NO single ink clears 4.5:1 across them — each team names its own in the
      [data-team] blocks below, and tests/unit/nontext-contrast.test.mjs proves
      every pair. This is also what keeps --accent decoration: the team colour is
@@ -823,13 +823,13 @@ body:not(.desktop) {
 :root[data-team="mercedes"]    { --accent: #00b4ab; --accent-ink: var(--hud-ink-dark); }    /*  7.53:1 */
 :root[data-team="ferrari"]     { --accent: #dc0000; --accent-ink: var(--hud-ink-light); }  /*  4.82:1 */
 :root[data-team="mclaren"]     { --accent: #ff8000; --accent-ink: var(--hud-ink-dark); }    /*  7.73:1 */
-:root[data-team="redbull"]     { --accent: #ffd700; --accent-ink: var(--hud-ink-dark); }    /* 13.88:1 */
+:root[data-team="redbull"]     { --accent: #436dbf; --accent-ink: var(--hud-ink-light); }  /*  4.66:1 */
 :root[data-team="alpine"]      { --accent: #0093cc; --accent-ink: var(--hud-ink-dark); }    /*  5.61:1 */
 :root[data-team="racingbulls"] { --accent: #1634cb; --accent-ink: var(--hud-ink-light); }  /*  8.15:1 */
 :root[data-team="haas"]        { --accent: #da291c; --accent-ink: var(--hud-ink-light); }  /*  4.51:1 */
-:root[data-team="williams"]    { --accent: #0f3cc9; --accent-ink: var(--hud-ink-light); }  /*  7.76:1 */
+:root[data-team="williams"]    { --accent: #6e92ff; --accent-ink: var(--hud-ink-dark); }    /*  6.69:1 */
 :root[data-team="audi"]        { --accent: #fa470d; --accent-ink: var(--hud-ink-dark); }    /*  5.54:1 */
-:root[data-team="astonmartin"] { --accent: #b7e11b; --accent-ink: var(--hud-ink-dark); }    /* 12.80:1 */
+:root[data-team="astonmartin"] { --accent: #337a72; --accent-ink: var(--hud-ink-light); }  /*  4.67:1 */
 :root[data-team="cadillac"]    { --accent: #f5f5f5; --accent-ink: var(--hud-ink-dark); }    /* 17.86:1 */
 
 /* ---- APPEARANCE: menu accent presets (SETTINGS › APPEARANCE) ------------
