@@ -100,7 +100,7 @@ const HudStrategy = (function () {
   }
 
   const doc = typeof document !== "undefined" ? document : null;
-  let root = null, nodes = null;
+  let root = null, nodes = null, put = (el, v) => { if (el) el.textContent = v; };
   const last = { tyre: "", loss: "", next: "", uc: null, ucWho: null, cov: null, covWho: null };
   let short = false, shortPlayer = null, shortNext = null;
   const ctx = { hasRival: false, rivalInPit: false, rivalLapped: false, stopLeft: false, gapS: 0, lossS: 0, rivalWear: 0, myWear: 0 };
@@ -108,6 +108,7 @@ const HudStrategy = (function () {
 
   function build() {
     if (!(root ||= doc.getElementById("hud-strat"))) return false;
+    try { put = Dom.writer().hText; } catch (_) { put = (el, v) => { if (el) el.textContent = v; }; }
     nodes = {};
     const row = (k, head) => {
       const el = doc.createElement("div");
@@ -180,14 +181,19 @@ const HudStrategy = (function () {
     if (!gate.due(P.sectorKey(player.lap, G.sectorIdx))) return P.settle(dl, uc, oc, a, behind, nodes, mid);
     dl.uc = uc; dl.oc = oc; dl.ucWho = uc ? a : null; dl.ocWho = oc ? behind : null;
     nodes.ucdRow.hidden = !uc;
-    nodes.ucd.textContent = uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "";
+    put(nodes.ucd, uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "");
     nodes.ocdRow.hidden = !oc;
-    nodes.ocd.textContent = oc ? P.fmt(oc.s) + " · " + oc.laps + " L" + (behind.code ? " " + behind.code : "") : "";
+    put(nodes.ocd, oc ? P.fmt(oc.s) + " · " + oc.laps + " L" + (behind.code ? " " + behind.code : "") : "");
     nodes.replyRow.hidden = mid || !P.live(uc, oc);
     return true;
   }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("strat");
-  function set(k, v) { if (last[k] !== v) { last[k] = v; nodes[k].textContent = v; return true; } return false; }
+  function set(k, v) {
+    if (last[k] === v) return false;
+    last[k] = v;
+    put(nodes[k], v);
+    return true;
+  }
 
   /** js/ui/hud.js, once per HUD tick. Reads G; never writes a car. */
   function tick(G, player, readouts) {
