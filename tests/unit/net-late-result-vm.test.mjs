@@ -47,6 +47,20 @@ test("a late result redraws the guest's sheet once, with the badges of the real 
   assert.deepEqual(screen(guest).codes, h.codes, "a second result changes nothing");
 }));
 
+test("a late result that changes the winner points the results camera at the new one (#16718 m2)", () => lastLap(async (r) => {
+  const { host, guest } = r;
+  const winner = () => guest.G.cars.find((c) => c.finPos === 1).code;   // results-cam.js looks for the lowest finPos on the game's own cars
+  const first = await provisional(r);
+  assert.equal(winner(), first.codes[0]);
+  await r.until(() => host.G.state === "results", "the host's sheet", 40);
+  r.stall = false;
+  await r.run(0.5);
+  const codes = screen(guest).codes;
+  assert.notEqual(codes[0], first.codes[0], "precondition: the host's result has another winner");
+  assert.equal(winner(), codes[0]);
+  assert.deepEqual([...guest.G.cars].sort((a, b) => a.finPos - b.finPos).map((c) => c.code), codes, "every car has its place on the sheet");
+}));
+
 test("the link ends first: the sheet says so and the badges come from the guest's own order", () => lastLap(async (r) => {
   const first = await provisional(r);
   r.pair[0].close();
@@ -97,6 +111,22 @@ test("a host that quits with every friend home sends the result first", () => la
   assert.ok(guest.G.netPlay.lastResult(), "the guest holds the host's result after the link closed");
   assert.deepEqual(screen(guest).codes, order);
   assert.equal(screen(guest).card, "");
+}));
+
+test("a host that files and leaves: the guest who finishes later gets the sheet at once (#16718 m3)", () => lastLap(async (r) => {
+  const { host, guest } = r, me = guest.G.player;
+  guest.apex.setInput({ throttle: false, brake: true, steer: 0 });
+  await r.until(() => host.G.player.finished && r.hostOn(guest).finished, "the host home", 20);
+  host.G.endRace();   // what the host's own wait for a friend ends in (RaceControl POST_FINISH_CAP)
+  await r.until(() => guest.G.netPlay.peerResult(), "the host's result", 3);
+  host.G.quitToMenu();
+  await r.until(() => !guest.G.netPlay.active(), "the link closed", 3);
+  assert.equal(me.finished, false); assert.equal(guest.G.state, "race");
+  guest.apex.setInput({ throttle: true, brake: false, steer: 0 });
+  await r.until(() => me.finished, "the guest home", 40);
+  assert.ok(guest.G.cars.some((c) => !c.finished && !c.retired), "precondition: cars still run, so the phone's own rule would wait for them");
+  await r.until(() => guest.G.state === "results", "the guest's sheet", 1.5);
+  assert.equal(screen(guest).card, "", "the host's result, not a provisional one");
 }));
 
 test("a host that quits with a friend still driving files nothing", () => lastLap(async (r) => {

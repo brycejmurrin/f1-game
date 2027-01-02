@@ -452,6 +452,16 @@ test("a GUEST obeys a RESULT from the host", () => {
   assert.deepEqual(net.peerResult(), rows);
 });
 
+test("a second, different RESULT from the host never replaces the first (#16718 m1)", () => {
+  const { G, net, s } = started("guest");
+  const first = [{ d: "drv1", t: 10, p: 0 }, { d: "drv0", t: 11, p: 0 }];
+  s.deliver("result", first);
+  s.deliver("result", [{ d: "drv0", t: 8, p: 0 }, { d: "drv1", t: 9, p: 5 }]);   // valid on its own: only "first wins" refuses it
+  assert.deepEqual(net.peerResult(), first);
+  assert.deepEqual(Array.from(net.netOrder(G.cars.slice()), (c) => c.driverId), ["drv1", "drv0"], "the sheet is the first result's");
+  assert.deepEqual(G.cars.map((c) => [c.finishT, c.penalty]), [[11, 0], [10, 0]]);
+});
+
 test("a malformed host RESULT does not end the guest's classification wait", () => {
   const { net, s } = started("guest");
   for (const rows of [[{ d: "drv0" }, { d: "drv0" }],
@@ -2818,6 +2828,20 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   assert.equal(guestCars[1].penalty, 5, "the sheet keeps the +5 s instead of wiping it to 0");
   assert.equal(guestCar.penalty, 5);
   assert.deepEqual(guestOrder, hostOrder, "both peers show the same order");
+});
+
+for (const role of ["host", "guest"]) test(`a penalty that reaches the ${role} after it filed its order changes nothing (#16718 m1)`, () => {
+  const { G, net, s } = started(role);
+  G.lapsTarget = 3; G.raceT = 200;
+  const friend = G.cars[1], lap = (best, pen) => s.deliver("lap", { lap: 4, time: null, best, code: friend.code, invalid: true, pen, pw: "track limits" });
+  G.cars.forEach((c, i) => Object.assign(c, { finished: true, finishT: 197 + i, lap: 4, penalty: 0 }));
+  lap(90, 5);
+  assert.equal(friend.penalty, 5, "before the order is filed the owner's penalty counts");
+  net.netOrder(G.cars.slice());
+  lap(80, 15);
+  assert.equal(friend.best, 80, "the late LAP did arrive");
+  assert.equal(friend.penalty, 5, "the race is settled");
+  assert.equal(net.ownerPenalty(friend).pen, 5, "nothing is kept for a later sheet either");
 });
 
 // #10714: __apex.lobbyFake(true)'s 25 ms pump was cleared only by lobbyFake(false), so a lobby cancel
