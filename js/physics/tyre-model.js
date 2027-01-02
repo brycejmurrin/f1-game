@@ -432,6 +432,8 @@ const TyreModel = (function () {
   // Safety-car weave (#13593): modest extra slip heat. Race control stamps
   // c._scWeave (0..1) under the SC; 0 leaves the thermal step bit-identical.
   const WEAVE_SLIDE = 0.35;
+  // Caution wear (#16674): race control stamps c._scCaution at VSC and above.
+  const CAUTION_WEAR = 0.40;
   const COOL_V = 0.8;
   // Fraction of the thermal sink that is the asphalt (rest is air). oxiphysics
   // cools toward one ambient; we blend air + track so a hot dry surface holds
@@ -1033,8 +1035,9 @@ const TyreModel = (function () {
       if (!(lapFrac > 0)) return;
       const slipMul = 1 + W_SLIP_SPD * clamp(slide, 0, 1);
       const dry = tread > 0 ? dryWear(tread, env.carWet ? env.carWet(c) : meanWet()) : 1;   // the road under THIS car
+      const caution = (typeof c._scCaution === "number" && c._scCaution > 0) ? CAUTION_WEAR : 1;
       const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, env.lapsTarget, severityAt(track))
-        * hotWear(c.tyreTs, c.tyre.life, tread) * dry;
+        * hotWear(c.tyreTs, c.tyre.life, tread) * dry * caution;
       // Finite guard (temperature has one in tempInto): `x + NaN` is NaN and the
       // next tick's `c.tyreWear || 0` reads NaN as 0, so a single bad tick (a
       // NaN accSm through aiLoad) would wipe the set's accumulated wear.

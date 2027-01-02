@@ -2165,3 +2165,28 @@ test("#15546 W17: a fresh set does not inherit the old set's last-lap rate", () 
   env.wet = 1; s.fit(c, T.classRecord("inter"));
   assert.ok(Math.abs(s.lapsLeft(c) - s.planLaps(1, 25)) < 1e-9, `a new inter on a wet road plans its whole life: ${s.lapsLeft(c)}`);
 });
+
+// #16674 m1: wear is distance × load, so a slow lap currently spends the set
+// like a racing lap. Race control stamps `_scCaution` at VSC and above; the
+// wear step reads that mark and nothing about curvature or the racing line.
+test("#16674: two laps under the caution mark wear clearly less than two racing laps, for the player and the AI", () => {
+  const wear = (extra, speed) => {
+    const s = ctxFor({ laps: 20 }); s.setLevel("real");
+    const c = freshCar(s, 0.74, Object.assign({ speed }, extra));
+    run(s, c, 2, { speed });
+    return c.tyreWear;
+  };
+  const green = wear({}, 60);
+  const greenAgain = wear({}, 60);
+  assert.equal(greenAgain, green, "green-flag wear is unchanged");
+  const slowUnmarked = wear({}, 27);
+  assert.ok(Math.abs(slowUnmarked - green) / green < 0.2,
+    `a slow lap without the caution mark still wears like racing (${slowUnmarked} vs ${green})`);
+  const sc = wear({ _scCaution: 1 }, 27);
+  const vsc = wear({ _scCaution: 1 }, 36);
+  assert.ok(sc < green * 0.6, `two safety-car laps wear clearly less: ${sc} vs racing ${green}`);
+  assert.ok(vsc < green * 0.6, `two VSC laps wear clearly less: ${vsc} vs racing ${green}`);
+  const playerGreen = wear({ human: true, yawRateCur: 0, axFrac: 0, skidIntensity: 0 }, 60);
+  const playerSc = wear({ human: true, yawRateCur: 0, axFrac: 0, skidIntensity: 0, _scCaution: 1 }, 27);
+  assert.ok(playerSc < playerGreen * 0.6, `the player also saves the set under the mark: ${playerSc} vs ${playerGreen}`);
+});
