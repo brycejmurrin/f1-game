@@ -615,9 +615,11 @@ test("#16674: a rival on a set that lasts well does not put its first stop off t
 });
 
 test("#16674: a rival's set wearing as planned keeps the grid plan to the flag", () => {
-  for (const [laps, severity] of [[53, 1], [52, 1.3], [25, 1], [10, 1]]) for (const roll of ROLLS) {
-    const r = driveRace("ai", { laps, severity, rate: 1, roll, loss: 0.25 });
-    assert.equal(r.made.join(), r.grid.join(), `${laps} laps, severity ${severity}, roll ${roll}`);
+  const races = [[53, 1, 1], [52, 1.3, 1], [25, 1, 1], [25, 1, 0.8]];
+  for (const rate of [0.5, 0.8, 1]) races.push([5, 1, rate], [10, 1, rate]);
+  for (const [laps, severity, rate] of races) for (const roll of ROLLS) {
+    const r = driveRace("ai", { laps, severity, rate, roll, loss: 0.25 });
+    assert.equal(r.made.join(), r.grid.join(), `${laps} laps, severity ${severity}, wear x${rate}, roll ${roll}`);
   }
 });
 
@@ -628,4 +630,11 @@ test("#16674: the player's strategy panel re-cuts exactly as before", () => {
     for (const roll of ROLLS) all.push(driveRace("player", { laps, severity, rate, roll, loss: 0.25 }).trail);
   assert.ok(all.some((t) => new Set(t).size > 1), "anti-vacuity: the panel's plan does move");
   assert.equal(createHash("sha256").update(JSON.stringify(all)).digest("hex").slice(0, 16), "54c6857ebb0fc7cc");
+});
+
+test("#16674: a rival's set going off early still brings the stop forward", () => {
+  for (const roll of [0.5, 0.7, 0.9]) {
+    const r = driveRace("ai", { laps: 12, severity: 1, rate: 1.25, roll, loss: 0.25 });
+    assert.ok(r.made[0] < r.grid[0] && r.end < 1, `roll ${roll}: grid ${r.grid}, made ${r.made}, wear at the flag ${r.end.toFixed(2)}`);
+  }
 });
