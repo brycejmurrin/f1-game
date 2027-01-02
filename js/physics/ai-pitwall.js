@@ -213,8 +213,8 @@ var AiPitWall = (function () {
     return true;
   }
 
-  /* THE LAP A STOP WAS MADE ON (#13060 B4). lapsAt holds the raw box lap (c.lap), but a stint log's lap0 is
-     lap + tyreLapAdj: a pre-line box on lap 8 logs its set from lap 9. alignPlan runs after every pit-stop fit and
+  /* THE LAP A STOP WAS MADE ON (#13060 B4). lapsAt holds the raw box lap (c.lap), but a stint log's lap0 counts
+     from the next crossing: a pre-line box on lap 8 logs its set from lap 9. alignPlan runs after every pit-stop fit and
      stamps the raw lap on that log entry; an entry it never saw (RealRace.refit's rebuilt history, already raw; a
      restored log) reads its lap0. Keyed by the entry object, so the log keeps its shape on the wire. */
   const boxedAt = new WeakMap();
