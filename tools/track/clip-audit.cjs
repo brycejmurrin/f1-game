@@ -340,9 +340,16 @@ function attribute(id, r) {
     console.log(`   x${String(e.n).padStart(4)} max ${e.depth.toFixed(2)}m @frac ${e.frac.toFixed(3)}  ${k}`);
 }
 
+// Every operand counts: a second circuit used to be dropped and the run passed on the first alone (#16719).
+const named = args.filter((a, i) => (a === "-" || !a.startsWith("-")) && !VALUE_FLAGS.includes(args[i - 1]));
+const extra = named.slice(args.includes("--all") ? 0 : 1);
+if (extra.length) {
+  console.error(`clip-audit: takes one <trackId> or --all; extra: ${extra.map((a) => JSON.stringify(a)).join(" ")}`);
+  process.exit(2);
+}
 const ids = args.includes("--all")
   ? require("../lib/circuit-scope.cjs").scope(buildContext().Tracks.LIST.map((d) => d.id))   // APEX_CIRCUITS narrows --all
-  : [args.find((a, i) => !a.startsWith("-") && isNaN(+a) && args[i - 1] !== "--baseline")];
+  : named.filter((a) => a !== "-" && isNaN(+a));
 
 if (!ids[0]) {
   console.error("usage: clip-audit.cjs <trackId> [--why] | --all [--json] [--gate] [--lower] [--baseline FILE]");

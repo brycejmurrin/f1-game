@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tools/perf/bench-compare.mjs — is one build faster than another? Reads COMPARE BUILDS result files (js/perf/bench-run.js).
-// @doc Compares two COMPARE BUILDS phone results: faster, slower or unknown, with middle and spread; refuses unlike runs.
+// @doc Compares two COMPARE BUILDS phone results: faster, slower, unknown or possible slowdown; refuses unlike runs.
 // @skill phone-bridge
 //   node tools/perf/bench-compare.mjs <base.json> <new.json> [--same <base-again.json>]... [--json]
 // Each file is BENCHMARK's SAVE FILE, or the bridge's `bench result` reply. Run the base build twice and pass the second
