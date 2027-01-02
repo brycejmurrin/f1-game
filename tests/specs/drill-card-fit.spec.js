@@ -116,13 +116,28 @@ test.describe("a result card over its guide card at 852x393", () => {
       alpha: c.getImageData(0, 0, 1, 1).data[3], opacity: css.opacity };
   }, guide);
 
-  test("Aero: no instruction text shows through", async ({ page }) => {
+  test("Aero: no instruction text shows through, and no message covers the card until it closes", async ({ page }) => {
     test.setTimeout(BOOT_MS + 150000);
     await launchDrill(page, "aero", PHONES[0].insets);
     await bindAutopilot(page);
     await runToCard(page, 0);
     await expect(page.locator("#learn-aero-guide")).toBeVisible();   // it comes back on a drawn frame
     expect(await cover(page, "learn-aero-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
+
+    // #16657: #announce (z 15) painted over the card (z 12). Here it is as its painter leaves it
+    // (js/race/announce-banner.js), read in the same task, before a tick can take it down.
+    const message = () => page.evaluate(() => {
+      const card = document.getElementById("drill-card")?.getBoundingClientRect(), el = document.getElementById("announce");
+      document.getElementById("announce-text").textContent = "FULL THROTTLE EARLIER NEXT TIME, THEN HOLD IT TO THE LINE";
+      el.hidden = false;
+      const r = el.getBoundingClientRect();
+      return { painted: r.width > 0 && getComputedStyle(el).visibility === "visible",
+        over: !!card && r.width > 0 && r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top };
+    });
+    expect(await message(), "its box is kept, over the card, and unpainted").toEqual({ painted: false, over: true });
+    await page.locator("#drill-card-retry").tap();
+    await expect(page.locator("#drill-card")).toHaveCount(0);
+    await expect.poll(async () => (await message()).painted, { timeout: BOOT_MS }).toBe(true);
   });
 
   test("Racing Lines: no instruction text shows through, and its question can still be answered", async ({ page }) => {
@@ -141,5 +156,42 @@ test.describe("a result card over its guide card at 852x393", () => {
     await late.tap();
     await expect(late).toBeHidden();
     await expect(page.locator("#drill-card-verdict")).toHaveText(/^Right: LATE/);
+  });
+});
+
+// #16657: RESTART hides once a championship round is over (tests/unit/race-flow-fixes-vm.test.mjs pins when) and left its cell empty.
+test.describe("the phone pause card's door row at 852x393", () => {
+  test.use({ viewport: PHONES[0].viewport, hasTouch: true });
+
+  test("no empty cell without RESTART in the default, SIDE RIGHT and WIDE layouts; with it, the row is as it was", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 60000);
+    await bootApex(page);
+    await page.evaluate(() => window.__apex.race("monza", null, null, { grid: "tier" }));
+    await page.evaluate(() => { window.__apex.park(0.1); document.getElementById("pausebtn").click(); });
+    await expect(page.locator("#pm-resume")).toBeVisible();
+    const row = (layout, side, hidden) => page.evaluate(([l, s, h]) => {
+      const de = document.documentElement.dataset, $ = (id) => document.getElementById(id);
+      if (l) de.pauseLayout = l; else delete de.pauseLayout;
+      if (s) de.pauseSide = s; else delete de.pauseSide;
+      $("pm-restart").hidden = h;
+      SheetShape.reclassify();
+      const body = $("pm-restart").parentElement, css = getComputedStyle(body), z = body.currentCSSZoom || 1, b = body.getBoundingClientRect();
+      const y = $("pm-settings").getBoundingClientRect(), mid = y.top + y.height / 2;
+      const cells = [...body.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width && r.top < mid && r.bottom > mid; })
+        .map((c) => ({ id: c.id, r: c.getBoundingClientRect() })).sort((p, q) => p.r.left - q.r.left);
+      // The client box: a desktop-style browser keeps a 15px scrollbar gutter (.sheet-body, css/components.css) that is no cell.
+      const left = b.left + body.clientLeft * z;
+      const edges = [left + parseFloat(css.paddingLeft) * z, ...cells.flatMap((c) => [c.r.left, c.r.right]), left + (body.clientWidth - parseFloat(css.paddingRight)) * z];
+      const holes = []; for (let i = 0; i < edges.length; i += 2) holes.push(edges[i + 1] - edges[i]);
+      return { ids: cells.map((c) => c.id), hole: Math.max(...holes), gap: (parseFloat(css.columnGap) || 0) * z };
+    }, [layout, side, hidden]);
+    for (const [layout, side, full] of [["", "", ["pm-race-context", "pm-restart", "pm-settings"]],
+      ["", "right", ["pm-settings", "pm-restart", "pm-race-context"]], ["wide", "", ["pm-resume", "pm-restart", "pm-settings", "pm-quit"]]]) {
+      for (const hidden of [false, true]) {
+        const tag = `${layout || "grid"} ${side || "left"} RESTART ${hidden ? "hidden" : "shown"}`, r = await row(layout, side, hidden);
+        expect(r.ids, tag).toEqual(hidden ? full.filter((id) => id !== "pm-restart") : full);
+        expect(r.hole, tag + ": the widest space in the row is the grid's own gap").toBeLessThanOrEqual(r.gap + 2);
+      }
+    }
   });
 });
