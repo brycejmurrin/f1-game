@@ -159,13 +159,66 @@ test.describe("a result card over its guide card at 852x393", () => {
   });
 });
 
+/** #16682: LEARN scrolled on past its last door into a band two tap heights tall, kept for a BACK button that has its own row. */
+async function expectLearnEndsOnItsLastDoor(page) {
+  await page.locator("#mb-learn").tap();
+  await expect(page.locator("#learn-close")).toBeVisible();
+  for (const { name, viewport, insets } of PHONES) {
+    await page.setViewportSize(viewport);
+    await page.evaluate((v) => { for (const [k, px] of Object.entries(v)) document.documentElement.style.setProperty("--safe-area-inset-" + k, px + "px"); }, insets);
+    const end = () => page.evaluate(() => {
+      const list = document.querySelector("#learn .sheet-body"), door = [...list.querySelectorAll("button")].at(-1);
+      list.scrollTop = list.scrollHeight;
+      const l = list.getBoundingClientRect(), d = door.getBoundingClientRect(), back = document.getElementById("learn-close").getBoundingClientRect();
+      const at = (y) => door.contains(document.elementFromPoint(d.x + d.width / 2, y));
+      return { scrolls: list.scrollTop > 0, whole: d.height > 0 && d.top >= l.top && d.bottom <= l.bottom + 0.5,
+        tappable: at(d.top + 3) && at(d.top + d.height / 2) && at(d.bottom - 3),
+        clearOfBack: d.bottom <= back.top || d.top >= back.bottom, aboveBack: d.bottom <= back.top, band: l.bottom - d.bottom };
+    });
+    // BACK is under the list upright and in the heading row sideways. Polled: the sheet settles on the resize's own frames.
+    await expect.poll(end, { message: name }).toMatchObject({ scrolls: true, whole: true, tappable: true, clearOfBack: true, aboveBack: viewport.height > viewport.width });
+    expect((await end()).band, name + ": blank space under the last door").toBeLessThan(24);
+  }
+  await page.evaluate(() => { for (const k of ["top", "right", "bottom", "left"]) document.documentElement.style.removeProperty("--safe-area-inset-" + k); });
+  await page.setViewportSize(PHONES[0].viewport);
+  await page.locator("#learn-close").tap();
+  await expect(page.locator("#learn")).toBeHidden();
+}
+
+/** #16682: the upright and desktop pause cards are a two-column grid, where a hidden RESTART left half the row empty. */
+async function expectSettingsFillsTheRow(page) {
+  const doors = (hidden) => page.evaluate((h) => {
+    document.getElementById("pm-restart").hidden = h;
+    SheetShape.reclassify();
+    const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width }; };
+    return { resume: box("pm-resume"), restart: box("pm-restart"), settings: box("pm-settings") };
+  }, hidden);
+  for (const viewport of [PHONES[1].viewport, { width: 1728, height: 1117 }]) {
+    await page.setViewportSize(viewport);
+    if (viewport.height > viewport.width) await page.locator("#rotate-race").tap();   // RACE IN PORTRAIT: the pause was the player's, so its card comes back
+    await expect(page.locator("#pm-resume")).toBeVisible();
+    const at = `${viewport.width}x${viewport.height}: `;
+    // Polled: the sheet settles on the resize's own frames.
+    await expect.poll(async () => {
+      const { resume, restart, settings } = await doors(false);
+      return Math.max(...[restart.top - settings.top, restart.width - settings.width, restart.left - resume.left, settings.right - resume.right].map(Math.abs));
+    }, { message: at + "RESTART and SETTINGS share the row in equal halves" }).toBeLessThan(1);
+    const { resume, restart, settings } = await doors(true);
+    expect(restart.width, at + "RESTART is hidden").toBe(0);
+    expect(Math.abs(settings.left - resume.left), at + "SETTINGS starts where RESUME does").toBeLessThan(1);
+    expect(Math.abs(settings.width - resume.width), at + "SETTINGS fills the row").toBeLessThan(1);
+  }
+}
+
 // #16657: RESTART hides once a championship round is over (tests/unit/race-flow-fixes-vm.test.mjs pins when) and left its cell empty.
 test.describe("the phone pause card's door row at 852x393", () => {
   test.use({ viewport: PHONES[0].viewport, hasTouch: true });
 
-  test("no empty cell without RESTART in the default, SIDE RIGHT and WIDE layouts; with it, the row is as it was", async ({ page }) => {
-    test.setTimeout(BOOT_MS + 60000);
+  test("no empty cell without RESTART in the default, SIDE RIGHT and WIDE layouts, nor in the two columns at 393x852 and 1728x1117; no blank band ends LEARN", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 90000);
     await bootApex(page);
+    // One boot for the three: a sixth test() here would move this spec out of ci-gate-selection's over-budget fixture.
+    await expectLearnEndsOnItsLastDoor(page);
     await page.evaluate(() => window.__apex.race("monza", null, null, { grid: "tier" }));
     await page.evaluate(() => { window.__apex.park(0.1); document.getElementById("pausebtn").click(); });
     await expect(page.locator("#pm-resume")).toBeVisible();
@@ -193,5 +246,7 @@ test.describe("the phone pause card's door row at 852x393", () => {
         expect(r.hole, tag + ": the widest space in the row is the grid's own gap").toBeLessThanOrEqual(r.gap + 2);
       }
     }
+    await row("", "", false);
+    await expectSettingsFillsTheRow(page);
   });
 });
