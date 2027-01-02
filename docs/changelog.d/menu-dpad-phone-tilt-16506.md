@@ -1,0 +1,1 @@
+Fixed: Holding a D-pad direction that is remapped to gas, brake or look-back in hold mode no longer carries into driving when you leave a menu, and local tilt steering no longer inherits a paired phone’s lean after the phone switches to pedals only or its tilt feed goes away.

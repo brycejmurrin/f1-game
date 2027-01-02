@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2027-01-02 — PR #<n> (cursor/menu-dpad-carry-16506): Issue #16506 menu D-pad carry and phone tilt handoff
+
+`(tree) eagerCodeBytes` 4215544 → **4215852** (+308). Deliberate raise past the absorb: menu-close consume for remapped standard D-pad drive bindings, roll-less remote sample and remote expiry clearing the shared tilt filter (#16506).
+Fragment: `ratchets.d/cursor--menu-dpad-carry-16506.json`.
+
 ## 2027-01-02 — PR #16686 (cursor/sc-tyre-wear-16674): #16674 caution wear, the declared mark, and the racing loadK
 
 `(tree) eagerCodeBytes` grows by **731 B**. Inside the 5,000 B absorb (D-036): caution wear in the tyre model, the declared `_scCaution` mark, and the racing `loadK` learned in `replan` (#16674).
