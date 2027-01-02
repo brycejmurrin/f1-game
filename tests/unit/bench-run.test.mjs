@@ -1028,6 +1028,29 @@ test("the results page says limited by the screen and the headroom, and is silen
   assert.deepEqual(J(B.madeNotes({ legs: [{ label: "GPU TEST", gpuTest: { fill: { msPerFullFrame: 3 } } }] })), []);
 });
 
+test("the results page says why there is no headroom score and names the steps not measured (#16683)", () => {
+  const B = load(), note = (g) => J(B.madeNotes({ legs: [{ label: "GPU TEST", gpuTest: g }] }));
+  assert.deepEqual(note({ headroom: { score: null, why: "the screen is being held at 30" }, notMeasured: [] }), ["GPU TEST: no headroom score, the screen is being held at 30"]);
+  assert.deepEqual(note({ headroom: { score: 2, atLeast: false }, notMeasured: ["boost", "s75"] }),
+    ["GPU TEST: not measured, no frame was drawn (paused?): boost, s75", "GPU TEST: headroom 2 megapixels"]);
+});
+
+test("bench-compare: every race of one build at 30 updates a second and the other at 60 is a possible slowdown, never a pass (#16683)", () => {
+  const at = (fps, o = {}) => compareRun(8, { step: { callbacks: { fps } }, ...o }), slowDrive = { ...DRIVE, droppedS: 4 };
+  const r = compare(at(60), at(30, { sha: NEW, fps: 30, drive: slowDrive }), [at(59.5)]);
+  assert.equal(r.answer, "possible slowdown", r.why);
+  const why = "every finished race of new ran at 30 screen updates a second and every one of the other build at 60. new may be much slower, or Low Power Mode was on for it. Check Low Power Mode is off, then run each build once more, in turn";
+  assert.equal(report(r), `possible slowdown: ${why}\nbase aaaaaaaa, new bbbbbbbb`);
+  assert.equal(compare(at(60), at(30, { sha: NEW })).answer, "possible slowdown", "with one base run");
+  const other = compare(at(30), at(60, { sha: NEW }), [at(30)]);
+  assert.deepEqual([other.answer, /base may be much slower, or Low Power Mode/.test(other.why)], ["unknown", true], other.why);
+  const refused = (x) => assert.deepEqual([x.answer, /refresh rate/.test(x.why)], ["refused", true], x.why);
+  refused(compare(at(60), at(30, { sha: NEW }), [at(30)]));   // base's own runs disagree
+  refused(compare(at(60), at(30), [at(60)]));                 // one build
+  const some = at(30, { sha: NEW }); some.legs[3].steps[0].callbacks = { fps: 60 };
+  refused(compare(at(60), some, [at(60)]));
+});
+
 // #16442 member 1: two runs are only comparable when both drove the same race.
 const withLeg = (run, i, drive) => { run.legs[i].drive = { ...run.legs[i].drive, ...drive }; return run; };
 test("bench-compare refuses a pair when one leg lost race time, or its cars or finishing place differ (#16442)", () => {
