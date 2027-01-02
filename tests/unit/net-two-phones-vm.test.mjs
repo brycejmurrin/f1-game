@@ -143,3 +143,67 @@ test("a host whose start throws while the guest is still loading brings the gues
     await bothBackThenRace(r);
   } finally { r.close(); }
 });
+
+// ── #16672: a car built over the parts budget is the same car on both phones ──
+// Haas: no build of the default McLaren can pass its cap.
+const HAAS = 6;
+// The dearest option in every category, which FREE BUILD (on by default) lets a player fit.
+function maxOut(phone) {
+  const { G } = phone, { Parts, Teams } = { Parts: global(phone, "Parts"), Teams: global(phone, "Teams") }, team = Teams.LIST[G.teamIdx];
+  const parts = { ...Parts.getFactorySetup(team) };
+  for (const cat of Parts.CATALOG) for (const o of cat.options) {
+    const trial = { ...parts, [cat.id]: o.id };
+    if (Parts.getCost(trial, team) > Parts.getCost(parts, team)) parts[cat.id] = o.id;
+  }
+  assert.ok(Parts.getCost(parts, team) > Parts.freeBudget(team), `anti-vacuity: the ${team.id} build is over the budget`);
+  G.saveTeamParts(team.id, parts);
+  return { team, parts, full: G.modsFor(team, parts), factory: G.modsFor(team, Parts.getFactorySetup(team)) };
+}
+const same = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why} (${a}, want ${b})`);   // the tyre row is divided out and put back
+const plain = (o) => JSON.parse(JSON.stringify(o));
+// The stub DOM keeps a fragment as a child and never clears the list, so the newest paint is the last one.
+const flat = (el) => [...el.children].flatMap((c) => (c.className ? [c, ...flat(c)] : flat(c)));
+const roomNotes = (phone) => [...phone.el("vs-roster").children].at(-1).children
+  .map((li) => flat(li).find((c) => c.dataset.factoryCar != null)?.textContent ?? null);
+
+for (const [name, grid] of [["straight to the grid", "tier"], ["through friend qualifying", "quali"]]) {
+  test(`#16672: an over-budget car races as a factory car on both phones, ${name}`, async () => {
+    const r = await twoPhones({ rules: (G) => { G.raceLaps = 1; G.raceGrid = grid; G.teamIdx = HAAS; } });
+    const { host, guest, H, J } = r;
+    try {
+      const b = maxOut(host);
+      assert.ok(Math.abs(b.full.speed - b.factory.speed) > 0.01, "anti-vacuity: the parts change the speed factor");
+      H.roomChanged("car");
+      await r.until(() => roomNotes(guest).some(Boolean), "the guest's room says so");
+      assert.deepEqual(roomNotes(host), ["Over the parts budget: you race a factory car", null], "and the host's own row, only that one");
+      assert.deepEqual(roomNotes(guest), [null, "Over the parts budget: races a factory car"]);
+      H.setReady(true); J.setReady(true);
+      await r.until(() => H.roomState().peerReady && J.roomState().peerReady, "both ready again");
+      assert.equal(H.startFromRoom(), true);
+      if (grid === "quali") {
+        await r.until(() => !host.el("quali").hidden && !guest.el("quali").hidden, "both qualifying sheets");
+        host.el("q-drive").onclick();
+        await r.until(() => host.G.session === "quali" && host.G.state === "race", "the host's qualifying lap");
+        same(host.G.player.mods.speed, b.factory.speed, "the lap that sets the grid is the factory car's too");
+        host.G.player.lastLap = host.G.player.best = 60;
+        host.G.endRace();
+        guest.el("q-sim").onclick();
+        await r.until(() => !host.el("quali").hidden && !host.el("q-go").disabled, "the host's result");
+        host.el("q-go").onclick();
+        await r.until(() => !guest.el("q-go").disabled, "the guest may go");
+        guest.el("q-go").onclick();
+      }
+      await r.until(inRace(r), "lights out on both");
+      const mine = host.G.player, theirs = guest.G.cars.find((c) => c.driverId === mine.driverId);
+      assert.ok(theirs?.human && !theirs.local, "anti-vacuity: the guest's copy of the host's car");
+      same(mine.mods.speed, b.factory.speed, "the factory car on its own phone");
+      assert.deepEqual(plain(mine.mods), plain(theirs.mods), "the same car on both phones");
+      assert.deepEqual([mine.aeroLoad, mine.visStamp, theirs.visStamp],
+        [global(host, "Parts").aeroLoad(global(host, "Parts").getFactorySetup(b.team), b.team), "", ""], "factory wing and factory shape");
+      assert.deepEqual(plain(host.G.getTeamParts(b.team.id)), plain(b.parts), "the saved garage keeps the build");
+      host.G.quitToMenu();
+      await host.race("monza", "day", "dry", { laps: 3 });
+      same(host.G.player.mods.speed, b.full.speed, "a solo race still has FREE BUILD");
+    } finally { r.close(); }
+  });
+}

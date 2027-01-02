@@ -190,17 +190,14 @@ const NetLobby = (function () {
     // THE BUDGET IS CHECKED HERE TOO. Ids-not-multipliers stops a peer
     // declaring {cornering: 9}, but every top-tier id at once is a legal set
     // of ids that no garage would let a player afford; resolving it as sent
-    // was simply a faster car. Over Parts.BUDGET the whole setup is the
-    // factory one — a partial trim would have to pick which upgrade to keep,
-    // and that is a choice the peer should have made in their own garage.
+    // was simply a faster car. The rule is LobbyRoster.budgetParts, the one
+    // the peer's own phone fits its car by.
     function modsFromProfile(p) {
       if (!p || !p.team) return null;
       const team = Teams.LIST.find((t) => t.id === p.team);
       if (!team) return null;
       try {
-        let parts = p.parts || Parts.getFactorySetup(team);
-        if (Parts.getCost(parts, team) > Parts.freeBudget(team)) parts = Parts.getFactorySetup(team);
-        return G.modsFor(team, parts);
+        return G.modsFor(team, LobbyRoster.budgetParts(p.parts, team));
       } catch (e) { return null; }
     }
 
