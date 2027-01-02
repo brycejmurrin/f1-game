@@ -101,13 +101,14 @@ const SWEEP = "LAUNCHABLE #7 — a\nRESERVED #8 lane:codex (that host launches i
 /** `rows` plus a clean result for every other step of both hosts' cycles: a complete checkpoint. */
 const complete = (rows) => [...rows, ...["tip", "bus", "prboard", "gates", "stall", "sync", "sweep", "needs", "status"]
   .filter((n) => !rows.some((r) => r.name === n)).map((name) => ({ name, code: 0, text: name === "gates" ? '{"rows":[]}' : name === "status" ? ADMIT : "" }))];
-/** A fake GitHub: the deploy ref (`heads` in turn, the last one repeating) and its check-run pages. */
-function tipApi(runs, { heads = [TIP], page = null } = {}) {
+/** A fake GitHub: the deploy ref (`heads` in turn, the last one repeating), its check-run pages and its workflow runs (`wf`). */
+function tipApi(runs, { heads = [TIP], page = null, wf = [], wfPage = null } = {}) {
   const calls = [];
   const request = (p) => {
     calls.push(p);
     if (p.startsWith("git/ref/heads/")) return { json: { object: { sha: heads.length > 1 ? heads.shift() : heads[0] } } };
     const n = Number(/[?&]page=(\d+)$/.exec(p)[1]);
+    if (p.startsWith("actions/runs?")) return wfPage?.(n) || { json: { total_count: wf.length, workflow_runs: wf.slice((n - 1) * 100, n * 100) } };
     return page?.(n, calls) || { json: { total_count: runs.length, check_runs: runs.slice((n - 1) * 100, n * 100) } };
   };
   return { request, calls };
@@ -170,6 +171,48 @@ test("#16207: green needs the tip's own deploy; checks that have only begun to r
   const early = tipStep([tipRun(1, { name: "label" })]);
   assert.deepEqual([early.code, early.out], [1, ["deploy unregistered null", "= tip HOLD aaaaaaaa: 1 not green (1 unregistered)"]]);
   assert.deepEqual([failed(early), trainCard([early])[1]], [false, "tip HOLD: deploy unregistered null"]);
+});
+
+test("#16363: a cancelled check stops holding only when a newer run of its own workflow on the tip succeeded", () => {
+  const wfRun = (n, extra = {}) => ({ id: 500 + n, run_number: n, workflow_id: 1, check_suite_id: 70 + n, head_sha: TIP, status: "completed", conclusion: "success",
+    run_started_at: new Date(Date.UTC(2027, 0, 2, 0, n)).toISOString(), ...extra });
+  const old = wfRun(1, { conclusion: "cancelled" }), suite = (n) => ({ check_suite: { id: 70 + n } });
+  const cancel = tipRun(1, { name: "land", conclusion: "cancelled", ...suite(1) }), checks = [cancel, tipRun(2, { name: "land", ...suite(2) }), DEPLOYED];
+  const fill = Array.from({ length: 100 }, (_, i) => wfRun(i + 200, { workflow_id: 9 }));
+  const skipped = wfRun(3, { conclusion: "skipped" });
+  for (const [why, wf] of [["newer success", [wfRun(2), old]], ["the newest is skipped, the one before it succeeded", [skipped, wfRun(2), old]],
+    ["the two runs are on different pages", [wfRun(2), ...fill, old]]]) {
+    const tip = tipStep(checks, { wf });
+    assert.deepEqual([tip.code, tip.out, tipState([tip])], [0, [], "green"], why);
+    assert.ok(tip.calls.some((c) => c.startsWith(`actions/runs?head_sha=${TIP}&`)));
+  }
+  const hold = "= tip HOLD aaaaaaaa: 1 not green (1 cancelled)", unread = (e) => `${hold.slice(0, -1)}; replacements unread: ${e})`;
+  for (const [why, opts, last = hold, runs = checks] of [
+    ["the newer run failed", { wf: [wfRun(2, { conclusion: "failure" }), old] }],
+    ["the newer run is running", { wf: [wfRun(2, { status: "in_progress", conclusion: null }), old] }],
+    ["the newest failed after a success", { wf: [wfRun(3, { conclusion: "startup_failure" }), wfRun(2), old] }],
+    ["only a skipped run is newer", { wf: [skipped, old] }],
+    ["another workflow's same-named check", { wf: [wfRun(2, { workflow_id: 2 }), old] }],
+    ["the success is older", { wf: [wfRun(0), old] }],
+    ["the cancelled run was re-run after the success", { wf: [wfRun(2), { ...old, run_started_at: wfRun(5).run_started_at }] }],
+    ["no run has the suite", { wf: [wfRun(2)] }],
+    ["two runs have the suite", { wf: [wfRun(2), old, { ...old, id: 9 }] }],
+    ["the check has no suite", { wf: [wfRun(2), old] }, hold, [{ ...cancel, check_suite: null }, DEPLOYED]],
+    ["the lookup failed", { wfPage: () => ({ error: "HTTP 502" }) }, unread("HTTP 502")],
+    ["the lookup's second page failed", { wf: [wfRun(2), old, ...fill], wfPage: (n) => (n === 2 ? { error: "HTTP 502" } : null) }, unread("HTTP 502")],
+    ["the lookup was cut", { wfPage: () => ({ json: { total_count: 3, workflow_runs: [wfRun(2), old] } }) }, unread("read 2 of 3 workflow run(s)")],
+    ["the lookup has no list", { wfPage: () => ({ json: {} }) }, unread("malformed workflow-run page")],
+    ["a run on another commit", { wf: [wfRun(2, { head_sha: "b".repeat(40) }), old] }, unread("workflow run 502 is not on aaaaaaaa")],
+    ["a run without a workflow", { wf: [wfRun(2, { workflow_id: undefined }), old] }, unread("workflow run 502 is malformed")],
+  ]) {
+    const tip = tipStep(runs, opts);
+    assert.deepEqual([tip.code, tip.out, tipState([tip]), failed(tip)], [1, ["land completed cancelled", last], "hold", false], why);
+  }
+  const mixed = tipStep([...checks, tipRun(3, { name: "unit", conclusion: "failure", ...suite(2) })], { wf: [wfRun(2), old] });
+  assert.deepEqual(mixed.out, ["unit completed failure", "= tip HOLD aaaaaaaa: 1 not green (1 failure)"], "only the replaced cancel is dropped");
+  const noDeploy = tipStep([tipRun(1, { name: "deploy", conclusion: "cancelled", ...suite(1) })], { wf: [wfRun(2), old] });
+  assert.equal(noDeploy.out.at(-1), "= tip HOLD aaaaaaaa: 1 not green (1 unregistered)", "a dropped cancel is not the tip's deploy");
+  assert.ok(!tipStep([tipRun(1), DEPLOYED]).calls.some((c) => c.startsWith("actions/")), "no cancel, no lookup");
 });
 
 test("#16207: the train card names a red first and never hides a check named like a verdict", () => {

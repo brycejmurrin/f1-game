@@ -90,33 +90,67 @@ function badRun(r, sha, seen) {
   return "";
 }
 
-/** Page every check-run on commit `sha`; `request` matches pr-review-read (tests inject a stub). `filter=latest` leaves
- *  re-run selection to GitHub, per suite: two suites that share a name both count, so a green one never hides the
- *  other's cancel. Any doubt (an error, a moved total, a duplicate, no check at all) is `truncated`. Pure aside from I/O. */
-export function readDeployTipCheckRuns(request, { sha, maxPages = TIP_CHECK_MAX_PAGES } = {}) {
+/** Why a workflow run cannot be judged, or "". Pure. */
+function badWorkflowRun(r, sha, seen) {
+  if (!Number.isSafeInteger(r?.id)) return "a workflow run without an id";
+  if (seen.has(r.id)) return `workflow run ${r.id} twice (the list moved)`;
+  if (r.head_sha !== sha) return `workflow run ${r.id} is not on ${sha.slice(0, 8)}`;
+  if (![r.workflow_id, r.check_suite_id, r.run_number].every(Number.isSafeInteger) || !r.status || Number.isNaN(Date.parse(r.run_started_at))) return `workflow run ${r.id} is malformed`;
+  return "";
+}
+
+/** Did a newer run of the SAME workflow on this commit replace cancelled check `c` with a success (#16363)? Its suite must
+ *  name exactly one run. The newest later run that was not skipped decides: it must have succeeded, and started no earlier
+ *  than the cancelled run's last attempt. A same-named check proves nothing. Pure. */
+export function cancelReplaced(c, runs) {
+  const own = runs.filter((r) => r.check_suite_id === c.check_suite?.id);
+  if (c.conclusion !== "cancelled" || own.length !== 1) return false;
+  const newest = runs.filter((r) => r.workflow_id === own[0].workflow_id && r.run_number > own[0].run_number && r.conclusion !== "skipped")
+    .reduce((a, r) => (a && a.run_number > r.run_number ? a : r), null);
+  return newest?.status === "completed" && newest.conclusion === "success" && Date.parse(newest.run_started_at) >= Date.parse(own[0].run_started_at);
+}
+
+/** Every workflow run on `sha`, whole or `error` (then every cancelled check stays a hold). Pure aside from I/O. */
+function readTipWorkflowRuns(request, sha, max) {
+  const { items, count, error } = readWhole(request, `actions/runs?head_sha=${sha}`, { key: "workflow_runs", what: "workflow-run", bad: (r, seen) => badWorkflowRun(r, sha, seen), max });
+  return { runs: items, error: error || (items.length !== count ? `read ${items.length} of ${count} workflow run(s)` : "") };
+}
+
+/** Page one GitHub list; an error, a moved total, a malformed page or a row `bad` names ends it with `error`. */
+function readWhole(request, url, { key, what, bad, max }) {
   const seen = new Set();
   let count;
   const checked = (p) => {
     const r = request(p);
     if (r?.error) return { error: r.error };
-    const { total_count: total, check_runs: runs } = r?.json || {};
-    if (!Number.isSafeInteger(total) || !Array.isArray(runs)) return { error: "malformed check-run page" };
+    const total = r?.json?.total_count, rows = r?.json?.[key];
+    if (!Number.isSafeInteger(total) || !Array.isArray(rows)) return { error: `malformed ${what} page` };
     count ??= total;
-    if (total !== count) return { error: `the check-run total moved from ${count} to ${total}` };
-    for (const run of runs) {
-      const why = badRun(run, sha, seen);
+    if (total !== count) return { error: `the ${what} total moved from ${count} to ${total}` };
+    for (const row of rows) {
+      const why = bad(row, seen);
       if (why) return { error: why };
-      seen.add(run.id);
+      seen.add(row.id);
     }
     return r;
   };
-  const { items, error: readError } = readPages(checked, `commits/${sha}/check-runs?filter=latest`, { pick: (j) => j?.check_runs, total: (j) => j?.total_count, max: maxPages });
+  const { items, error } = readPages(checked, url, { pick: (j) => j?.[key], total: (j) => j?.total_count, max });
+  return { items, count, error };
+}
+
+/** Page every check-run on commit `sha`; `request` matches pr-review-read (tests inject a stub). `filter=latest` leaves
+ *  re-run selection to GitHub, per suite: two suites that share a name both count, so a green one never hides the
+ *  other's cancel; only `cancelReplaced` drops one. Any doubt (an error, a moved total, a duplicate, no check at all) is `truncated`. Pure aside from I/O. */
+export function readDeployTipCheckRuns(request, { sha, maxPages = TIP_CHECK_MAX_PAGES } = {}) {
+  const { items, count, error: readError } = readWhole(request, `commits/${sha}/check-runs?filter=latest`, { key: "check_runs", what: "check-run", bad: (r, seen) => badRun(r, sha, seen), max: maxPages });
   const error = readError || (items.length !== count ? `read ${items.length} of ${count} check run(s)` : count ? "" : "no check run on the tip yet");
+  const look = !error && items.some((r) => r.conclusion === "cancelled") ? readTipWorkflowRuns(request, sha, maxPages) : { runs: [], error: "" };
+  const kept = look.error ? items : items.filter((r) => !cancelReplaced(r, look.runs));
   // A new tip's checks register one by one: until pages.yml's `deploy` job has one, "all green" is only "so far".
-  const bad = [...items.filter(tipRunActs), ...(items.some((r) => r.name === DEPLOY_JOB) ? [] : [{ name: DEPLOY_JOB, status: "unregistered", conclusion: null }])]
+  const bad = [...kept.filter(tipRunActs), ...(kept.some((r) => r.name === DEPLOY_JOB) ? [] : [{ name: DEPLOY_JOB, status: "unregistered", conclusion: null }])]
     .sort((a, b) => TIP_WAIT(a) - TIP_WAIT(b));
   const act = bad.map((r) => `${r.name.replace(/\s+/g, " ")} ${r.status} ${r.conclusion ?? "null"}`);
-  return { act, bad, truncated: Boolean(error), error };
+  return { act, bad, truncated: Boolean(error), error, lookupError: look.error };
 }
 
 /** Is this check only unfinished or cancelled (a wait), not a check that ended badly (a red)? Pure. */
@@ -172,7 +206,7 @@ export function tipReadMain({ request = api, log = console.log } = {}) {
   for (const line of read.act) log(line);
   if (read.error) { log(`= tip unknown: ${read.error}`); return 1; }
   if (!read.bad.length) return 0;
-  log(`= tip HOLD ${sha.slice(0, 8)}: ${read.bad.length} not green (${tipTally(read.bad)})`);
+  log(`= tip HOLD ${sha.slice(0, 8)}: ${read.bad.length} not green (${tipTally(read.bad)}${read.lookupError ? `; replacements unread: ${read.lookupError.replace(/\s+/g, " ")}` : ""})`);
   return 1;
 }
 

@@ -52,7 +52,10 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    comment whose body starts `tip-red:` or `tip-green:` first, then the deploy-branch check-runs, not a PR's (#10484):
    `node tools/ci/orch-cycle.mjs --tip-read` (orch-cycle's `tip` step; it pages every check run). Green is exit 0 with
    no line, never an empty stdout alone: a failed or cut read prints `= tip unknown: …` and exits 1, and a bare
-   `gh api … --jq` prints nothing when the GET fails. `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
+   `gh api … --jq` prints nothing when the GET fails. `= tip HOLD <sha8>: <n> not green (…)`, also exit 1, is a complete
+   read: launch nothing but a red's fixer. A check that ended badly is a red (below); one that is running, queued,
+   `unregistered` or `cancelled` is a wait, so read the tip again next cycle. A cancel drops out once the newest later
+   run of its own workflow on that commit succeeds; `replacements unread: …` means that lookup failed. `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
    nightly rota). Red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
    **Every confirmed tip red gets an owner** (#12051 fix 1; train #12026's base red sat unowned at admit 0). A red the
