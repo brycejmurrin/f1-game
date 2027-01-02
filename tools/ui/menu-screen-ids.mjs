@@ -12,7 +12,7 @@ export const SCREEN_IDS = Object.freeze([
   "settingspractice", "settingsstrategy", "settingsreview", "settingsappearance", "settingsa11y", "vsfriend",
   "teampicker", "racesettings", "duelpicker",
   "racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
-  "racehud-pit-armed", "racehud-wet", "racehud-night", "racehud-pit-box",
+  "racehud-pit-armed", "racehud-wet", "racehud-night", "racehud-pit-box", "race-in-portrait",
   "racehud-retired", "ceremony-cooldown", "ceremony-parc", "ceremony-podium", "watch-broadcast",
   "results", "pause", "pause-replay", "pause-tt", "hud", "hudpause", "trackdetail", "quali",
   "standings", "customize", "advanced", "audioset", "spotify", "loading", "careerguide", "bench",

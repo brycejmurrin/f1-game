@@ -26,7 +26,7 @@ const {
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
 const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, dropSession, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
-  restoreMenuPhotoOnClose, restoreMetrics, sessionLeft, tunerRowFramed, cameraTabFramed, fakeLaps, fakeRival, pressPainted, realLaps, realLapsOnClose, refuseSave, scoreSeason, undoSeason } = await import("../../tools/ui/menu-screens.mjs");
+  restoreMenuPhotoOnClose, restoreMetrics, restorePortrait, sessionLeft, tunerRowFramed, cameraTabFramed, fakeLaps, fakeRival, pressPainted, realLaps, realLapsOnClose, refuseSave, scoreSeason, undoSeason } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -140,7 +140,7 @@ test("race screens sort after every menu screen, and the race-starters carry the
     "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker", "metrics-gov", "metrics-car", "metrics-phys", "metrics-log"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of [...RACE_HUD_IDS, ...TT_IDS, ...FINISH_IDS, "watch-broadcast", "results", "standings", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, ...TT_IDS, "race-in-portrait", ...FINISH_IDS, "watch-broadcast", "results", "standings", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -177,17 +177,19 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", ...FINISH_IDS, "watch-broadcast", "results", "pause-tt", "standings", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", "race-in-portrait", ...FINISH_IDS, "watch-broadcast", "results", "pause-tt", "standings", "resultsseason"]);
 });
 
-// A stub page that answers every call the race cells make and counts Monza builds.
-function stubRacePage() {
-  const st = { live: false, builds: 0, ttBuilds: 0, careerRounds: 0, titleResets: 0, layerCloses: 0 };
+// A stub page that answers every call the race cells make and counts Monza builds. Landscape, so no rotate gate, unless
+// `upright`: a portrait phone, whose gate stays up until RACE IN PORTRAIT is tapped (#16354).
+function stubRacePage({ upright = false } = {}) {
+  const st = { live: false, builds: 0, ttBuilds: 0, careerRounds: 0, titleResets: 0, layerCloses: 0, gate: upright, taps: [] };
   const page = {
     st,
     async evaluate(fn, arg) {
       const src = String(fn);
       if (fn === closeRaceLayers) { st.layerCloses++; return { ok: true, closed: [] }; }
+      if (fn.name === "rotateGateUp") return st.gate;
       if (fn.name === "monzaLive") return st.live;
       if (fn.name === "resetOverlays") { st.live = false; st.titleResets++; return { ok: true, closed: [], stuck: [], fallbackIds: [] }; }
       if (fn.name === "titleUsable") return true;
@@ -205,7 +207,7 @@ function stubRacePage() {
     async waitForFunction() { return true; },
     async waitForSelector() { return true; },
     async waitForTimeout() {},
-    async click() {},
+    async click(sel) { st.taps.push(sel); if (sel === "#rotate-race") st.gate = false; },
     async goto() {},
   };
   return page;
@@ -217,11 +219,12 @@ test("a sweep builds Monza once for the live group, then once per results tail c
   const reused = [];
   for (const screen of orderScreens(SCREENS).filter((s) => s.race)) {
     if (await prepareCell(page, screen, { raceUp, base: "http://stub/" })) reused.push(screen.id);
+    page.st.gate = screen.id === "race-in-portrait";   // the one cell that needs the gate up
     await screen.open(page);
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 2 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell and results");
+  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell, race-in-portrait and results");
   assert.equal(page.st.careerRounds, 2, "standings and resultsseason each race their own career round");
   assert.equal(page.st.ttBuilds, TT_IDS.length, "one Time Trial per TT cell");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
@@ -280,6 +283,44 @@ test("a portrait phone's rotate gate refuses a race HUD or tuner cell at once (#
     await assert.rejects(SCREENS.find((s) => s.id === id).open(page), /rotate-to-landscape gate/, id);
     assert.equal(waits, 1, `${id}: only the track wait ran`);
   }
+});
+
+test("race-in-portrait taps the gate's own button, and throws where no gate is up (#16354)", async () => {
+  const cell = SCREENS.find((s) => s.id === "race-in-portrait");
+  const phone = stubRacePage({ upright: true });
+  await cell.open(phone);
+  assert.deepEqual(phone.st.taps, ["#rotate-race"]);
+  const wide = stubRacePage();
+  await assert.rejects(cell.open(wide), /no rotate-to-landscape gate/, "a landscape race is never filed under this name");
+  assert.deepEqual(wide.st.taps, []);
+  const { archivePlan } = await import("../../tools/ui/menu-capture.mjs");
+  assert.deepEqual(archivePlan().filter((r) => r.screen === cell.id && r.form === "portrait").map((r) => [r.archive, r.viewport]),
+    [["race-in-portrait", "ios-iphone-portrait"], ["race-in-portrait", "bryce-portrait"]]);
+});
+
+test("the next cell gets the rotate gate back, as the profile had it (#16354)", async () => {
+  const had = [globalThis.document, globalThis.localStorage, globalThis.sessionStorage];
+  const box = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+  try {
+    for (const was of [null, "0", "1"]) {
+      let ok = false;
+      const local = globalThis.localStorage = box();
+      globalThis.sessionStorage = box();
+      globalThis.document = { body: { classList: { toggle: (_c, on) => { ok = on; } } } };
+      if (was !== null) local.setItem("apex26.portraitOk", was);
+      const page = stubRacePage({ upright: true }), evaluate = page.evaluate, click = page.click;
+      page.evaluate = async (fn, arg) => (["keepPortrait", "restorePortrait"].includes(fn.name) ? fn() : evaluate(fn, arg));
+      page.click = async (sel) => { ok = true; local.setItem("apex26.portraitOk", "1"); return click(sel); };
+      await SCREENS.find((s) => s.id === "race-in-portrait").open(page);
+      assert.equal(local.getItem("apex26.portraitOk"), "1");
+      await prepareCell(page, SCREENS.find((s) => s.id === "results"), { base: "http://stub/" });
+      assert.equal(local.getItem("apex26.portraitOk"), was);
+      assert.equal(ok, was === "1");
+      local.setItem("apex26.portraitOk", "x");
+      restorePortrait();
+      assert.equal(local.getItem("apex26.portraitOk"), "x", "only what the cell changed is put back");
+    }
+  } finally { [globalThis.document, globalThis.localStorage, globalThis.sessionStorage] = had; }
 });
 
 test("the circuit Photo Studio cell unfolds the car group only when it is a closed fold, with no Playwright tap (#14390)", async () => {

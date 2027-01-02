@@ -2917,11 +2917,13 @@ const Input = (function () {
       btnThrottle = throttleLatch ? throttleLatched || !!arrived : v;
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
     wireHold("btn-brake", function (v) { btnBrake = v; }, function (l) { btnBrakeVal = l; noteTouchDrive(l); }, { button: "brake", sibling: "btn-throttle" });
-    wireTap("btn-boost", pushBoostToggle);
-    wireTap("btn-ot", fire("overtake"));
-    wireTap("btn-aero", fire("aero"));
-    wireTap("shift-up", fire("shiftUp"));
-    wireTap("shift-down", fire("shiftDown"));
+    // The one-shot buttons click on a phone that cannot vibrate; the held pedals and arrows above and below never do.
+    const wirePress = (id, go) => wireTap(id, () => { go(); haptics.pressClick(); });
+    wirePress("btn-boost", pushBoostToggle);
+    wirePress("btn-ot", fire("overtake"));
+    wirePress("btn-aero", fire("aero"));
+    wirePress("shift-up", fire("shiftUp"));
+    wirePress("shift-down", fire("shiftDown"));
     InputHoldButtons.hudTouchTap(document.getElementById("hud-restore"));
     wireHold("btn-steer-left", function (v) {
       if (v && !btnSteerLeft) btnSteerLeftSeq = ++btnSteerSeq;

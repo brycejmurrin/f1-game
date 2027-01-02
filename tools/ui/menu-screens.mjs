@@ -102,6 +102,20 @@ export function restoreMetrics() {
   sessionStorage.removeItem("mmMetrics");
 }
 
+// RACE IN PORTRAIT is a saved pick as well: put back at every prepareCell, or the rotate gate would stay down for every
+// later portrait cell, which then shoots what its own run alone refuses (#16354).
+function keepPortrait() {
+  if (!sessionStorage.getItem("mmPortrait")) sessionStorage.setItem("mmPortrait", JSON.stringify(localStorage.getItem("apex26.portraitOk")));
+}
+export function restorePortrait() {
+  const was = sessionStorage.getItem("mmPortrait");
+  if (!was) return;
+  const value = JSON.parse(was);
+  if (value === null) localStorage.removeItem("apex26.portraitOk"); else localStorage.setItem("apex26.portraitOk", value);
+  document.body.classList.toggle("rotate-ok", value === "1");
+  sessionStorage.removeItem("mmPortrait");
+}
+
 /** In-page: an earlier cell left a mode, a session or a car field behind. A quit keeps the field, and the pause card names it. */
 export function sessionLeft() {
   const i = window.__apex.info();
@@ -1042,6 +1056,23 @@ async function openPitBox(p) {
   await settle(p);
 }
 
+// The rotate screen's other way on (#16354): a portrait phone taps RACE IN PORTRAIT and races upright. Only a gate that is
+// up can be tapped: any other window throws, so no landscape race is ever filed under this name.
+const portraitRaceUp = () => document.body.classList.contains("rotate-ok")
+  && document.getElementById("rotate-device")?.getAttribute("aria-hidden") === "true"
+  && window.matchMedia("(orientation: portrait)").matches && window.__apex.info().state === "race";
+async function openPortraitRace(p) {
+  await enterMonza(p);
+  if (!await p.evaluate(rotateGateUp)) throw new Error("no rotate-to-landscape gate in this viewport: RACE IN PORTRAIT needs a portrait phone");
+  await p.evaluate(keepPortrait);
+  await p.click("#rotate-race");
+  await p.evaluate(restoreControls);
+  await p.evaluate(parkOut);
+  await p.waitForFunction(portraitRaceUp, null, { polling: 50, timeout: 30000 });
+  await hudFitted(p);
+  await settle(p);
+}
+
 // INSTANT REPLAY is offered after 3 s of recorded frames. The recorder samples the live loop at 30 Hz, one row a frame at
 // most, and __apex.step does not feed it: wait for enough drawn frames AND enough race time, whichever is slower.
 async function openPauseReplay(p) {
@@ -1381,6 +1412,7 @@ export const SCREENS = [
   ...RACE_HUD.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", canvas: !!extra.canvas, name: "In-race HUD — " + name,
     root: "#hud", shown, shownArg: extra.want ?? null, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
   { id: "racehud-pit-box", race: "tail", name: "In-race HUD — stopped in the pit box", root: "#hud", shown: inPitBox, open: openPitBox },
+  { id: "race-in-portrait", race: "tail", name: "Rotate screen — race in portrait", root: "#hud", shown: portraitRaceUp, open: openPortraitRace },
   ...FINISH.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", name: "End of the race — " + name,
     root: extra.want, shown, shownArg: extra.want, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
   { id: "watch-broadcast", race: "tail", name: "Watch — race broadcast", root: "#hud", shown: watchUp, open: openWatch },

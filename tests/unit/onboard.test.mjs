@@ -1055,3 +1055,91 @@ test("#15213: in the real game a fresh profile gets the mark at Monza's first ch
   assert.equal(b.brake.length, 0);
   assert.deepEqual(a.trace, b.trace, "bit-identical car with and without the coach");
 });
+
+// THE CONTROL EDITOR TIP (#16354): once, after the first finished race, to a touch player who was new when it started.
+const tips = (o) => o.said.filter((s) => s[0] === o.O.EDITOR_TIP).length;
+function raceTo(o, { finish = true } = {}) {
+  o.G.session = "race"; o.G.player.finished = false;
+  o.G.state = "count"; o.on.tick(1 / 60);
+  o.G.state = "race"; o.on.tick(1 / 60);
+  if (finish) { o.G.player.finished = true; step(o.on, 120); }
+}
+
+test("the editor tip shows once, after a touch player's first finished race", () => {
+  const a = load({ touch: true });
+  raceTo(a, { finish: false });
+  step(a.on, 60 * 30);
+  assert.equal(tips(a), 0, "not before the flag");
+  a.G.player.finished = true;
+  step(a.on, 120);
+  assert.equal(tips(a), 1, "in the wait after the flag");
+  assert.equal(a.stored.get("onboarded") & 64, 64, "persisted");
+  raceTo(a);
+  assert.equal(tips(a), 1, "once");
+  const again = load({ touch: true, stored: Object.fromEntries(a.stored) });
+  raceTo(again);
+  assert.equal(tips(again), 0, "not after a reload either");
+});
+
+test("no editor tip for a returning player, a keyboard player, a retirement, qualifying or a harness", () => {
+  const vet = load({ touch: true, stored: { onboarded: 0, onboardRaces: 1 } });
+  raceTo(vet);
+  assert.equal(tips(vet), 0, "races behind them before this shipped");
+  for (const opts of [{}, { touch: true, harness: true }]) {
+    const o = load(opts);
+    raceTo(o);
+    assert.equal(tips(o), 0, JSON.stringify(opts));
+  }
+  const out = load({ touch: true });
+  out.G.player.retired = true;
+  raceTo(out);
+  assert.equal(tips(out), 0, "a retired car did not finish");
+  const q = load({ touch: true });
+  raceTo(q, { finish: false });
+  q.G.session = "quali"; q.G.player.finished = true;
+  step(q.on, 120);
+  assert.equal(tips(q), 0, "a qualifying lap is not a race");
+});
+
+test("a first race left unfinished still owes the tip, across a reload and past the marks' own race cap", () => {
+  const a = load({ touch: true });
+  for (let i = 0; i < 4; i++) raceTo(a, { finish: false });
+  assert.equal(a.on.state().done, true);
+  const b = load({ touch: true, stored: Object.fromEntries(a.stored) });
+  raceTo(b);
+  assert.equal(tips(b), 1);
+});
+
+test("a refused tip is not spent: it waits, and the next race offers it again", () => {
+  const a = load({ touch: true });
+  const say = a.G.announce;
+  a.G.announce = () => false;
+  raceTo(a);
+  assert.equal(a.stored.get("onboarded") & 64, 0, "refused: not marked as seen");
+  a.G.announce = say;
+  raceTo(a, { finish: false });
+  step(a.on, 60 * 30);
+  assert.equal(tips(a), 1);
+});
+
+test("the tip's bits keep clear of the marks, REPEAT CONTROL REMINDERS and the save merge; reset() re-arms it", () => {
+  const { O } = load();
+  const { EDITOR, EDITOR_DUE } = O;
+  const used = O.ALL | O.FIRST_LAP | O.GAS;
+  assert.equal(EDITOR & used, 0); assert.equal(EDITOR_DUE & (used | EDITOR), 0);
+  const a = load({ touch: true });
+  raceTo(a);
+  a.on.resetControls();
+  assert.equal(a.stored.get("onboarded") & 192, 192, "reminders are not the tip");
+  raceTo(a);
+  assert.equal(tips(a), 1);
+  a.on.reset();
+  assert.equal(a.stored.get("onboarded") & 192, 0);
+  raceTo(a);
+  assert.equal(tips(a), 2, "a full reset is a new player");
+});
+
+test("the tip gives the path to the editor's button on SETTINGS › CONTROLS", () => {
+  const { O } = load();
+  assert.match(O.EDITOR_TIP, /SETTINGS › CONTROLS › REPOSITION TOUCH CONTROLS$/);
+});

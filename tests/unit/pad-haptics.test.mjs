@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
-function boot() {
+function boot(byId = null) {
   const listeners = {};
   const clock = { t: 0 };
   const el = () => ({
@@ -33,7 +33,7 @@ function boot() {
     navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: {
       addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {},
-      getElementById: el, querySelector: el, querySelectorAll: () => [],
+      getElementById: byId || el, querySelector: el, querySelectorAll: () => [],
       hidden: false, visibilityState: "visible",
       activeElement: null,
       dispatchEvent: () => true,
@@ -604,4 +604,45 @@ test("one getGamepads() read per poll, however many rumbles land between polls (
   fire("gamepadconnected", { gamepad: pad });
   Input.rumble(.5, 80);
   assert.equal(reads, 1, "a connect event invalidates the frame's pad");
+});
+
+/** boot() with every on-screen control captured by id, and the game's sound counted. */
+function touchBoot() {
+  const els = new Map(), noop = () => {};
+  const byId = (id) => {
+    if (!els.has(id)) els.set(id, { on: {}, style: { setProperty: noop, removeProperty: noop }, dataset: {}, disabled: false, children: [],
+      addEventListener(t, f) { (this.on[t] ||= []).push(f); }, removeEventListener: noop,
+      classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, setAttribute: noop, getAttribute: () => null, removeAttribute: noop,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 80, height: 80 }),
+      setPointerCapture: noop, releasePointerCapture: noop, hasPointerCapture: () => false });
+    return els.get(id);
+  };
+  const g = boot(byId);
+  let clicks = 0;
+  g.sb.GameAudio = { uiTick: () => { clicks++; } };
+  const press = (id) => {
+    clicks = 0;
+    const list = byId(id).on.pointerdown || [];
+    assert.ok(list.length, id + " is wired");
+    for (const f of list) f({ pointerType: "touch", pointerId: 1, button: 0, clientX: 40, clientY: 40, preventDefault: noop, stopPropagation: noop });
+    return clicks;
+  };
+  return { ...g, byId, press };
+}
+const ONE_SHOT = ["shift-up", "shift-down", "btn-ot", "btn-aero", "btn-boost"];
+const HELD = ["btn-throttle", "btn-brake", "btn-steer-left", "btn-steer-right"];
+
+test("a one-shot race button clicks where nothing can vibrate; pedals and steering never do (#16354)", () => {
+  const { press, byId } = touchBoot();
+  for (const id of ONE_SHOT) assert.equal(press(id), 1, id);
+  for (const id of HELD) assert.equal(press(id), 0, id + " is held: no click");
+  byId("btn-ot").disabled = true;
+  assert.equal(press("btn-ot"), 0, "a disabled button does nothing, so it says nothing");
+});
+
+test("a device that can vibrate gets no click (#16354)", () => {
+  const { press, sb } = touchBoot();
+  sb.navigator.vibrate = () => true;
+  sb.navigator.maxTouchPoints = 5;
+  for (const id of ONE_SHOT) assert.equal(press(id), 0, id);
 });

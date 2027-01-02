@@ -91,6 +91,11 @@ const InputHaptics = (function () {
       if (remote && remoteActive()) { try { remote(d); } catch (_) { /* the link's problem */ } return; }
       buzz(d);
     }
+    // A one-shot race button's answer where nothing can vibrate (every iPhone): the quiet menu tick (#16354).
+    // GameAudio owns the mutes, so a press is silent whenever game sound is.
+    function pressClick() {
+      if (typeof GameAudio !== "undefined" && !hapticsSupported()) GameAudio.uiTick();
+    }
     /* ONE EFFECT PER FRAME PER ACTUATOR — A MIXER, NOT A QUEUE OF RIVALS.
        An actuator plays one effect at a time and a new playEffect() PREEMPTS
        the running one (its promise resolves "preempted"). rumble() used to
@@ -257,7 +262,7 @@ const InputHaptics = (function () {
     }
 
     return { setHaptics, setTriggerHaptics, hapticsSupported,
-      triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, disconnect, stop: clearMix, scale: () => hapticScale };
+      triggerRumbleSupported, primeHaptics, vibrate, pressClick, rumble, flush, disconnect, stop: clearMix, scale: () => hapticScale };
   }
 
   return { create, navCanVibrate, buzz };

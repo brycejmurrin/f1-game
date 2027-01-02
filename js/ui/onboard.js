@@ -23,6 +23,12 @@ const Onboard = (function () {
   // HOLD GAS: this player has pressed the throttle once, on any device. Not a one-shot mark: the line stays up
   // until the press, and done() ignores it (a player who has seen every other mark found the pedal long ago).
   const GAS = 32;
+  // THE CONTROL EDITOR TIP (#16354), once, to a touch player who has finished a race. EDITOR_DUE is set at the first
+  // race a profile starts, so a player with races behind them never owes it; EDITOR says it was shown. Neither is a
+  // coach mark: done() ignores both, and REPEAT CONTROL REMINDERS leaves them alone.
+  const EDITOR = 64, EDITOR_DUE = 128;
+  // The button's own name on SETTINGS › CONTROLS (js/ui/dock-layout.js; pinned in tests/unit/onboard.test.mjs).
+  const EDITOR_TIP = "MOVE YOUR BUTTONS — SETTINGS › CONTROLS › REPOSITION TOUCH CONTROLS";
   const PACK_FULL = 0.97;
   const GAP = 8;                // s between marks — never two at once
   const RETRY = 1;              // s before a mark the banner refused is offered again
@@ -128,6 +134,7 @@ const Onboard = (function () {
     let cool = 0;           // s until the next mark may show (the brake mark waits only for a line still up)
     let retry = 0;          // s until a refused line is offered again
     let lastState = "";
+    let finished = false;   // a race was finished this session: the editor tip may show
     let gasSaid = false;    // said aloud this session: from then on the card is only kept up, silently
 
     function load() {
@@ -145,6 +152,23 @@ const Onboard = (function () {
       return (shown & ALL) === ALL || races - raceBase > RACES_MAX;
     }
 
+    function save(bit) {
+      shown = store.get(KEY, shown) | bit;   // re-read: another tab may have set a bit
+      store.set(KEY, shown);
+    }
+
+    const owesTip = () => (shown & (EDITOR | EDITOR_DUE)) === EDITOR_DUE;
+    /** Offered in the wait after the flag. A banner still busy when the results come leaves it for the next race. */
+    function editorTip() {
+      if (!finished || !owesTip() || inputKind() !== "touch"
+        || LazyBundles.live()?.wantAgentSurface()) return false;
+      if (G.announce(EDITOR_TIP, 5, "coach") === false) { retry = RETRY; return false; }
+      save(EDITOR);
+      cool = GAP;
+      Log.info("ui", "Onboard editor tip");
+      return true;
+    }
+
     function fire(key) {
       load();
       if (shown & BIT[key]) return false;
@@ -154,18 +178,14 @@ const Onboard = (function () {
       // unseen, for good. A refusal leaves the mark armed and retries after a
       // beat, not per frame.
       if (G.announce(`${verb(key)} — ${TAIL[key]}`, 2.5, "coach") === false) { retry = RETRY; return false; }
-      shown = store.get(KEY, shown) | BIT[key];   // re-read: another tab may have set a bit
-      store.set(KEY, shown);
+      save(BIT[key]);
       cool = GAP;
       Log.info("ui", `Onboard ${key}`);
       return true;
     }
 
     function gasFound() {
-      if (!(shown & GAS) && Input.throttle()) {
-        shown = store.get(KEY, shown) | GAS;
-        store.set(KEY, shown);
-      }
+      if (!(shown & GAS) && Input.throttle()) save(GAS);
       return !!(shown & GAS);
     }
     // Not on a harness or dev page, as js/ui/title-flow.js does for the first-lap card: specs race with nobody on the pedals.
@@ -186,20 +206,27 @@ const Onboard = (function () {
         // A red-flag grid restart also runs count -> race and must not
         // burn one of the two races these marks get. A genuine start has the
         // race clock at zero; a restart resumes the clock the flag stopped.
-        if (G.state === "race" && lastState === "count" && !(G.raceT > 1) && !done()) { races++; store.set(RACES_KEY, races); }
+        if (G.state === "race" && lastState === "count" && !(G.raceT > 1) && !done()) {
+          if (!races) save(EDITOR_DUE);
+          races++; store.set(RACES_KEY, races);
+        }
         lastState = G.state;
         gasSaid = false;
       }
       // PAUSED is not racing: a mark fired under the pause card is consumed unseen.
-      if (G.state !== "race" || G.paused || done()) return false;
+      if (G.state !== "race" || G.paused) return false;
+      const p = G.player, over = done();
+      if (G.session === "race" && p?.human && p.finished && !p.retired) finished = owesTip();
+      if (over && !finished) return false;
       const found = gasFound();   // before the gates below: a short press under a race message still counts
       // Spend the gap and keep going in the SAME tick when it runs out — a
       // frame with a 9 s dt (a resumed tab) must not eat the mark as well.
       if (cool > 0) cool = Math.max(0, cool - (dt || 0));
       if (retry > 0) retry = Math.max(0, retry - (dt || 0));
       if (retry > 0) return false;
-      const p = G.player;
-      if (!p || p.finished || p.retired || G.announceBusy) return false;
+      if (!p || p.retired || G.announceBusy) return false;
+      if (p.finished) return editorTip();
+      if (over) return cool <= 0 && editorTip();
       // HOLD GAS holds every other mark back: none of them helps a car that is only coasting. While the AI drives
       // the run-up the demand is its own, so nothing is said until the hand-over.
       if (!found && !(p.human && p.throttleDemand > 0) && needsGas()) {
@@ -225,7 +252,7 @@ const Onboard = (function () {
         if (p.xArmed && !(p.aeroX > 0.02)) return fire("aero");
       }
       if (!(shown & BIT.harvest) && harvestClipCue(p, G.vTop)) return fire("harvest");
-      return false;
+      return editorTip();
     }
 
     function reset() {
@@ -257,6 +284,6 @@ const Onboard = (function () {
     return { tick, reset, resetControls, state, MARKS };
   }
 
-  return { create, resetControlsRefresher, holdGas, harvestClipCue, prompt: verb, MARKS, BIT, ALL, FIRST_LAP, GAS };
+  return { create, resetControlsRefresher, holdGas, harvestClipCue, prompt: verb, MARKS, BIT, ALL, FIRST_LAP, GAS, EDITOR, EDITOR_DUE, EDITOR_TIP };
 })();
 Object.freeze(Onboard);

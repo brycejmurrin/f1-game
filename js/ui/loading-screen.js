@@ -113,6 +113,29 @@ const LoadingScreen = (function () {
       catch (_) { /* storage refused: the streak just does not build */ }
     }
 
+    // WHERE THE LOAD IS (#16354): one more fact on the card, named from the phase the screen is already in. A load
+    // takes its phases in this order, so it never goes back. Hidden from screen readers: #loading is role=status, and
+    // each change would read the whole card out again.
+    const STAGE = { build: "BUILDING", card: "BUILDING", run: "READY", handoff: "STARTING" };
+    let stageRow = null, stageVal = null;
+    function addFact(k, v) {
+      const pair = document.createElement("div");
+      const dt = document.createElement("dt"); dt.textContent = k;
+      const dd = document.createElement("dd"); dd.textContent = v;
+      pair.append(dt, dd);
+      $("ld-meta").appendChild(pair);
+      return { pair, dd };
+    }
+    function paintStage() {
+      const text = phase === "card" && cur?.hasWorld ? STAGE.run : STAGE[phase];
+      if (!text) { stageRow?.remove(); stageRow = null; return; }
+      if (stageRow) stageVal.textContent = text;
+      else if (phase !== "handoff") {   // the handoff paints no card of its own: after a busy plate there are no facts to join
+        ({ pair: stageRow, dd: stageVal } = addFact("STATUS", text));
+        stageRow.setAttribute("aria-hidden", "true");
+      }
+    }
+
     // The map's slot in the card, in CSS px. fitCanvas keeps the circuit's own
     // aspect inside it, so a wide circuit gets the width and a tall one the height.
     const MAP_W = 280, MAP_H = 188;
@@ -204,13 +227,9 @@ const LoadingScreen = (function () {
       if (t._metaOnly && ensureCircuit) ensureCircuit(Tracks.LIST.indexOf(t)).then(() => cur?.track === t && paint(cur), () => {});   // cold pick: repaint once hydrated (as whenCircuit)
       const meta = $("ld-meta");
       if (typeof meta.replaceChildren === "function") meta.replaceChildren(); else meta.textContent = "";
-      for (const [k, v] of rows) {
-        const pair = document.createElement("div");
-        const dt = document.createElement("dt"); dt.textContent = k;
-        const dd = document.createElement("dd"); dd.textContent = v;
-        pair.append(dt, dd);
-        meta.appendChild(pair);
-      }
+      for (const [k, v] of rows) addFact(k, v);
+      stageRow = null;
+      paintStage();   // a repaint mid-phase (a cold circuit hydrated) keeps the stage
     }
 
     function fitMap(cv, track) {
@@ -461,7 +480,7 @@ const LoadingScreen = (function () {
       phase = p;
       const r = root();
       if (r) r.dataset.phase = p;
-      showSkip();
+      showSkip(); paintStage();
       fitCard($);   // the screen is unhidden by now: the card's one layout read (gap 22)
       // THE HAND-OFF: the first phase after the garage shot (stop() set the flag)
       // opens on a sweep in the player's team colour, so the garage and the

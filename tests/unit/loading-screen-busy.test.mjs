@@ -42,7 +42,7 @@ function boot() {
     addEventListener() {}, removeEventListener() {}, devicePixelRatio: 1,
     getComputedStyle: () => ({ maxHeight: "100px" }),   // fitCard's cap; the card below is taller
     MutationObserver: class { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} },
-    document: { getElementById: $, createElement: () => stubEl(), documentElement: stubEl(), body },
+    document: { getElementById: $, createElement: () => stubEl({ kids: [], append(...k) { this.kids.push(...k); } }), documentElement: stubEl(), body },
     navigator: { getGamepads: () => [] }, matchMedia: () => ({ matches: false }),
     Log: { info() {}, warn() {} }, Teams: { LIST: [] }, Dom: { skipButton: () => stubEl() } };
   sb.window = sb;
@@ -63,7 +63,7 @@ function boot() {
     body.dataset.density = body.dataset.density === "compact" ? "full" : "compact";
     observers[0].cb([]);
   };
-  return { screen, root: $("loading"), card: $("ld-card"), draws, flip };
+  return { $, els, screen, root: $("loading"), card: $("ld-card"), draws, flip };
 }
 const info = { hasWorld: true, track: { name: "Monza", country: "Italy", id: "monza" } };
 
@@ -90,4 +90,39 @@ test("busy(): a density flip under 'Please wait' re-fits the card but does not r
   assert.equal(card.style["--ld-fit"], "0.500", "the busy card is still re-fitted to the moved slot");
   flip();
   assert.equal(draws.length, before, "TrackMaps.draw is not called under the busy plate");
+});
+
+/** #ld-meta as a real list, so the facts on the card can be read back. */
+function factList(els) {
+  const meta = { kids: [], replaceChildren() { this.kids = []; },
+    appendChild(pair) { this.kids.push(pair); pair.remove = () => { this.kids = this.kids.filter((k) => k !== pair); }; } };
+  els.set("ld-meta", meta);
+  return () => meta.kids.filter((p) => p.kids[0].textContent === "STATUS").map((p) => p.kids[1].textContent);
+}
+
+test("the card names the load's stage, in order, and never after the load (#16354)", () => {
+  const { screen, els } = boot();
+  const stage = factList(els);
+  screen.prep(info);
+  assert.deepEqual(stage(), [], "no stage under the cold-compile scrim: the card is hidden");
+  screen.garage(info);
+  assert.deepEqual(stage(), [], "the drive-out owns the screen");
+  screen.building(info);
+  assert.deepEqual(stage(), ["BUILDING"]);
+  screen.run(info, () => {});
+  assert.deepEqual(stage(), ["READY"], "one row, moved on");
+  screen.handoff();
+  assert.deepEqual(stage(), ["STARTING"]);
+  screen.stop();
+  screen.busy("x");
+  assert.deepEqual(stage(), [], "'Please wait' is not a stage of a load");
+});
+
+test("a card with no world behind it is still BUILDING, and a finished plate has no stage (#16354)", () => {
+  const { screen, els } = boot();
+  const stage = factList(els);
+  screen.run({ ...info, hasWorld: false }, () => {});
+  assert.deepEqual(stage(), ["BUILDING"]);
+  screen.hold(info);
+  assert.deepEqual(stage(), []);
 });
