@@ -713,7 +713,9 @@ function speakHud(player, cars, timeTrial) {
       sayFlag(null, "BLUE FLAG, LET " + (blueCar.code || "THE LEADER") + " THROUGH");
     }
   } else { _blueSaid = null; _blueLaps = 0; }   // re-raised: speak again (#13111)
-  return { cn, caution, blueCar, txt };
+  // NO PASSING until the player's own line once the safety car is in: the chip's lasting mark, never spoken (the banner was).
+  const held = !caution && !blueCar && !timeTrial && G.state === "race" && !RaceControl.isOut(player) && RaceControl.lineHeld(player);
+  return { cn, caution, blueCar, held, txt };
 }
 
 /** A piece HUD ELEMENTS turned off is display:none (body[data-hud-hide]): skip its per-tick JS (#7239).
@@ -1137,10 +1139,10 @@ function updateHud(force, dtMs) {
   // state machine in js/race/race-control.js, read via G.cautionInfo (READ-ONLY
   // w.r.t. the cars; the debris side-world never moves one). Hidden when green.
   if (els.flag) {
-    const { cn, caution, blueCar, txt } = spokenFlag;
+    const { cn, caution, blueCar, held, txt } = spokenFlag;
     // A give-back window can outlast the caution that created it.
     const owed = !!(cn && cn.owed > 0);
-    const show = caution || !!blueCar;
+    const show = caution || !!blueCar || held;
     if (caution) {
       // The window counts down on the chip at this 10 Hz tick ("SC · LET VER BY
       // 4s"): the banner can be queued behind the caution's own radio card.
@@ -1154,8 +1156,9 @@ function updateHud(force, dtMs) {
       hText(els.flag, "BLUE FLAG " + (blueCar.code || ""));
       hClass(els.flag, "");
     }
+    if (held) { hText(els.flag, "NO PASSING"); hClass(els.flag, "flag-sc"); }
     if (_blue !== !!blueCar) { _blue = !!blueCar; hData(els.flag, "flag", _blue ? "blue" : null); }
-    if (_ro && _ro.paintFlag) _ro.paintFlag(els.flag, show ? (caution ? { caution: cn } : blueCar ? { blue: true } : null) : null);
+    if (_ro && _ro.paintFlag) _ro.paintFlag(els.flag, caution ? { caution: cn } : blueCar ? { blue: true } : held ? { caution: { level: RaceControl.LEVEL.SC } } : null);
     // A flag chip appearing or going re-picks the radio slot (radioUnderRight steps right of it); flagFlip does it fit-free in landscape.
     if (_flagShown !== show) { _flagShown = show; els.flag.hidden = !show; if (!flagFlip()) invalidateFit(); }
   }
