@@ -960,6 +960,44 @@ test("stints() honours tyreLapAdj: the strip and the live age clock agree after 
   assert.equal(st.reduce((n, e) => n + e.laps, 0), 20, "the strip still adds up to the race");
 });
 
+// #16720 m2: a red flag's re-grid (redFlagRestart) puts the car on a box behind the line and rewinds c.lap one lap, and
+// _progGift keeps the distance really driven, so that distance no longer says where on the lap the car is.
+function redFlagFit(s, c, code, box = 5386 - 60) {
+  const L = 5386, was = c.prog;
+  c.lap = Math.max(0, c.lap - 1); c.s = box; c.prog = c.lap * L - (L - box);
+  c._progGift = (c._progGift || 0) + (c.prog - was);
+  s.fit(c, { id: code, code, life: 0.88, off: 0, tread: 0, colour: [1, 1, 1] });
+}
+function racing(s, lap, into) {
+  const c = freshCar(s, 0.5), L = 5386;
+  c.lap = 0; c.s = L - 60; c.prog = -60; c._progGift = 0; c.tyreLog = null;
+  s.fit(c, { id: "S", code: "S", life: 0.5, off: 0, tread: 0, colour: [1, 1, 1] });
+  c.at = (n, part) => { c.lap = n; c.s = part * L; c.prog = (n - 1 + part) * L; };
+  c.at(lap, into);
+  return c;
+}
+
+test("#16720: a red flag's free change is logged at the restart line, wherever on the lap the red came out", () => {
+  for (const into of [0.1, 0.4, 0.6, 0.9]) {
+    const s = ctxFor({ laps: 20 }); s.setLevel("real");
+    const c = racing(s, 5, into);
+    redFlagFit(s, c, "M");
+    assert.deepEqual([...s.stints(c).map((e) => e.laps)], [4, 0], `red at ${into} of lap 5`);
+    c.lap = 8;
+    assert.deepEqual([...s.stints(c).map((e) => e.laps)], [4, 3], `red at ${into} of lap 5, on lap 8`);
+  }
+});
+
+test("#16720: a stop just before the red flag never ends before it began", () => {
+  const s = ctxFor({ laps: 20 }); s.setLevel("real");
+  const c = racing(s, 4, 0.95);
+  s.fit(c, { id: "M", code: "M", life: 0.88, off: 0, tread: 0, colour: [1, 1, 1] });   // boxed before the line on lap 4
+  c.at(5, 0.1);
+  redFlagFit(s, c, "H");
+  for (const e of c.tyreLog.slice(0, -1)) assert.ok(e.lap1 >= e.lap0, JSON.stringify(c.tyreLog));
+  assert.deepEqual([...s.stints(c).map((e) => e.laps)], [4, 0, 0]);
+});
+
 // ── 4. Load ────────────────────────────────────────────────────────────────
 
 test("a tidy lap is materially cheaper than a scrappy one", () => {
