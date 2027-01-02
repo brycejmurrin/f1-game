@@ -21,7 +21,7 @@
 // paints only as a scroller (.sf-scroll) — cannot appear once nothing scrolls.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
-import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage } from "../helpers/title-fit.mjs";
+import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage, groupedHomeInPage } from "../helpers/title-fit.mjs";
 import { LANDSCAPE, HOUSE_PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { seedLocalStorage } from "../helpers/look-pin.mjs";
 import { brycePhone, ownerStore } from "../../tools/lib/bryce-phone.mjs";
@@ -718,3 +718,28 @@ test.describe("Bryce-profile desktop Home grid at 1280×800", () => {
     expect(got.subLines, "#mb-daily-sub lines").toBeLessThan(1.5);
   });
 });
+
+// #16675 m2: the grouped Home menu is off by default, and no fit case turned it on.
+// One case at Bryce's 852x393 window: four new titles made the 3-leg count shard
+// max/median 1.38, and tests/unit/select-specs.test.mjs is outside this unit.
+{
+  const geo = GEOS[0];
+  test.describe(`title fit grouped Home ${geo.name}`, () => {
+    test.use({ viewport: { width: geo.w, height: geo.h }, hasTouch: true, isMobile: true });
+
+    test("grouped Home is on screen, then the phone fit checks hold", async ({ page }) => {
+      test.setTimeout(150_000);
+      await insets(page, geo.insets);
+      await seedLocalStorage(page, { json: { homeMenu: "grouped" }, raw: {} });
+      await bootTitle(page);
+      const grouped = await page.evaluate(groupedHomeInPage);
+      expect(grouped, `grouped Home order ${JSON.stringify(grouped)}`).toEqual({ ok: true });
+      await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
+      const withContinue = await measure(page);
+      expect(withContinue.frames, "the fit settled").toBeGreaterThan(0);
+      expect(judge(withContinue.m, { offsets: false }), `${geo.name} grouped with CONTINUE: ${JSON.stringify({ fit: withContinue.m.fit, mb: withContinue.m.mb, ov: withContinue.m.ov })}`).toEqual([]);
+      expect(judgeLabels(withContinue.m), `${geo.name} grouped: no clipped label`).toEqual([]);
+      if (geo.floor) expect(judgeFloor(withContinue.m), `${geo.name} grouped: the touch paint floor`).toEqual([]);
+    });
+  });
+}

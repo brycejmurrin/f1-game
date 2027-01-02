@@ -50,6 +50,7 @@
     "pauseSide": "centre",
     "pauseDim": "full",
     "pauseConfirm": "on",
+    "pauseMenu": "standard",
     "screenPlacement": null,
     "titleLayout": null,
     "lookPause": null,

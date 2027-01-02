@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2027-01-01 — PR #<n> (cursor/grouped-pause-16675): optional grouped Pause menu (#16675)
+
+`(tree) eagerCodeBytes` 4206144 → **4209688** (+3544). Inside the 5,000 B absorb (D-036): the MENU row, arrange of the real pause buttons, and the finger-down guard in `js/ui/pause-opts.js`, plus the `pauseMenu` setting in Appearance Studio and its backup row in `js/ui/settings-export.js`.
+Fragment: `ratchets.d/cursor--grouped-pause-16675.json`.
+
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)
 
 `(tree) eagerCodeBytes` 4192103 → **4195468** (+3365). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the two scripts in `index.html` that load `css/home-grouped.css` and arrange Home before first paint. The blocking CSS ceiling did not move: that sheet loads only when Grouped is on.

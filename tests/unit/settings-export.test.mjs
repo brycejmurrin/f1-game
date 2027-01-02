@@ -2144,6 +2144,17 @@ test("Home settings and bounded visual profiles survive settings backup without 
   assert.equal(JSON.stringify(file).includes("secret"), false, "profile export must not leak unknown values");
 });
 
+test("pauseMenu grouped survives settings backup and a bad value is skipped (#16675)", () => {
+  const a = boot({ appearance: true, disk: { "apex26.pauseMenu": '"grouped"' } });
+  for (const mode of ["all", "changes"]) {
+    const file = a.collect(mode), b = boot({ appearance: true });
+    assert.equal(b.loadSettings(file).skipped, 0);
+    assert.equal(JSON.parse(b.disk.get("apex26.pauseMenu")), "grouped");
+  }
+  const b = boot({ appearance: true });
+  assert.equal(b.loadSettings({ format: b.SettingsExport.FORMAT, settings: { appearance: { pauseMenu: "tiles" } } }).skipped, 1);
+});
+
 test("appearance import rejects malformed bags and enums and clamps profile contents", () => {
   const b = boot({ appearance: true });
   const settings = appearance => ({ format: b.SettingsExport.FORMAT, settings: { appearance } });

@@ -442,6 +442,8 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   align-items: start;
 }
 #pausemenu .sheet-body.stack > :is(#pm-restart, #pm-settings) { align-self: stretch; }
+/* GROUPED (#16675): race actions sit together, so RESTART and SETTINGS no longer share a GRID row. */
+#pausemenu .sheet-body.stack[data-pause-menu="grouped"] > :is(#pm-restart, #pm-settings) { grid-column: 1 / -1; }
 /* LAYOUT: LIST — every door gets its own full-width row. */
 :root[data-pause-layout="list"] #pausemenu .sheet-body.stack { grid-template-columns: minmax(0, 1fr); }
 #pm-resume,

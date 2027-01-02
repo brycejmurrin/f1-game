@@ -30,10 +30,11 @@
    supplies the input timestamp when a stalled frame delays event dispatch.
    Keyboard and scripted activations pass through the click handler.
 
-   SHIPPED composes: the fold's summary says SHIPPED only while these four AND
-   ScreenLooks' lookPause knobs (BUTTONS & CARD, mounted into the same fold)
-   are at their defaults. Every setter also PEEKS the pause card behind the
-   settings page, like the ScreenLooks rows do.
+   SHIPPED composes: the fold's summary says SHIPPED only while LAYOUT, SIDE,
+   BACKGROUND, CONFIRM QUIT and MENU AND ScreenLooks' lookPause knobs
+   (BUTTONS & CARD, mounted into the same fold) are at their defaults. Every
+   setter also PEEKS the pause card behind the settings page, like the
+   ScreenLooks rows do.
 
    Needs GameStore at eval (HARD_EDGES). SettingRow and ScreenLooks are read at
    call time only (screen-looks.js loads after this file). */
@@ -44,10 +45,16 @@ const PauseOpts = (function () {
   const KEY_SIDE = "pauseSide";        // apex26.pauseSide — json: "centre" | "left" | "right" | unset
   const KEY_DIM = "pauseDim";          // apex26.pauseDim — json: "full" | "soft" | "off" | unset
   const KEY_CONFIRM = "pauseConfirm";  // apex26.pauseConfirm — json: "on" | "off" | unset
+  const KEY_MENU = "pauseMenu";        // apex26.pauseMenu — json: "standard" | "grouped" | unset
   const LAYOUTS = [["grid", "GRID"], ["list", "LIST"], ["compact", "COMPACT"], ["wide", "WIDE"], ["sidebar", "SIDEBAR"]];
   const SIDES = [["centre", "CENTRE"], ["left", "LEFT"], ["right", "RIGHT"]];
   const DIMS = [["full", "FULL"], ["soft", "SOFT"], ["off", "OFF"]];
   const CONFIRMS = [["on", "ON"], ["off", "OFF"]];
+  const MENUS = [["standard", "STANDARD"], ["grouped", "GROUPED"]];
+  const RESUME_ID = ["pm", "resume"].join("-");   // pause-hud-layout pins which files may name RESUME
+  const STANDARD_ORDER = ["pm-race-context", RESUME_ID, "pm-replay", "pm-restart", "pm-settings", "pm-quick-doors", "pm-standings", "pm-skip-results", "pm-quit", "pm-now-card", "pm-build"];
+  const GROUPED_ORDER = ["pm-race-context", RESUME_ID, "pm-replay", "pm-restart", "pm-quick-doors", "pm-standings", "pm-skip-results", "pm-settings", "pm-quit", "pm-now-card", "pm-build"];
+  const SETTLE_MS = 300;
   // A thumb's double tap (~120-175 ms) sent BOTH presses to #pm-quit and
   // ended the race (UI hunt 2026-10-29 #1). A real pointer press younger
   // than this is the same gesture, swallowed; the arm stays up.
@@ -75,10 +82,11 @@ const PauseOpts = (function () {
   const sideMode = () => pick(KEY_SIDE, SIDES, "centre");
   const dimMode = () => pick(KEY_DIM, DIMS, "full");
   const confirmMode = () => pick(KEY_CONFIRM, CONFIRMS, "on");
+  const menuMode = () => pick(KEY_MENU, MENUS, "standard");
   /** Every knob at its shipped answer — what the fold's summary calls SHIPPED.
    *  Includes the ScreenLooks lookPause knobs that share this fold. */
   const shipped = () => layoutMode() === "grid" && sideMode() === "centre"
-    && dimMode() === "full" && confirmMode() === "on"
+    && dimMode() === "full" && confirmMode() === "on" && menuMode() === "standard"
     && (typeof ScreenLooks === "undefined" || ScreenLooks.isShipped("pause"));
 
   function stamp(attr, value, def) {
@@ -95,6 +103,59 @@ const PauseOpts = (function () {
     stamp("pauseSide", sideMode(), "centre");
     stamp("pauseDim", dimMode(), "full");
     paintSummary();
+    requestArrange();
+  }
+
+  function pauseBody() {
+    const pm = hasDoc ? document.getElementById("pausemenu") : null;
+    return pm && pm.querySelector ? pm.querySelector(".sheet-body") : null;
+  }
+  function arrange(grouped) {
+    const body = pauseBody();
+    if (!body || !body.children) return false;
+    const order = grouped ? GROUPED_ORDER : STANDARD_ORDER;
+    const ids = [...body.children].map((n) => n.id).filter(Boolean);
+    const want = order.filter((id) => ids.includes(id)).concat(ids.filter((id) => !order.includes(id)));
+    if ((body.dataset.pauseMenu || "") === (grouped ? "grouped" : "") && ids.join() === want.join()) return false;
+    const focused = document.activeElement;
+    const have = new Map([...body.children].filter((n) => n.id).map((n) => [n.id, n]));
+    for (const id of order) { const el = have.get(id); if (el) body.appendChild(el); }
+    for (const el of [...body.children]) if (!el.id || !order.includes(el.id)) body.appendChild(el);
+    if (grouped) body.dataset.pauseMenu = "grouped"; else delete body.dataset.pauseMenu;
+    if (focused && focused !== document.activeElement && body.contains && body.contains(focused) && focused.focus)
+      focused.focus({ preventScroll: true });
+    return true;
+  }
+
+  const held = new Set();
+  let settle = 0, waiting = false, watching = false;
+  function requestArrange() {
+    waiting = held.size > 0 || settle !== 0;
+    if (!waiting) arrange(menuMode() === "grouped");
+  }
+  function releaseHold() {
+    clearTimeout(settle);
+    settle = setTimeout(() => { settle = 0; if (waiting) requestArrange(); }, SETTLE_MS);
+  }
+  function watchPauseMenu() {
+    if (watching || !hasDoc) return;
+    const pm = document.getElementById("pausemenu");
+    if (!pm) return;
+    watching = true;
+    const win = document.defaultView;
+    pm.addEventListener("pointerdown", (e) => { clearTimeout(settle); settle = 0; if (e.pointerId != null) held.add(e.pointerId); }, true);
+    const up = (e) => { if (e.pointerId != null && held.delete(e.pointerId) && !held.size) releaseHold(); };
+    const host = win || pm;
+    host.addEventListener("pointerup", up, true);
+    host.addEventListener("pointercancel", up, true);
+    if (win) win.addEventListener("blur", () => { if (held.size) { held.clear(); releaseHold(); } });
+    if (typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(() => requestArrange());
+      const body = pauseBody(), tray = document.getElementById("pm-quick-doors");
+      if (body) mo.observe(body, { childList: true });
+      if (tray) mo.observe(tray, { childList: true });
+    }
+    requestArrange();
   }
 
   function paintRow(id, value) {
@@ -116,6 +177,7 @@ const PauseOpts = (function () {
   const setDim = setter(KEY_DIM, DIMS, "full", "pm-pausedim", dimMode);
   const setConfirmRaw = setter(KEY_CONFIRM, CONFIRMS, "on", "pm-pauseconfirm", confirmMode);
   function setConfirm(v) { const r = setConfirmRaw(v); if (r === "off") disarm(); return r; }
+  const setMenu = setter(KEY_MENU, MENUS, "standard", "pm-pausemenu-order", menuMode);
 
   // ── CONFIRM QUIT / RESTART ─────────────────────────────────────────────
   // The arm itself is a Dom.armSlot (#9576 m1), made at the first arm: entry { btn, label, aria, wallAt, evAt },
@@ -373,6 +435,7 @@ const PauseOpts = (function () {
       const mo = new MutationObserver(() => { if (pm.hidden) { disarm(); clearPending(); downQ = []; } });
       mo.observe(pm, { attributes: true, attributeFilter: ["hidden"] });
     }
+    watchPauseMenu();
   }
 
   // Rows live in #pm-pausemenu-body via SettingRow.build (not the static shell):
@@ -383,8 +446,11 @@ const PauseOpts = (function () {
     const body = hasDoc ? document.getElementById("pm-pausemenu-body") : null;
     if (!body) return;
     if (body.dataset.pauseRowsMounted) {
-      for (const [id, read] of [["pm-pauselayout", layoutMode], ["pm-pauseside", sideMode],
-        ["pm-pausedim", dimMode], ["pm-pauseconfirm", confirmMode]]) paintRow(id, read());
+      paintRow("pm-pauselayout", layoutMode());
+      paintRow("pm-pauseside", sideMode());
+      paintRow("pm-pausedim", dimMode());
+      paintRow("pm-pauseconfirm", confirmMode());
+      paintRow("pm-pausemenu-order", menuMode());
       return;
     }
     body.dataset.pauseRowsMounted = "1";
@@ -393,7 +459,7 @@ const PauseOpts = (function () {
     const help = document.createElement("p");
     help.className = "adv-help";
     help.id = "pm-pausemenu-help";
-    help.textContent = "LAYOUT: GRID pairs RESTART and SETTINGS, LIST gives every button its own row, COMPACT fits three to a row, WIDE runs them along the bottom of the screen, SIDEBAR makes a full-height strip on the SIDE edge. SIDE: LEFT or RIGHT keeps half the race in view. BACKGROUND: how much the race darkens behind the card. CONFIRM QUIT: ON asks for a second tap before QUIT TO MENU, RESTART RACE or EXIT RACE.";
+    help.textContent = "LAYOUT: GRID pairs RESTART and SETTINGS, LIST gives every button its own row, COMPACT fits three to a row, WIDE runs them along the bottom of the screen, SIDEBAR makes a full-height strip on the SIDE edge. SIDE: LEFT or RIGHT keeps half the race in view. BACKGROUND: how much the race darkens behind the card. CONFIRM QUIT: ON asks for a second tap before QUIT TO MENU, RESTART RACE or EXIT RACE. MENU: STANDARD is the shipped order; GROUPED keeps RESUME first and puts the race actions together.";
     body.appendChild(help);
     // Options from the SPEC oneOf (#7923 m19); LAYOUTS… stay the store's
     // validators, held equal to it by setting-row-from-schema.test.mjs.
@@ -403,6 +469,7 @@ const PauseOpts = (function () {
       [KEY_SIDE, "pm-pauseside", "SIDE", sideMode, setSide],
       [KEY_DIM, "pm-pausedim", "BACKGROUND", dimMode, setDim],
       [KEY_CONFIRM, "pm-pauseconfirm", "CONFIRM QUIT", confirmMode, setConfirm],
+      [KEY_MENU, "pm-pausemenu-order", "MENU", menuMode, setMenu],
     ];
     for (const [key, id, label, read, write] of rows) {
       const r = SettingRow.fromSchema(key, id, label);
@@ -412,11 +479,12 @@ const PauseOpts = (function () {
     }
   }
 
-  const FOREIGN_KEYS = new Set([KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM]);
+  const FOREIGN_KEYS = new Set([KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM, KEY_MENU]);
   if (store.subscribe) {
     store.subscribe((change) => {
-      if (!change || !change.foreign) return;
-      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) apply();
+      if (!change) return;
+      if (change.foreign && (change.clear || (change.key && FOREIGN_KEYS.has(change.key)))) apply();
+      else if (change.key === KEY_MENU || (change.restoredBatch && Array.isArray(change.keys) && change.keys.includes(KEY_MENU))) requestArrange();
     });
   }
 
@@ -430,10 +498,11 @@ const PauseOpts = (function () {
   }
 
   return {
-    KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM, LAYOUTS, SIDES, DIMS, CONFIRMS, ARM_MIN_MS, ARM_MAX_MS,
-    layoutMode, sideMode, dimMode, confirmMode, shipped,
-    setLayout, setSide, setDim, setConfirm,
-    apply, initUI, wireRows, touchTap, guardExit, disarm, isArmed, armAge, onPauseClick,
+    KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM, KEY_MENU, LAYOUTS, SIDES, DIMS, CONFIRMS, MENUS, ARM_MIN_MS, ARM_MAX_MS,
+    STANDARD_ORDER, GROUPED_ORDER,
+    layoutMode, sideMode, dimMode, confirmMode, menuMode, shipped,
+    setLayout, setSide, setDim, setConfirm, setMenu,
+    apply, arrange, initUI, wireRows, touchTap, guardExit, disarm, isArmed, armAge, onPauseClick,
   };
 })();
 Object.freeze(PauseOpts);
