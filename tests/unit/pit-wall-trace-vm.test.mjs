@@ -104,7 +104,11 @@ const GOLDEN = {
   wet: "cd64cc5aeed0dd91",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
-  "safety car": "a8c7d299ab4417a3",
+  // #16674 (PIT_TRACE_PRINT=1): a8c7d299ab4417a3 → 6361bd19dca5967e. Caution wear is 0.40, so lap-3 sets sit near 0.29
+  // and five cars call caution while level 3 (235–240 s); nine rivals cover after green; eight still call plan on lap 5.
+  // lapsAt[0] stays 5 at 240 s and 360 s. On the tip every call is plan on lap 5 after 417 s and pitStops is 0 at 480 s.
+  // At 480 s 14 cars have stopped once. Dry, wet and red flag held.
+  "safety car": "6361bd19dca5967e",
   "red flag": "7c5f7add7461dc50",
 };
 
