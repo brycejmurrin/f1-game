@@ -299,13 +299,73 @@ test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11
     // #16736: float-audit had the same fault.
     ["float-audit.cjs", ["monaco", "monza"]],
     ["float-audit.cjs", ["--all", "monaco"]],
+    // #16744: an unknown flag, `--top=3` included, was ignored and the run kept the default.
+    ["float-audit.cjs", ["monaco", "--bogus"]],
+    ["float-audit.cjs", ["monaco", "--top=3"]],
+    ["float-audit.cjs", ["monaco", "-x"]],
   ];
   for (const [tool, args] of rows) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
     assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
     assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path|takes one <trackId> or --all/, `${tool} ${args.join(" ")} names no reason`);
-    if (tool === "float-audit.cjs") assert.match(r.stderr, new RegExp(`extra: "${args[1]}"`), `${args.join(" ")} does not name the operand`);
+    if (tool === "float-audit.cjs" && !args[1].startsWith("-")) assert.match(r.stderr, new RegExp(`extra: "${args[1]}"`), `${args.join(" ")} does not name the operand`);
   }
+});
+
+// #16744: seven more tools took the first circuit and dropped the rest; verify-track is the circuit gate.
+// Each row ends with the operand the refusal must name.
+test("one-circuit track tools exit 2 on a second circuit and name it (#16744)", () => {
+  const rows = [
+    ["verify-track.cjs", ["monaco", "monza"], "monza"],
+    ["verify-track.cjs", ["--quiet", "monaco", "--quiet", "monza"], "monza"],
+    ["verify-track.cjs", ["monaco", "--all"], "monaco"],
+    ["verify-track.cjs", ["--all", "monaco"], "monaco"],
+    ["verify-track.cjs", ["--custom", "APXT1.x", "monaco"], "monaco"],
+    ["scenery-triage.cjs", ["monaco", "monza"], "monza"],
+    ["scenery-triage.cjs", ["--context", "3", "monaco", "5"], "5"],
+    ["scenery-shift.cjs", ["monaco", "--racing", "0.5", "monza"], "monza"],
+    ["scenery-shift.cjs", ["--all", "monaco"], "monaco"],
+    ["lap-grade.cjs", ["monaco", "monza"], "monza"],
+    ["lap-grade.cjs", ["--top", "3", "monaco", "--json", "monza"], "monza"],
+    ["aero-zone-turns.cjs", ["monaco", "monza"], "monza"],
+    ["aero-zone-turns.cjs", ["--all", "monaco"], "monaco"],
+    ["new-circuit-checklist.mjs", ["monaco", "monza", "--json"], "monza"],
+    ["survey-packet.mjs", ["monaco", "monza", "--prompt"], "monza"],
+    ["survey-packet.mjs", ["--goal", "kerbs", "monaco", "--init", "monza"], "monza"],
+  ];
+  for (const [tool, args, named] of rows) {
+    const r = nodeRun(path.join(ROOT, "tools", "track", tool), args, {}, { timeout: 60000 });
+    assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`extra: "${named}"`), `${tool} ${args.join(" ")} does not name the operand`);
+  }
+});
+
+test("one-circuit track tools still take one circuit beside a flag's value, or around flags (#16744)", () => {
+  const run = (tool, args) => {
+    const r = nodeRun(path.join(ROOT, "tools", "track", tool), args, {}, { timeout: 120000 });
+    return { ...r, say: `${tool} ${args.join(" ")} exited ${r.status}\n${r.stderr}` };
+  };
+  for (const args of [["monaco", "--quiet"], ["--quiet", "monaco"]]) {
+    const r = run("verify-track.cjs", args);
+    assert.equal(r.status, 0, r.say);
+  }
+  const shift = run("scenery-shift.cjs", ["--racing", "0.5", "monaco", "--json"]);
+  assert.equal(shift.status, 0, shift.say);
+  assert.equal(JSON.parse(shift.stdout).id, "monaco");
+  const grade = run("lap-grade.cjs", ["--top", "2", "--steps", "10", "--lats", "-2,2", "monaco", "--json"]);
+  assert.equal(grade.status, 0, grade.say);
+  assert.equal(JSON.parse(grade.stdout).id, "monaco");
+  const turns = run("aero-zone-turns.cjs", ["monaco"]);
+  assert.equal(turns.status, 0, turns.say);
+  assert.match(turns.stdout, /^monaco /m);
+  const list = run("new-circuit-checklist.mjs", ["--json", "monaco"]);
+  assert.equal(JSON.parse(list.stdout).id, "monaco", list.say);
+  // An unknown id stops each of these before any write, and shows which token was read as the circuit.
+  const packet = run("survey-packet.mjs", ["--goal", "kerbs", "--year", "2026", "zzz_none", "--prompt"]);
+  assert.equal(packet.status, 1, packet.say);
+  assert.match(packet.stderr, /js\/circuits\/zzz_none\.js/);
+  const triage = run("scenery-triage.cjs", ["--context", "3", "--max", "8", "monaco", "--json"]);
+  assert.equal(JSON.parse(triage.stdout).id, "monaco", triage.say);
 });
 
 test("float-audit still takes one circuit beside --top's value, or around flags (#16736)", () => {

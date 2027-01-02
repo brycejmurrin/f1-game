@@ -20,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { operands, refuseExtra } from "../lib/one-circuit.cjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -79,7 +80,9 @@ if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); process.exit(0); }
   const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
-  const id = argv.find((a, i) => !a.startsWith("--") && !["--year", "--goal"].includes(argv[i - 1]));
+  const values = ["--year", "--goal"];
+  refuseExtra("survey-packet", argv, { values, all: false });
+  const id = operands(argv, values)[0];
   const modes = ["--init", "--prompt", "--baseline"].filter((f) => argv.includes(f));
   if (!id || !/^[a-z0-9_]+$/.test(id) || modes.length !== 1) { console.error(USAGE); process.exit(2); }
   if (!fs.existsSync(path.join(ROOT, "js/circuits", `${id}.js`))) { console.error(`survey-packet: no js/circuits/${id}.js (a new circuit → skill new-track)`); process.exit(1); }

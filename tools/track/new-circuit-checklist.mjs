@@ -19,6 +19,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { refuseExtra } from "../lib/one-circuit.cjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -106,6 +107,7 @@ function captureGolden(id) {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); process.exit(0); }
+  refuseExtra("new-circuit-checklist", argv, { all: false });
   const id = argv.find((a) => !a.startsWith("--"));
   if (!id || !/^[a-z0-9_]+$/.test(id) || argv.some((a) => a.startsWith("--") && !["--json", "--capture-golden"].includes(a))) { console.error(USAGE); process.exit(2); }
   if (argv.includes("--capture-golden")) process.exit(captureGolden(id));

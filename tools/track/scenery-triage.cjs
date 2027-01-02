@@ -15,6 +15,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { operands, refuseExtra } = require("../lib/one-circuit.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const HELP = `scenery-triage — audit, then the --why source lines behind a float/ground FAIL (no browser)
@@ -62,7 +63,9 @@ function runTool(rel, args) {
 
 function main(argv) {
   if (!argv.length || argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
-  const id = argv.find((a) => !a.startsWith("-") && !/^\d+$/.test(a));
+  const values = ["--context", "--max"];
+  refuseExtra("scenery-triage", argv, { values, all: false });
+  const id = operands(argv, values)[0];
   const num = (n, d) => { const i = argv.indexOf(`--${n}`); const v = i >= 0 ? +argv[i + 1] : NaN; return Number.isFinite(v) ? v : d; };
   const ctx = num("context", 3), max = num("max", 8), json = argv.includes("--json");
   const raw = runTool("tools/track/audit-circuit.cjs", [id, "--json"]);
