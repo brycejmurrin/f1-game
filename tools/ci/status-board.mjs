@@ -325,7 +325,8 @@ const skippedNote = ({ skipped = [], waiting = [] }) => [[skipped, "quiet draft"
   .map(([a, what, why]) => a.length ? `, ${a.length} ${what}${a.length === 1 ? "" : "s"} ${why}: ${a.map((n) => `#${n}`).join(" ")}` : "").join("");
 export function admitOf({ board = [], sessions = [], reservations = 0, boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
-  const landing = board.filter((r) => !r.draft && r.land);
+  // #16727 m1: a merge train lands the PRs it carries, and each car has its own row: counting both counts one fix twice.
+  const landing = board.filter((r) => !r.draft && r.land && !String(r.branch || "").startsWith("train/"));
   const waiting = landing.filter(waitsOnBryce).map((r) => Number(r.number));
   const landQ = landing.length - waiting.length;
   const unparked = board.filter((r) => r.draft && r.lease !== "parked");

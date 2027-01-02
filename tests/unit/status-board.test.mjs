@@ -181,6 +181,14 @@ test("admitOf: a land PR waiting on Bryce's tap leaves admit unchanged and is na
   assert.deepEqual(text, "Launch 2 batch workers (admit 2 = round(2 h × 4/h) − 6 landing − 0 active drafts, 1 land PR waiting on Bryce not counted: #400; 0 in flight, 12 unclaimed batches)");
 });
 
+test("admitOf: a land PR and the merge train that carries it are 1 landing, not 2 (#16727 m1)", () => {
+  const car = { number: 16712, land: true, branch: "claude/x" }, train = { number: 16715, land: true, branch: "train/20270102T1004-16712" };
+  const at = (board) => admitOf({ board, merged: merges(12), now: NOW });
+  assert.deepEqual([at([car, train]).landQ, at([car, train]).admit], [1, 3]);
+  assert.deepEqual([at([train]).landQ, at([train]).admit], [0, 4], "a train whose cars are not on the board counts nothing");
+  assert.deepEqual(at([{ ...train, labelWaits: [{ label: "config-ok", who: "Bryce", files: ["x"] }] }]).waiting, [], "nor is it named as a waiting land PR");
+});
+
 test("main reads a parked land PR's labels, files and events, and leaves out those Bryce must tap (#16210, #16245)", async () => {
   const dir = await tmp(), asked = [];
   const parked = { state: "waiting", rows: [], description: "= merge-gate waiting — a train is in flight; this PR boards the next train" };
@@ -199,7 +207,7 @@ test("main reads a parked land PR's labels, files and events, and leaves out tho
   };
   const lines = [];
   assert.equal(main(["--dir", dir], { gh, now: NOW, log: (l) => lines.push(l), warn: () => {} }), 0);
-  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 6 landing, 0 active drafts, 2 land PRs waiting on Bryce not counted: #1 #6)"]);
+  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 5 landing, 0 active drafts, 2 land PRs waiting on Bryce not counted: #1 #6)"]);
   assert.deepEqual([...new Set(asked)].sort(), ["1", "2", "3", "6", "8"], "a train's car, a passed gate and a held PR are not read");
 });
 
