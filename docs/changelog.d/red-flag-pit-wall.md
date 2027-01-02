@@ -1,0 +1,1 @@
+Fixed: after a red flag, the pit wall no longer asks you for a stop the free tyre change already covered, and in a long race it works out new stops for the new set. The tyre strip also puts that change on the right lap.

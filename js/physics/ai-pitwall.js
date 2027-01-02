@@ -93,8 +93,11 @@ var AiPitWall = (function () {
     if (!plan || !world || !world.tyres || !c.tyre) return false;
     // A scripted plan is the record, the player's seat included: a re-cut would drop its stops (#14651).
     // Only a stop the player has missed leaves it.
-    if (plan.scripted) return world.persona !== "ai" && dropMissed(c, world.laps);
-    const ai = world.persona === "ai";
+    // A RED FLAG'S FREE CHANGE (#16720) is a set on the log that is not a counted stop. The pinned stop count was for the
+    // race before it, and a player's recorded plan with no stop left is cut afresh.
+    const ai = world.persona === "ai", done = c.pitStops || 0;
+    const freed = (Array.isArray(c.tyreLog) ? c.tyreLog.length : 1) - 1 > done, pin = freed ? null : plan.pin;
+    if (plan.scripted && (ai || !freed || plan.lapsAt[done] != null)) return !ai && dropMissed(c, world.laps);
     if (!ai && c.pitArmed) return false;   // the stop is called: no "extend to lap 23" over BOX BOX (#16039)
     const wantTread = world.wantTread;
     const tyres = world.tyres;
@@ -104,7 +107,7 @@ var AiPitWall = (function () {
         || wantTread > 0
         || (tyres.lapsOn ? tyres.lapsOn(c) : 0) < 2
         || (c.lap || 0) - (c._recutLap || -99) < AiStrategy.STRAT.REPLAN_GAP)) return false;
-    const done = c.pitStops || 0, lap = Math.max(1, c.lap || 1);
+    const lap = Math.max(1, c.lap || 1);
     const lapsLeft = lapsRemaining(c, world.laps, world.leader, world.track && world.track.total);
     const oldNext = plan.lapsAt[done];
     // NO `oldNext == null` EXIT. A plan that said NO STOP could never be revised.
@@ -142,7 +145,7 @@ var AiPitWall = (function () {
         const a = 1 + k * clamp(1 - (lap - 1 + at) / n, 0, 1), b = k / (2 * n);
         life = fresh >= left * (a - b * left) ? left : 2 * fresh / (a + Math.sqrt(a * a - 4 * b * fresh));
       }
-      const pinned = plan.pin == null ? 0 : Math.max(0, plan.pin - done);
+      const pinned = pin == null ? 0 : Math.max(0, pin - done);
       while (wetRel.stops < pinned && wetRel.stops < lapsLeft - 1) {
         const edges = [0].concat(wetRel.lapsAt, [lapsLeft]);
         let split = 0;
@@ -153,7 +156,7 @@ var AiPitWall = (function () {
     }
     const cls = wetCls || classOfCode(c.tyre.code);
     const firstLife = cls ? Math.max(1, nominal / loadK * (1 - spent)) : undefined;
-    const stops = plan.pin != null ? Math.max(0, plan.pin - done) : null;
+    const stops = pin != null ? Math.max(0, pin - done) : null;
     const log = Array.isArray(c.tyreLog) ? c.tyreLog : [];
     const used = log.slice(0, -1).map((e) => classOfCode(e && e.code)).filter(Boolean);
     const owes = typeof SportingRegs === "undefined" || SportingRegs.compoundShort(log);
