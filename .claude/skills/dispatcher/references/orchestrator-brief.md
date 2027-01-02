@@ -162,9 +162,11 @@ the send route, so it carries no session id; render lints its own text and refus
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Size the unit to it (#13441): render counts the spec's
 rows (`rows: [...]`, else the `(X1)` tags in `task`) and refuses one whose first turn plus rows × `context.rowK`
 (`tests/data/fleet-roles.json`, measured per finished row) passes the role's STOP AT, printing the split into specs
-that fit; launch each part, or pass `--oversize "<why>"`. A unit that needs another PR's change names it in
-`dependsOn: [<pr>]` (from an issue body: a `dependsOn: #<pr>` line): render prints `WAIT #<pr>` and exits 2 while that
-PR is open and unmerged, and `ready-sweep` lists the unit `WAITING`; `--no-wait` launches it anyway. Send the text above the `LAUNCH:` block; the block is the
+that fit; launch each part, or pass `--oversize "<why>"`. A unit that needs another issue or PR first names it in
+`dependsOn: [<n>]` (from an issue body: a `dependsOn: #<n>` line): render prints `WAIT #<n>` and exits 2 while it is
+open, and `ready-sweep` lists the unit `WAITING`. A `CONTINUE PR` prints `WAIT PR #<n>` until the old owner's lease ends;
+`--no-wait` launches either anyway. Render refuses an OWNED file that does not exist unless the spec lists it in `new: []`
+(issue body: `<path>` (new)), and with `--sessions` counts what live planners may still file toward the intake pause. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
 
@@ -191,7 +193,9 @@ TIP: green at <sha> | red — <what to do until it is green> | paused — <what 
 STOP AT: compaction 2 (fallback start+160k) (the worker cap, rotation.md §Threshold; start+<N>k: a context budget above the session's measured start; `context-cap.py` reads either form) [6]
 ROOM: ~<N>k of work before STOP AT (the fitted cap less the launch: first turn + the skills it loads; retro #13753 R1, `brief.mjs fit`), ~<rows> Plan rows; read a red with ci-watch.mjs --once --failures-only --tests
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
+WAITS: never chain a wait after an edit: the hook refuses the whole command, and the edit is lost with it.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
+HELPER MODEL: an agent card's own `model:` stays; pass another only when the ASK names it.
 HELPER RULES: <printed with SUBAGENTS: the three rules, with the allowed form of each, to paste at the top of every helper prompt>
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 

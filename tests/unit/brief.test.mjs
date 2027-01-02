@@ -305,6 +305,8 @@ test("#16121: a brief with helpers prints the three helper rules, and the hooks 
   assert.deepEqual(both(`${code(write, 1)} scratch/pages/a.txt scratch/pages/b.txt`)[0], 2, "mv");
   assert.deepEqual(both(code(write, 2)), [0, 0], "mkdir");
   assert.deepEqual(both(`${code(write, 3)}\n{}\nEOF`), [0, 0], "the heredoc");
+  assert.deepEqual([both(`${code(marker, 0)}\n${code(marker, 1)} "1"`), both(`${code(marker, 0)}\n${code(marker, 2)} tests/unit/brief.test.mjs`)], [[0, 0], [0, 0]], "node -e and node --test run (#16676)");
+  assert.equal(both(`${code(marker, 0)}\nnode scratch/pages/x.mjs`)[0], 2, "a saved script does not");
   const run = "node tools/ci/session-transcript.mjs /x/tool-results/a.txt --digest";
   assert.equal(both(run)[1], 2, "no marker");
   assert.deepEqual(both(`${code(marker, 0)}\n${run}`), [0, 0], "the marker line, then the command");
@@ -314,6 +316,17 @@ test("#16121: a brief with helpers prints the three helper rules, and the hooks 
 test("#16121: the session-reader card names no copy step, and rotation.md's example block carries a goal: line", () => {
   assert.match(read(".claude/agents/session-reader.md").replace(/\s+/g, " "), /Never copy a page the harness already saved: pass its `tool-results\/\*\.txt` path as it is/);
   assert.equal(typeof blockFields(read(".claude/skills/dispatcher/references/rotation.md")).goal, "string");
+});
+
+test("#16676 m3: a rendered brief says how a helper runs code, which model it gets, and never to chain a wait after an edit", () => {
+  const lines = splitLaunch(renderBrief(KIND_SPECS.TASK)).brief.split("\n");
+  const has = (re) => lines.filter((l) => re.test(l)).length;
+  assert.equal(has(/read-only helper runs code inline with `node -e` or `node --test`, never a script saved in scratch\//), 1);
+  assert.equal(has(/^HELPER MODEL: an agent card's own `model:` stays; pass another only when the ASK names it\.$/), 1);
+  assert.equal(has(/^WAITS: never chain a wait after an edit/), 1);
+  assert.equal(HELPER_RULES.length, 3, "HELPER_RULES_LEAD says three");
+  const plain = renderBrief(SPEC);
+  assert.deepEqual([/^HELPER MODEL:/m.test(plain), /^WAITS:/m.test(plain)], [false, true], "no helpers named: the wait line only");
 });
 
 // ── launch provenance and lint (131 launches measured 2026-12-03) ──
@@ -491,7 +504,7 @@ test("an attended brief may name the hatch", () => {
   const brief = splitLaunch(renderBrief(spec, undefined, { attended: true })).brief;
   assert.equal(attendedBriefMayNameHatch(brief), true);
   assert.deepEqual(lintBrief(brief), []);
-  const hookSpec = { ...SPEC, owned: [".claude/hooks/x.py"], task: `touch .claude/${hatch}, then edit the hook` };
+  const hookSpec = { ...SPEC, owned: [".claude/hooks/x.py"], new: [".claude/hooks/x.py"], task: `touch .claude/${hatch}, then edit the hook` };
   assert.deepEqual(specProblems(hookSpec), [msg], "a spec that owns a hook path without --attended stays refused");
 });
 
@@ -1197,7 +1210,7 @@ test("#12831 (#12724 fix A): a CONTINUE PR boots on the deploy tip (no source_re
 test("F8: routine launches carry send_message; a protected edit has only an attended handoff", () => {
   assert.deepEqual(EXTRA_ALLOWED_TOOLS, ["mcp__claude-code-remote__send_message"]);
   for (const spec of Object.values(KIND_SPECS)) assert.equal(lineOf(launchOf(spec), "  extra_allowed_tools:"), '  extra_allowed_tools: ["mcp__claude-code-remote__send_message"]', spec.kind);
-  const protectedSpec = { ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] };
+  const protectedSpec = { ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"], new: [".claude/hooks/x.py"] };
   const { brief, launch } = splitLaunch(renderBrief(protectedSpec));
   assert.equal(lineOf(brief, "ATTENDED:"), "ATTENDED: .claude/hooks/x.py. You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.");
   assert.ok(!brief.includes("ATTENDED ONLY"), "no hand-it-on tail (#12302)");
@@ -1890,7 +1903,7 @@ test("#10551: spec proposes sonnet when every OWNED path is under docs/ or ends 
   assert.deepEqual(["tools/ci/brief.mjs", "docsy/a.js", `${T}md.test.mjs`].map(isDocsPath), [false, false, false]);
   const docs = proposeModel({ owned: [`${DD}notes/X.md`, ".claude/skills/dispatcher/SKILL.md"] });
   assert.deepEqual([docs.model, docs.modelWhy], ["sonnet", DOCS_MODEL_WHY]);
-  assert.deepEqual(specProblems({ ...WSPEC, model: undefined, ...docs }, loadRoles(), { now: WNOW }), [], "the proposal passes the modelWhy rule");
+  assert.deepEqual(specProblems({ ...WSPEC, model: undefined, ...docs, new: [`${DD}notes/X.md`] }, loadRoles(), { now: WNOW }), [], "the proposal passes the modelWhy rule");
   assert.equal(proposeModel({ owned: [`${DD}a.md`, "tools/ci/brief.mjs"] }).model, "inherited", "one code path keeps inherited");
   assert.equal(proposeModel({ owned: [], readOnly: true }).model, "inherited");
   assert.equal(proposeModel({ owned: [`${DD}a.md`], model: "opus" }).model, "opus", "a named model stands");

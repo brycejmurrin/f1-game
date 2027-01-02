@@ -34,8 +34,9 @@
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+85k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310; a `compactStop` role gets "compaction <N> (fallback start+<M>k)" once the hooks read it, #13441),
 //   rows: [ids] (else the `(X1)` tags in task; #13441 B2: render refuses firstTurnK + rows × context.rowK past the role's
 //   budget, the k its fitted STOP AT resolves to, printing the split into specs that fit; --oversize "<why>" overrides),
-//   dependsOn: [<pr>] (#13441 B3: render prints WAIT #<pr> and exits 2 while a named PR is open and unmerged, --no-wait
-//   overrides; `spec --issue` copies a body's `dependsOn: #<pr>` line; ready-sweep lists that unit as WAITING),
+//   dependsOn: [<n>] (#13441 B3: render prints WAIT #<n> and exits 2 while a named issue or PR is open, --no-wait
+//   overrides; `spec --issue` copies a body's `dependsOn: #<n>` line; ready-sweep lists that unit as WAITING),
+//   new: [paths] (#16676: the owned files this unit creates; any other owned file missing from the tree is refused),
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
@@ -178,7 +179,7 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
-import { handoffLease } from "./lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, intakeStamp, OPEN_BATCH_SEARCH, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
@@ -421,15 +422,18 @@ export function oversizeRefusal(z) {
   if (!z?.over) return null;
   return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k launch = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
 }
-/** #13441 B3: a spec's `dependsOn` PR numbers (numbers or "#n"). Pure. */
+/** #13441 B3: a spec's `dependsOn` issue or PR numbers (numbers or "#n"). Pure. */
 export const specDeps = (s) => (Array.isArray(s?.dependsOn) ? s.dependsOn.map((x) => Number(String(x).replace(/^#/, ""))) : []);
-/** The WAIT lines for the named PRs still open (`read(n)` → the pulls/<n> JSON, or { error }); `error` when one is unreadable. */
+/** The WAIT lines for the named issues and PRs still open; `error` when one is unreadable. `read(n)` → the issues/<n> JSON,
+ *  which answers for both (#16676: pulls/<n> is a 404 for an issue); a pull request's carries `pull_request.merged_at`. */
 export function depWaits(s, read) {
   const wait = [], notes = [];
   for (const n of specDeps(s)) {
     const r = read(n);
     if (r?.error || !r?.json) return { error: `#${n}: ${r?.error || "unread"}`, wait, notes };
-    if (r.json.merged_at) continue;
+    const pr = r.json.pull_request;
+    if (!pr) { if (r.json.state === "open") wait.push(`WAIT #${n} — an open issue: launch once it closes (or render --no-wait)`); continue; }
+    if (pr.merged_at) continue;
     if (r.json.state === "open") wait.push(`WAIT #${n} — open and unmerged: launch once it merges (or render --no-wait)`);
     else notes.push(`dependsOn #${n} closed unmerged: what it carried will not land; re-plan the spec`);
   }
@@ -617,17 +621,35 @@ export function overrideCount(o) {
 }
 /** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
 export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
+/** #16676 (#16494 row 2): the batches live planning sessions may still file: PLANNER_CAP for each live `list_sessions` row
+ *  whose TASK slug (its `apex:task-<slug>` tag, else its `TASK <slug>` title) is a planner's, less the open batches whose
+ *  body names that slug (`Planned by \`<slug>\``). An upper bound: a row does not carry its own, lower cap. Pure.
+ *  @returns {{ pending: number, slugs: string[] }} the sessions with room left */
+export function livePlanners(sessions = [], batches = []) {
+  const left = new Map();
+  for (const s of sessions) {
+    if (!isLive(s)) continue;
+    const tag = (s.tags || []).find((t) => /^apex:task-/.test(t));
+    const slug = tag ? tag.slice("apex:task-".length) : (/(?:^|\W)TASK\s+([a-z0-9-]+)/.exec(String(s.title || "")) || [])[1];
+    if (!slug || !/\bplan/.test(slug)) continue;
+    const filed = batches.filter((b) => new RegExp(`(?<![\\w-])${slug}(?![\\w-])`).test(String(b?.body || ""))).length;
+    if (filed < PLANNER_CAP) left.set(slug, PLANNER_CAP - filed);
+  }
+  return { pending: [...left.values()].reduce((a, b) => a + b, 0), slugs: [...left.keys()] };
+}
+const pendingText = (live) => (live?.pending ? `, and up to ${live.pending} more from ${live.slugs.length} live planning session(s) (${live.slugs.join(", ")})` : "");
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is neither a redFix nor a finisher (#15511), waits at admit 0.
  *  An intake TASK (hunt, survey, planner)
  *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
- *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
-export function admitRefusal(spec, admit, { openBatches = null } = {}) {
+ *  while `openBatches`, plus what live planners may still file (`live`, livePlanners), >= INTAKE_PAUSE_AT (D-059,
+ *  #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
+export function admitRefusal(spec, admit, { openBatches = null, live = null } = {}) {
   if (isIntakeTask(spec)) {
     if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-#13312); retry when GitHub answers`;
     if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
-    if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
-      return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
+    if (openBatches + (live?.pending || 0) >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
+      return `= brief intake-paused — ${openBatches} open \`batch\` issues${pendingText(live)} (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
   }
   if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && (spec.redFix === true || spec.finisher === true))) return null;
   if (overridden(spec.admitOverride)) return null;
@@ -668,8 +690,12 @@ export function unitTests(dir = TEST_DIR) {
  *  Pure given `tests` ([{file, text}]). */
 /** Roster and hub files nearly every test names: never a reason to widen a carve's OWNED (#9584 field row 4). */
 export const CARVE_HUBS = ["tools/manifest.cjs", "tests/groups.json", "types/game-ctx.d.ts"];
+const bare = (p) => String(p).replace(/^\.\//, "");
+/** The source files an OWNED list names, its directories expanded: no test, no hub. */
+const ownedSources = (owned, expand) => expandOwned(owned, expand).flatMap((e) => e.files)
+  .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
 export function carveTests(owned = [], tests = unitTests(), expand = {}) {
-  const src = expandOwned(owned, expand).flatMap((e) => e.files).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  const src = ownedSources(owned, expand);
   const needles = [...new Set(src.flatMap((p) => [p, path.basename(p)]))];
   return tests.filter((t) => needles.some((n) => t.text.includes(n))).map((t) => t.file).filter((f) => !owned.includes(f));
 }
@@ -684,12 +710,49 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
 /** Retro R10 A8: any PR worker's OWNED widening, the unit tests that name an owned source file by its repo path
  *  (not its basename: a carve moves code, a plain edit does not), at most `max`, else a pointer. Pure given `tests`. */
 export function ownedTests(s, tests = unitTests(), max = 12, expand = {}) {
-  const owned = s.owned || [];
-  const src = expandOwned(owned, expand).flatMap((e) => e.files)
-    .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  const owned = s.owned || [], src = ownedSources(owned, expand);
   if (!src.length) return [];
   const t = tests.filter((x) => src.some((p) => x.text.includes(p))).map((x) => x.file).filter((f) => !owned.includes(f));
   return t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t;
+}
+/** #16676 (#16591 row 17): the docs the unit tests pin to an owned source file: a `.md` path quoted in a test that names
+ *  the file, whose own text names the file too. At most `max`, else a pointer. AGENTS.md (its byte cap is stated by hand),
+ *  the `.agents/` mirror and config paths (a config-ok the brief would not predict) are left out. Pure given `tests` and `read`. */
+export function pinnedDocs(s, tests = unitTests(), max = 12, expand = {}, read = (p) => { try { return fs.readFileSync(path.join(REPO_ROOT, p), "utf8"); } catch { return ""; } }) {
+  const owned = s.owned || [], src = ownedSources(owned, expand), out = new Set();
+  for (const t of tests) {
+    const named = src.filter((p) => t.text.includes(p));
+    if (!named.length) continue;
+    for (const [, d] of t.text.matchAll(/["'`](?:\.{1,2}\/)*((?:[\w.-]+\/)*[\w.-]+\.md)["'`]/g)) {
+      if (out.has(d) || owned.includes(d) || d === "AGENTS.md" || d.startsWith(".agents/") || isConfigPath(d)) continue;
+      const text = read(d);
+      if (named.some((p) => text.includes(p))) out.add(d);
+    }
+  }
+  const docs = [...out].sort();
+  return docs.length > max ? [...docs.slice(0, max), `(+${docs.length - max} more docs those tests pin)`] : docs;
+}
+/** Is the file in this checkout, or on the deploy tip this checkout last fetched? */
+const inTree = (p) => fs.existsSync(path.join(REPO_ROOT, p))
+  || spawnSync("git", ["cat-file", "-e", `origin/${DEPLOY}:${p}`], { cwd: REPO_ROOT, stdio: "ignore" }).status === 0;
+/** #16676 (#16591 row 17): the OWNED files that do not exist and that the spec's `new: []` does not mark. Not judged: a
+ *  directory, a wildcard or a `<placeholder>`, a PR's own fragments, and a CONTINUE PR or SYNC (its branch may hold the
+ *  file already). Pure given `exists`. */
+export function missingOwned(s, exists = inTree) {
+  if (["CONTINUE PR", "SYNC"].includes(s?.kind)) return [];
+  const fresh = (s?.new || []).map(bare);
+  return (s?.owned || []).map(bare).filter((p) => /^[\w./-]+\.\w+$/.test(p) && !/^(?:docs\/changelog\.d|tests\/data\/ratchets\.d)\//.test(p)
+    && !fresh.includes(p) && !exists(p));
+}
+/** The derived OWNED files an issue body marks as new (`one new \`path\``, `\`path\` (new)`), or never names (a test
+ *  specFromIssue implied from the Done-when). Pure. */
+export function newInBody(owned, body) {
+  const text = String(body || "");
+  return owned.filter((p) => {
+    const at = [];
+    for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + p.length)) at.push(i);
+    return !at.length || at.some((i) => /\bnew\b[^`,;.\n]{0,30}`?$/i.test(text.slice(Math.max(0, i - 60), i)) || /^`?\s*\((?:an?\s+)?new\b/i.test(text.slice(i + p.length)));
+  });
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
 export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
@@ -743,6 +806,19 @@ export function liveStateParts(spec, pulls = []) {
   return out;
 }
 
+/** #16676 (#16591 row 14): the WAIT line while another owner's lease still holds a CONTINUE PR's pull request, else null:
+ *  `gh-body --adopt` refuses until it ends. A released, landing, parked or lapsed lease, a Codex one (adoptable while
+ *  live, steward lease.md) and a `cloud:` owner the saved `sessions` read archived hold nothing. Pure. */
+export function leaseHold(spec, pulls = [], { now = Date.now(), sessions = [] } = {}) {
+  const pr = spec?.kind === "CONTINUE PR" && pulls.find((p) => p.number === Number(spec.number));
+  if (!pr) return null;
+  const { owner, until } = handoffLease(pr.body), key = leaseOwnerKey(owner);
+  const labels = (pr.labels || []).map((l) => (typeof l === "string" ? l : l?.name));
+  if (leaseState({ owner, until, labels }, now) !== "live" || /^codex:/i.test(key)) return null;
+  if (sessions.some((s) => s?.id && isArchived(s) && leaseOwnerKey(s.id) === key)) return null;
+  return `WAIT PR #${pr.number} — ${owner} holds it until ${until}: an adoption is refused before then; launch after it, once the owner releases it, or with a --sessions page that reads the owner archived (or render --no-wait)`;
+}
+
 /** The spec with the live STATE parts appended (a stale spec STATE stays, the live read follows it). Pure. */
 export function withLiveState(spec, parts) {
   if (!parts.length) return spec;
@@ -793,7 +869,7 @@ export function predictSteps(owned = [], { attended = false, expand = {} } = {})
 }
 
 /** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
-export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report", "skills", "rows"]);
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report", "skills", "rows", "new"]);
 /** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
  *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
 export function specShapeProblems(s) {
@@ -805,7 +881,7 @@ export function specShapeProblems(s) {
     else if (s[k].some((x) => typeof x !== "string")) p.push(`${k} must be a list of strings (an item is not a string)`);
   }
   if (s.tip != null && (typeof s.tip !== "object" || Array.isArray(s.tip))) p.push('tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }');
-  if (s.dependsOn != null && (!Array.isArray(s.dependsOn) || s.dependsOn.some((x) => !/^#?\d{1,7}$/.test(String(x))))) p.push('dependsOn must be a list of PR numbers: "dependsOn": [13437]');
+  if (s.dependsOn != null && (!Array.isArray(s.dependsOn) || s.dependsOn.some((x) => !/^#?\d{1,7}$/.test(String(x))))) p.push('dependsOn must be a list of issue or PR numbers: "dependsOn": [13437]');
   return p;
 }
 
@@ -943,6 +1019,8 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now(), attende
     if (!(attended && attendedBriefMayNameHatch(rendered))) p.push(NO_HATCH);
   }
   if (LAND_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
+  const missing = missingOwned(s);
+  if (missing.length) p.push(`owned names ${missing.length} file(s) that do not exist (${missing.join(", ")}): fix the path, or mark a file this unit creates in the spec's "new": ["<path>"] (in an issue body: \`<path>\` (new))`);
   const carve = carveRatchetProblem(s);
   if (carve) p.push(carve);
   if (ownsAgents(s.owned) && !Number.isInteger(s.agentsHeadroom)) p.push(`owned lists AGENTS.md: state its byte-cap headroom as agentsHeadroom (now ${agentsHeadroom()} B under agentsMdBytes, tests/data/agent-config-budgets.json); a clause that does not fit is found only at the end of a full floor`);
@@ -1014,10 +1092,15 @@ export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
  *  each with the form the hooks allow. Printed above SUBAGENTS, to paste at the top of every helper prompt. */
 export const HELPER_RULES = Object.freeze([
   "1. Read-only helper: write no file outside scratch/ or artifacts/, and never `cp` or `mv`. Allowed: `mkdir -p scratch/<dir>`, then in the next call `cat > scratch/<dir>/<file> <<'EOF'`; a file already saved is read at its own path.",
-  "2. A node, npm, python3, bash or script command has `export APEX_SUBAGENT=1` alone on its first line. Allowed: that line, then the command on the next line.",
+  "2. A node, npm, python3, bash or script command has `export APEX_SUBAGENT=1` alone on its first line. Allowed: that line, then the command on the next line. A read-only helper runs code inline with `node -e` or `node --test`, never a script saved in scratch/.",
   "3. No wait loops: no `sleep`, `until`, `while` or `--watch` polling. Allowed: read the state once and report it as pending; the parent waits.",
 ]);
 export const HELPER_RULES_LEAD = "HELPER RULES: paste these three lines at the top of every helper (subagent) prompt you write:";
+
+/** #16494 row 3: seven read-only sessions ran their helpers on Opus though no brief asked for it. */
+export const HELPER_MODEL_LINE = "HELPER MODEL: an agent card's own `model:` stays; pass another only when the ASK names it.";
+/** #16591 row 9: 16 commands in 14 sessions ended in a wait and were refused whole, losing the edit in front of it. */
+export const WAIT_LINE = "WAITS: never chain a wait after an edit: the hook refuses the whole command, and the edit is lost with it.";
 
 /** Quote the report example from the card itself so the spawn prompt can use the current format. */
 function subagentReportRows(subagents) {
@@ -1058,7 +1141,8 @@ const titleAccount = (s) => { if (s.account) return s.account; try { return load
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
   const carve = isCarve(s) && !s.readOnly;
-  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s))];
+  const docs = s.readOnly || s.kind === "SYNC" ? [] : pinnedDocs(s);
+  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s)), ...docs];
   const protectedPaths = attendedPaths(s.owned);
   const att = attended || protectedPaths.length > 0;
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -1086,7 +1170,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
-    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? " (a carve: its ratchet fragment and the tests that name a moved file)" : " (with the tests that name an owned file)") : ""}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? ` (a carve: its ratchet fragment and the tests that name a moved file${docs.length ? " and the docs they pin" : ""})` : ` (with the tests that name an owned file${docs.length ? " and the docs they pin" : ""})`) : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
@@ -1094,10 +1178,10 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${fitStopAt(s).stopAt}`,
     ...(roomLine(roomK(s)) ? [roomLine(roomK(s))] : []),
-    ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
+    ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE, WAIT_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
-    ...(s.subagents ? [HELPER_RULES_LEAD, ...HELPER_RULES.map((r) => `  ${r}`), `SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
+    ...(s.subagents ? [HELPER_MODEL_LINE, HELPER_RULES_LEAD, ...HELPER_RULES.map((r) => `  ${r}`), `SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
   ];
@@ -1919,6 +2003,8 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
     const deps = dependsOnIn(issue.json?.body);
     if (deps.length) { r.spec.dependsOn = deps; r.notes.push(`dependsOn ${deps.map((d) => `#${d}`).join(", ")} from the body: render WAITs while one is open`); }
+    const fresh = missingOwned({ ...r.spec, new: [] }), marked = newInBody(fresh, issue.json?.body);
+    if (marked.length) r.spec.new = marked;
     r.spec = proposeModel(r.spec, roleEnv(envRoleOf(r.spec)));
     const routed = withDomainSkills(r.spec);
     r.spec = routed.spec;
@@ -2117,12 +2203,12 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const size = sizeSpec(spec), oversize = oversizeRefusal(size);
     if (oversize && !spec.oversize) { log(oversize); return 1; }
     if (oversize) log(`warning: oversize launch (${size.needK}k > ${size.budgetK}k) on --oversize: ${spec.oversize}`);
-    // #13441 B3: dependsOn — WAIT while a named PR is open and unmerged; --no-wait launches anyway.
+    // #13441 B3: dependsOn — WAIT while a named issue or PR is open; --no-wait launches anyway.
     if (specDeps(spec).length && !rest.includes("--no-wait")) {
-      const d = depWaits(spec, (n) => api(`pulls/${n}`));
+      const d = depWaits(spec, (n) => api(`issues/${n}`));
       if (d.error) { log(`= brief cannot-judge — dependsOn ${d.error} (--no-wait launches without the read)`); return 3; }
       d.notes.forEach((x) => log(`warning: ${x}`));
-      if (d.wait.length) { d.wait.forEach((x) => log(x)); log(`= brief waiting — ${d.wait.length} dependsOn PR(s) still open; ready-sweep lists the unit as WAITING`); return 2; }
+      if (d.wait.length) { d.wait.forEach((x) => log(x)); log(`= brief waiting — ${d.wait.length} dependsOn issue(s) or PR(s) still open; ready-sweep lists the unit as WAITING`); return 2; }
     }
     if (attended) {
       emit(renderBrief(spec, undefined, { attended }));
@@ -2137,13 +2223,16 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
-    let openBatches = null;
+    let openBatches = null, live = null;
     // #13312 m2 (D-#13312): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
     if (isIntakeTask(spec)) {
-      openBatches = openBatchCount({ api });
-      if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
+      const batches = [], sf = flag(rest, "--sessions");
+      openBatches = openBatchCount({ api: (p) => { const x = api(p); if (Array.isArray(x?.json)) batches.push(...x.json); return x; } });
+      // Without --sessions the live planners are unknown: dupCheck below says the sessions were not checked.
+      if (sf) { try { live = livePlanners(readSessions(sf), batches); } catch (e) { log(`= brief cannot-judge — ${sf}: ${e.message}`); return 3; } }
+      if (openBatches != null && openBatches + (live?.pending || 0) >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches${pendingText(live)} (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
     }
-    const noAdmit = admitRefusal(spec, admit, { openBatches });
+    const noAdmit = admitRefusal(spec, admit, { openBatches, live });
     if (noAdmit) { log(noAdmit); return 2; }
     // #15019 R6: the count the gate just read goes into the brief, with its time and the re-read command.
     if (isIntakeTask(spec) && Number.isInteger(openBatches)) spec = { ...spec, task: `${String(spec.task || "").trim().replace(/([^.!?])$/, "$1.")} ${intakeStamp(openBatches, now(), { reread: !String(spec.task || "").includes(OPEN_BATCH_SEARCH) })}` };
@@ -2178,11 +2267,18 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
       spec = r.spec;
     }
     // #14039 m3: STATE carries the live lease and train read at render (--no-state keeps the spec's STATE alone).
-    if (!rest.includes("--no-state") && ["CONTINUE PR", "SYNC"].includes(spec.kind)) {
+    const noState = rest.includes("--no-state"), judgeHold = spec.kind === "CONTINUE PR" && !rest.includes("--no-wait");
+    if (judgeHold || (!noState && ["CONTINUE PR", "SYNC"].includes(spec.kind))) {
       let l = null;
       try { l = listOpen(); } catch { /* unreadable: the spec's STATE stands */ }
-      if (!l || l.error) log("warning: live STATE unread (open pulls): STATE printed from the spec");
-      else spec = withLiveState(spec, liveStateParts(spec, l.json || []));
+      if (!l || l.error) log("warning: live STATE unread (open pulls): STATE printed from the spec, the owner's hold not judged");
+      else if (judgeHold) {
+        let sessions = [];
+        try { if (flag(rest, "--sessions")) sessions = readSessions(flag(rest, "--sessions")); } catch { /* judged above */ }
+        const hold = leaseHold(spec, l.json || [], { now: now(), sessions });
+        if (hold) { log(hold); log(`= brief waiting — the old owner's lease on PR #${spec.number} has not ended`); return 2; }
+      }
+      if (l && !l.error && !noState) spec = withLiveState(spec, liveStateParts(spec, l.json || []));
     }
     emit(renderBrief(spec));
     return linted;
