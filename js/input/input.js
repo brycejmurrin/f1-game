@@ -404,6 +404,7 @@ const Input = (function () {
     return steerMode === "tilt" && localTiltFresh() && (!tiltRemote || (remoteDriveReady && remoteSteers()));
   }
   function localTiltFresh() {
+    if (tiltRemote && !remoteActive()) { tiltFilterClear(); tiltRemote = false; }
     if (tiltSeen && !tiltRemote && nowMs() - lastOrientMs >= LOCAL_TILT_STALE_MS) {
       tiltSeen = false;
       tiltFilterClear();

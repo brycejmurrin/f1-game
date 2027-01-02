@@ -798,13 +798,25 @@ test("#16506 m2: local tilt does not inherit the phone filter after a pedals-onl
   Input.poll();
   assert.equal(Input.remoteSteers(), false, "pedals-only relinquishes remote steering");
   assert.ok(Input.throttle(), "keyboard gas continues under the handoff");
+  clock.t += 16;
+  orient({ beta: 0, gamma: -25 });
+  const first = Input.steer();
+  assert.ok(Math.abs(first) < 0.15, "the first local sample does not inherit the phone lean");
   for (let i = 0; i < 120; i++) {
     clock.t += 16;
     orient({ beta: 0, gamma: -25 });
     Input.steer();
   }
   assert.ok(Input.tiltActive(), "local gyro owns tilt after the phone stops steering");
-  assert.ok(Input.steer() < -0.4, "level local tilt does not inherit the previous phone lean");
+  assert.ok(Input.steer() < -0.4, "level local tilt steers from fresh readings");
+  clock.t += 16;
+  orient({ beta: 0, gamma: 25 });
+  for (let i = 0; i < 120; i++) {
+    clock.t += 16;
+    orient({ beta: 0, gamma: 25 });
+    Input.steer();
+  }
+  assert.ok(Input.steer() > 0.4, "the opposite lean sense also clears before driving");
 });
 
 test("#16506 m2: remote roll expiry with keyboard gas does not seed local one-euro state", async () => {
@@ -825,12 +837,15 @@ test("#16506 m2: remote roll expiry with keyboard gas does not seed local one-eu
   clock.t += 700;
   Input.poll();
   assert.equal(Input.remoteActive(), false);
+  clock.t += 16;
+  orient({ beta: 0, gamma: -20 });
+  assert.ok(Math.abs(Input.steer()) < 0.15, "expiry drops the remote filter before the first local sample");
   for (let i = 0; i < 120; i++) {
     clock.t += 16;
     orient({ beta: 0, gamma: -20 });
     Input.steer();
   }
-  assert.ok(Input.steer() < -0.35, "after expiry local tilt starts from a fresh reading, not the stale phone filter");
+  assert.ok(Input.steer() < -0.35, "after expiry local tilt starts from fresh readings");
 });
 
 test("local gyro reacquires steering after a phone expires or disconnects", async () => {

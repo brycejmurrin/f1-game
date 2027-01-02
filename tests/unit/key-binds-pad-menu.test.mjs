@@ -932,7 +932,9 @@ test("release sites: menu and capture keep a throttle toggle; loss, takeover and
 });
 
 test("#16506 m1: remapped D-pad in hold mode repeats menu navigation but does not drive until released", () => {
-  for (const [action, button] of [["throttle", 13], ["brake", 12], ["lookBack", 12]]) {
+  for (const [action, button] of [
+    ["throttle", 13], ["throttle", 12], ["brake", 12], ["brake", 13], ["lookBack", 12], ["lookBack", 13],
+  ]) {
     const h = menuRig();
     h.anyOpen.on = true;
     const pad = fakePad(h.sb, h.fire, "Xbox Wireless Controller");

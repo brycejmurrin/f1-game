@@ -2,7 +2,7 @@
 
 ## 2027-01-02 — PR #<n> (cursor/menu-dpad-carry-16506): Issue #16506 menu D-pad carry and phone tilt handoff
 
-`(tree) eagerCodeBytes` 4215544 → **4215783** (+239). Deliberate raise past the absorb: menu-close consume for remapped standard D-pad drive bindings and a roll-less remote sample clearing the shared tilt filter (#16506).
+`(tree) eagerCodeBytes` 4215544 → **4215852** (+308). Deliberate raise past the absorb: menu-close consume for remapped standard D-pad drive bindings, roll-less remote sample and remote expiry clearing the shared tilt filter (#16506).
 Fragment: `ratchets.d/cursor--menu-dpad-carry-16506.json`.
 
 ## 2027-01-02 — PR #16686 (cursor/sc-tyre-wear-16674): #16674 caution wear, the declared mark, and the racing loadK
