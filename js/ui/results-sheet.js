@@ -661,8 +661,11 @@ function buildResults(order, race) {
     // When neither side took the flag, lap counters trail progress on the road
     // (#14995); once flagged, keep the crossing counters (RaceControl.classify).
     const lapsAt = (d) => (d.lap | 0) + (d.finished ? 0 : 1);
+    // A result taken back to an earlier lap (RaceControl.countback) counts the gap there, not where the cars are now.
+    const backW = hasCanonicalHost || !order[0] ? null : RaceControl.resultLap(order[0]), backC = RaceControl.resultLap(c);
     let down = 0;
-    if (!dnf && winnerData && typeof winnerData.lap === "number" && isFinite(winnerData.lap) &&
+    if (!dnf && backW !== null && backC !== null) down = Math.max(0, backW - backC);
+    else if (!dnf && winnerData && typeof winnerData.lap === "number" && isFinite(winnerData.lap) &&
         typeof carData.lap === "number" && isFinite(carData.lap)) {
       if (!winnerData.finished && !carData.finished && L > 0 &&
           Number.isFinite(winnerData.prog) && Number.isFinite(carData.prog)) {

@@ -3003,7 +3003,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
-  const suspended = raceCtl.level === FLAG.RED, back = suspended ? RaceControl.countback(cars, redOrder) : null;   // B5.14.2's result, read before the reset below; ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
+  const suspended = raceCtl.level === FLAG.RED && !cars.some((c) => c.finished && (redOrder.get(c) || c).lap > lapsTarget), back = suspended ? RaceControl.countback(cars, redOrder) : null;   // B5.14.2's result, read before the reset below; a red out before the flag, never resumed: B6.3.6's 30 s, not a DSQ
   // Judged on the weather AT THE FLAG: holdWeather() / endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
   const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();

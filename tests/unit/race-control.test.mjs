@@ -2408,6 +2408,52 @@ test("green laps: a lap counts only when no VSC/SC/red flew during it; shortRun 
   assert.deepEqual({ ...R.shortRun([{ lap: 4 }], 20) }, { laps: 3, of: 20 });
 });
 
+test("shortRun counts green laps in a row, and the count outlives endRace's reset (#16717)", () => {
+  // FIA 2026 A2.2.1 / A2.2.2: two complete and CONSECUTIVE laps by the leader with no SC or VSC.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 }, cars = [lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = () => R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  const green = () => R.shortRun(cars, 20).greenLaps;
+  flagTo(0); cross(); cross();               // lap 1 green
+  flagTo(3); cross(); flagTo(0); cross();    // laps 2 and 3 under the safety car
+  cross();                                   // lap 4 green
+  assert.equal(lead.greenLaps, 2);
+  assert.equal(green(), 1, "laps 1 and 4 are not in a row");
+  cross();
+  assert.equal(green(), 2, "laps 4 and 5 are");
+  R.lineTransition(lead, 5, 995, -10, 1000, 20, cars, 0);
+  assert.equal(green(), 1, "backing over the line takes lap 5 away");
+  flagTo(2); flagTo(0);
+  R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  assert.equal(green(), 1, "a VSC before the recross: lap 5 is not green");
+  cross(); cross();
+  assert.equal(green(), 2);
+  rc.reset();                                // endRace resets race control BEFORE it asks for the points
+  assert.equal(green(), 2, "the reset at the end of the race does not lose the laps");
+  lead.lap = 0; lead._glSeq = undefined; lead.greenLaps = undefined;
+  cross();
+  assert.equal(green(), 0, "a new race starts an empty record");
+  const seeded = { lap: 5, prog: 0 };        // dropped in on lap 5: its earlier laps are taken as green
+  R.lineTransition(seeded, 995, 5, 10, 1000, 20, [seeded], 0);
+  assert.equal(R.shortRun([seeded], 20).greenLaps, 4);
+});
+
+test("shortRun: a counted-back result judges only the green laps inside it (#16717)", () => {
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 }, cars = [lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = () => R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  flagTo(0); cross(); cross();
+  flagTo(2); flagTo(0); cross();             // lap 2 spoiled
+  cross(); cross();                          // laps 3 and 4 green
+  assert.equal(R.shortRun(cars, 20).greenLaps, 2);
+  R.classify(cars, [], cars, [], new Map([[lead, { lap: 4, t: 300 }]]));
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 3, greenLaps: 1, of: 20 });
+});
+
 test("green laps: a CAUTIONS off→on toggle between two safety cars cannot reuse a seq (#13094 m1)", () => {
   // setEnabled(false) resets race control; zeroing neutralSeq there let the second SC re-mint seq 1, so a lap
   // stamped at seq 1 after the first SC and spoiled by the second still counted green.

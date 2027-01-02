@@ -1135,6 +1135,21 @@ test("a winner who never took the flag discounts BOTH sides alike (bug-hunt 5.4)
   assert.equal(names[3], "TWO  Twice  (+2 LAPS)");
 });
 
+test("a result taken back to an earlier lap shows the lap gap from that lap (#16717)", () => {
+  const L = 5000;
+  const team = (id, color) => ({ id, name: id.toUpperCase(), color });
+  // Stopped under the red: `near` crossed the line slowing down, `lapped` is now within a lap of the winner.
+  const car = (driverId, code, id, lap, s) => ({ driverId, code, name: code, team: team(id, [1, 0, 0]), lap, finished: false, s, prog: (lap - 1) * L + s, penalty: 0 });
+  const win = car("w", "WIN", "red", 6, 100), near = car("n", "NER", "blue", 4, 4000), lapped = car("l", "LPD", "red", 5, 200);
+  const cars = [win, near, lapped];
+  const h = bootResults({ season: null, cars, seasonMode: false });
+  const names = () => { h.api.buildResults(cars.slice()); return rowsOf(h.els.resultsTable).slice(-3).map(nameOf); };
+  assert.deepEqual(names(), ["WIN  WIN", "NER  NER  (+1 LAP)", "LPD  LPD"], "no result taken back: the gap on the road");
+  const RC = vm.runInContext("RaceControl", h.ctx);
+  RC.classify(cars, [], cars, [], new Map([[win, { lap: 4, t: 300 }], [near, { lap: 4, t: 302 }], [lapped, { lap: 3, t: 310 }]]));
+  assert.deepEqual(names(), ["WIN  WIN", "NER  NER", "LPD  LPD  (+1 LAP)"]);
+});
+
 test("no finisher: cars on the same lap by progress read no \"+1 LAP\" (#14995)", () => {
   const L = 5000;
   const team = (id, color) => ({ id, name: id.toUpperCase(), color });
