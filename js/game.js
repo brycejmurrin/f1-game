@@ -713,7 +713,7 @@ function aiYellowHold(c, o) {
   const sec = raceCtl.sector;
   return sec < 0 || sectorAt(c.s) === sec;
 }
-// Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
+// Local yellow (#10588 C2): warn, then +10 s if the place is not given back.
 const yellowWatch = SportingRegs.createYellowWatch(0, stricken);
 // An invalid LAP with the penalty ledger: a flagged finish, or a pass charged at the flag (#10267).
 function penLap(c, x) { if (c.local && netPlay.active()) netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, invalid: true, ...x, ...netPlay.penWire(c) }); }
@@ -764,7 +764,7 @@ function syncRedOrder() {
 function updateCaution(dt) {
   raceCtl.update(dt); syncRedOrder();
   if (state !== "race" || !player || isPractice() || isQuali() || realRace.owns(player)) return;
-  yellowPassCall(yellowWatch.tick(player, ranked, player.retired ? false : aiYellowHold(player, null), dt, raceCtl.level));
+  yellowPassCall(yellowWatch.tick(player, ranked, player.retired || RaceControl.lineHeld(player) ? false : aiYellowHold(player, null), dt, raceCtl.level));
 }
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
@@ -4755,7 +4755,7 @@ function update(dt) {
   }
   if (nFin > 1) { _finRanked.length = nFin; rankFinishers(); }
   if (!isPractice() && !isQuali() && !realRace.owns(player)) {
-    scPassCall(scWatch.tick(player, ranked, raceCtl.level, 0));
+    scPassCall(scWatch.tick(player, ranked, RaceControl.passLevel(player, raceCtl.level), 0));
     // Race only (TT/quali already gated): blue-flag compliance for the player.
     if (session === "race" && track) {
       _blueCtx.total = track.total; _blueCtx.vRef = vTop(); _blueCtx.caution = raceCtl.level; _blueCtx.owed = scWatch.owedN() + yellowWatch.owedN();   // the HUD's blue gate reads all three (#6630, #14808)
@@ -4819,7 +4819,7 @@ function update(dt) {
   // Judge the motion against the flag that governed it, before caution updates.
   // The pre-motion zero-dt sample primes new races; this sample also charges
   // final-step offences before any result/exit action becomes available.
-  if (!isPractice() && !isQuali() && !realRace.owns(player)) scPassCall(scWatch.tick(player, ranked, raceCtl.level, dt));
+  if (!isPractice() && !isQuali() && !realRace.owns(player)) scPassCall(scWatch.tick(player, ranked, RaceControl.passLevel(player, raceCtl.level), dt));
   if (pendingFinishQuit && postFinishWait(1)) { quitToMenu(); return; }
 
   // B1 — debris caution + driving coach + race radio: presentation only
@@ -5158,7 +5158,7 @@ function updateCar(c, dt, ranked) {
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
     const road = (c.pitState || "none") === "none";   // a LOCAL YELLOW holds too, in its own sector and with no cap of its own (#14645)
-    if (rule.hold && !c.human && road || !c.human && road && aiYellowHold(c, null)) {
+    if (rule.hold && !c.human && road || !c.human && road && (aiYellowHold(c, null) || RaceControl.lineHeld(c))) {
       const h = RaceControl.holdCap(c, ranked, cautionFair, rule.hold ? 0 : BRAKE * wetBr);
       if (h < (cautionV < 0 ? c.speed : cautionV)) vmax = Math.min(vmax, cautionV = h);
     }

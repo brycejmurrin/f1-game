@@ -104,7 +104,11 @@ const GOLDEN = {
   wet: "cd64cc5aeed0dd91",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
-  "safety car": "a8c7d299ab4417a3",
+  // #16707 (PR #16710, PIT_TRACE_PRINT=1): after the safety car the field holds its places until each car crosses the line, so
+  // cars stay close to each other for longer. a8c7d299ab4417a3 before. One row moves: at 480 s ALO has stopped (M/0 -> MS/1).
+  // Run to the flag, ALO's stop is an undercut on lap 4, one lap early, and STR covers it on lap 5; the other 20 still stop to plan
+  // on lap 5. One stop each, as before. Dry, wet and red flag held.
+  "safety car": "c1280cfd25774556",
   "red flag": "7c5f7add7461dc50",
 };
 

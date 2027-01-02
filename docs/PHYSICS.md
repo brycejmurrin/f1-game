@@ -1193,14 +1193,15 @@ the unlap only puts the lapped cars at the back. The procedure is seed-reproduci
 runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
 
 **The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
-sets pace inside a band until the control line (`scQueueFrac` raises the
+sets pace inside a band until the flag drops (`scQueueFrac` raises the
 leader cap to the top of that band). An AI leader draws the punch-it point
 from the race seed, as a fraction of the ~15 s cue at SC pace. **The field may
 follow the leader once it goes:** until then a follower keeps the queue cap;
 after it, a follower's cap is at least the leader's pace (an AI leader's
 cap, or a leading player's actual speed, inside `SC_PACE`..`RESTART_HI`), so
-the gap does not open for free. `holdCap` still stops an AI car passing before
-the flag drops. Tyres cool at SC pace through the existing
+the gap does not open for free. That pace band ends when the flag drops, which
+is on a clock and can be anywhere on the lap. `holdCap` still stops an AI car
+passing until that car crosses the line. Tyres cool at SC pace through the existing
 `js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
 player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
 Networked races follow the host: the CAUTION snapshot carries `endCued` and
@@ -1211,6 +1212,16 @@ A VSC or Safety Car that race control is about to withdraw announces that
 message while the flag is still showing (B5.12.4, B5.13.6; the storm path keeps
 its own "STORM EASING — SAFETY CAR IN THIS LAP"). Passing stays on the caution
 watch until the level actually falls, so the message is not the green.
+
+**After a safety car there is no passing until the line (B5.13.2(c)).** While the
+safety car flies, `beginLineStep` notes each car's lap. Once
+the flag drops, a car keeps that mark until it next crosses the line
+(`RaceControl.lineHeld`). The player's pass watch is judged at
+`RaceControl.passLevel`, so a place gained before the line is warned and priced as
+under the safety car; an AI car keeps `holdCap`, with full braking in hand as in a
+local yellow and no speed cap. The player sees "NO PASSING UNTIL THE LINE". A VSC
+on its own ends at once. A red flag, CAUTIONS off and a new race end the hold.
+
 The lead is `END_LEAD_S` (15 s). A picture that clears inside the last 15 s of
 the minimum hold (6 s VSC, 45 s safety car) is called at once and the flag
 drops when the hold ends; one that clears after the hold is called at once and

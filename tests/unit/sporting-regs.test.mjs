@@ -52,7 +52,7 @@ test("one dry compound is short; two different ones are not; a wet set lifts the
   assert.equal(R.compoundShort(log("S", "M", "S")), false, "two distinct dry compounds: not short");
 });
 
-test("#10588 C2: a place gained in a local yellow is warned, then +5 s", () => {
+test("#10588 C2: a place gained in a local yellow is warned, then +10 s", () => {
   const me = { prog: 10, code: "PLY" }, them = { prog: 20, code: "AAA" };
   const back = R.createYellowWatch(5);
   assert.equal(back.tick(me, [me, them], true, 0.1), null, "the first sample only primes");
@@ -68,9 +68,9 @@ test("#10588 C2: a place gained in a local yellow is warned, then +5 s", () => {
   assert.equal(held.tick(a, [a, b], true, 0).type, "warn");
   const pen = held.tick(a, [a, b], true, 1.1);
   assert.equal(pen.type, "penalty");
-  assert.equal(pen.sec, 5);
+  assert.equal(pen.sec, 10);
   R.addPenalty(a, "caution-pass", pen.sec, "overtaking under yellow");
-  assert.equal(a.penalty, 5);
+  assert.equal(a.penalty, 10);
 
   const green = R.createYellowWatch(5);
   const c = { prog: 10 }, d = { prog: 20 };
@@ -119,7 +119,7 @@ test("local yellow charges a finishing pass once, even when the rival takes the 
     if (finishT) Object.assign(rival, { prog: 100.2, finished: true, finishT }); // more overshoot, later crossing
     const ev = w.tick(p, cars, true, DT);
     assert.equal(ev?.type, "penalty");
-    assert.equal(ev.sec, 5);
+    assert.equal(ev.sec, 10);
     assert.equal(w.tick(p, cars, true, DT), null);
   }
 });
@@ -134,7 +134,7 @@ test("a yellow place owed at the line is returned only if the rival crosses firs
     Object.assign(rival, { prog: 100.5, finished: true, finishT });
     const ev = w.tick(p, cars, false, DT); // yellow ended, the debt did not
     assert.equal(ev.type, first ? "cleared" : "penalty");
-    if (!first) assert.equal(ev.sec, 5);
+    if (!first) assert.equal(ev.sec, 10);
     assert.equal(w.info().owed, 0);
   }
 });
@@ -165,7 +165,7 @@ test("#10840: a yellow place still owed at a red-flag restart is charged by sett
   a.prog = 30;
   assert.equal(w.tick(a, [a, b], true, 0.1).type, "warn");
   const ev = w.settle();
-  assert.deepEqual([ev.type, ev.n, ev.sec], ["penalty", 1, 5], "the owed place is charged at the flat yellow tariff");
+  assert.deepEqual([ev.type, ev.n, ev.sec], ["penalty", 1, 10], "the owed place is charged at the flat yellow tariff");
   assert.equal(w.info().owed, 0, "and the debt is cleared");
   assert.equal(w.settle(), null, "nothing owed: nothing to charge");
   const red = symbolSource("function redFlagRestart(");
@@ -349,7 +349,7 @@ test("#14991 each owed place keeps its own give-back timer under the caution", (
     const atPass = w.tick(f.p, f.all, level, DT);
     if (atPass && atPass.type === "penalty") {
       assert.equal(atPass.n, 1, "the first 5 s closes on the second-pass tick, not priced with the new place");
-      assert.equal(atPass.sec, make === R.createPassWatch ? 10 : 5);
+      assert.equal(atPass.sec, 10);
     } else {
       assert.equal(atPass.n, 2, "two places warned when the first window has not expired yet");
     }
@@ -360,7 +360,7 @@ test("#14991 each owed place keeps its own give-back timer under the caution", (
     assert.ok(!mid.some((e) => e.type === "penalty"), "the second pass is not charged before its 5 s");
     const last = run(w, f, level, 0.3).find((e) => e.type === "penalty");
     assert.equal(last && last.n, 1);
-    assert.equal(last && last.sec, make === R.createPassWatch ? 10 : 5);
+    assert.equal(last && last.sec, 10);
   }
 });
 
@@ -482,6 +482,87 @@ test("under the safety car, passing a healthy car warns and passing a car being 
   } finally { game.close(); }
 });
 
+// #16707 m1 (B5.13.2(c)): after a safety car there is no overtaking until the car next crosses the line, wherever the
+// flag itself dropped. Same real game as above: the SC is held, released mid-lap, and the player is put one place up.
+async function passAfterFlag(level, { afterLine = false, then = 0, cautionsOff = false } = {}) {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game, L = G.track.total, p = () => G.player;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    assert.ok((await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 })).ok, "the race is running");
+    G.holdCaution(level, "test");
+    assert.ok((await game.stepUntil(() => apex.caution().level === level, { maxSteps: 120 })).ok, "the held flag flies");
+    game.step(30);
+    G.holdCaution(0);
+    if (then) G.holdCaution(then, "test");
+    if (cautionsOff) apex.caution(false);
+    game.step(2);
+    assert.equal(apex.caution().level, then, "the flag dropped");
+    // Seat the player just behind the next car up, short of the line or past it, both on one lap.
+    const t = G.cars.filter((c) => c !== p() && !c.retired && c.prog > p().prog).sort((a, b) => a.prog - b.prog)[0];
+    const put = (c, prog) => { c.prog = prog; c.lap = Math.floor(prog / L) + 1; c.s = ((prog % L) + L) % L; c.speed = 40; };
+    const lap = p().lap, line = lap * L;
+    const seat = (at, mine) => { put(t, at); apex.jump((((at + mine) % L) + L) % L / L, 40, t.x + 4); put(p(), at + mine); };
+    if (afterLine) {   // both drive over the line first, in order
+      seat(line - 20, -12); p().lap = t.lap = lap;
+      assert.ok((await game.stepUntil(() => p().lap > lap && t.lap > lap, { maxSteps: 240 })).ok, "both crossed the line");
+      game.step(2);
+      seat(line + 300, -12);
+    } else seat(line - 1500, -12);
+    game.step(2);
+    const from = game.sandbox.Log.records().slice(-1)[0].id;
+    const at = t.prog;
+    apex.jump((((at + 10) % L) + L) % L / L, 40, t.x + 4); put(p(), at + 10);
+    game.step(1);
+    assert.ok(p().prog > t.prog, "the player is past");
+    const rec = (re) => game.sandbox.Log.records({ since: from }).filter((r) => re.test(r.msg)).length;
+    return { warned: rec(/Caution pass warn/), yellow: rec(/Yellow pass warn/) };
+  } finally { game.close(); }
+}
+
+test("#16707 after a safety car a pass before the line is warned; the same pass after the line is not; a VSC ends at once", async () => {
+  const before = await passAfterFlag(3);
+  assert.equal(before.warned, 1, "the flag is down, but the line has not come yet");
+  assert.equal((await passAfterFlag(3, { afterLine: true })).warned, 0, "racing from the line");
+  assert.equal((await passAfterFlag(2)).warned, 0, "a VSC ends at once");
+});
+
+test("#16707 an AI car closing on a slower one holds its place to the line after a safety car; after a VSC it goes past", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game, L = G.track.total;
+    // Ten seconds at most: the fast car starts 20 m behind, the pair `short` metres before the line.
+    const passed = async (level, short) => {
+      await game.race("monza", "day", "dry", { laps: 5 });
+      apex.jump(0.1, 40, 0); apex.headless(true); apex.reset(0.3, 0, 0); apex.caution(true);
+      const d = L - short - 0.3 * L;
+      apex.rivals([{ dProg: d - 20, dx: 0, speed: 50 }, { dProg: d, dx: 3, speed: 30 }]);
+      const [S, B] = G.cars.filter((c) => !c.isPlayer), lap = S.lap;
+      const go = () => { B.speed = 30; apex.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1); };
+      G.holdCaution(level, "test"); go(); go(); G.holdCaution(0);
+      for (let i = 0; i < 600; i++) { go(); if (S.prog > B.prog) return S.lap > lap ? "after the line" : "before the line"; }
+      return "";
+    };
+    assert.equal(await passed(3, 1500), "", "held behind the slower car while the line is still ahead");
+    assert.equal(await passed(2, 1500), "before the line", "a VSC leaves nothing behind");
+    assert.equal(await passed(3, 100), "after the line", "over the line it races");
+  } finally { game.close(); }
+});
+
+test("#16707 HOW TO PLAY names the yellow penalty and the hold after a safety car", () => {
+  const html = readFileSync(join(ROOT, "index.html"), "utf8");
+  const entry = html.slice(html.indexOf("<dt>RACE CONTROL</dt>")).split("</dd>")[0];
+  assert.match(entry, /yellow flag costs 10 s/);
+  assert.match(entry, /passing stays off until you cross the line/);
+});
+
+test("#16707 a safety car that steps down to a local yellow charges one pass once; CAUTIONS off ends the hold", async () => {
+  const yellow = await passAfterFlag(3, { then: 1 });
+  assert.equal(yellow.warned + yellow.yellow, 1, "one pass, one watch");
+  assert.equal((await passAfterFlag(3, { cautionsOff: true })).warned, 0, "CAUTIONS off");
+});
+
 test("game.js hands the pass watch its stricken-car predicate", () => {
   const src = readFileSync(join(ROOT, "js/game.js"), "utf8");
   assert.match(src, /const scWatch = SportingRegs\.createPassWatch\(0, stricken\);/, "the watch reads the shared predicate");
@@ -547,7 +628,7 @@ test("local yellow ignores pit-lane position changes and pauses a pre-existing g
   assert.deepEqual(w.info(), before);
   f.p.pitState = "none";
   assert.equal(w.tick(f.p, f.all, true, DT), null, "rejoining does not replay the pit-lane pass");
-  assert.equal(w.tick(f.p, f.all, true, 5).sec, 5, "the original debt resumes after rejoining");
+  assert.equal(w.tick(f.p, f.all, true, 5).sec, 10, "the original debt resumes after rejoining");
 });
 
 test("the player in the pit lane, or already flagged, gains nothing it must give back", () => {
