@@ -404,6 +404,7 @@ const Input = (function () {
     return steerMode === "tilt" && localTiltFresh() && (!tiltRemote || (remoteDriveReady && remoteSteers()));
   }
   function localTiltFresh() {
+    if (tiltRemote && !remoteActive()) { tiltFilterClear(); tiltRemote = false; }
     if (tiltSeen && !tiltRemote && nowMs() - lastOrientMs >= LOCAL_TILT_STALE_MS) {
       tiltSeen = false;
       tiltFilterClear();
@@ -479,7 +480,7 @@ const Input = (function () {
         lastOrientMs = n;
         tiltSmoothed = oneEuro(tiltRaw, odt);
         tiltSeen = tiltRemote = true;
-      }
+      } else if (tiltRemote) { tiltFilterClear(); tiltRemote = false; }
       remPedalDz = owner === "phone" && s.calibratedPedals === true ? 0 : REMOTE_PEDAL_ON;
       remThr = clamp(+s.thr || 0, 0, 1);
       remBrk = clamp(+s.brk || 0, 0, 1);
@@ -2002,7 +2003,7 @@ const Input = (function () {
     const mag = Math.abs(value);
     return mag <= LOOK_STICK_DEAD ? 0 : Math.sign(value) * (Math.min(1, mag) - LOOK_STICK_DEAD) / (1 - LOOK_STICK_DEAD);
   }
-  function pollGamepad() {
+  function pollGamepad(wasAnyOpen) {
     const camera = photoCamera?.isActive() ? photoCamera : null;
     stashHapticPad(undefined);   // a new frame: the stash is read again on first use
     haptics.flush();   // opens the frame for the rumble mixer: one effect per frame (js/input/haptics.js)
@@ -2078,6 +2079,8 @@ const Input = (function () {
     padPrevButtons = padSnapshotLost ? history.btn : history.prev;
     padSnapshotLost = false;
     padPrevKey = key;
+    if (wasAnyOpen && !menuOpen && padStd(pad)) for (const id of ["throttle", "brake", "lookBack"])
+      for (const b of padButtons(id)) if (b >= 12 && b <= 15 && btnDown(pad, b)) consumeButton(b);
     const consumed = menuHeld.get(key);
     const profiles = ensureDeviceProfiles();
     if (profiles) profiles.activate(pad);
@@ -2203,16 +2206,8 @@ const Input = (function () {
       // Start opens the menu after menuOpen was read: re-read it; a menu it opened makes
       // poll() latch _navLatch again (#7708).
       if (padActEdge(pad, "pause")) { clearDriveToggles(); if (onPauseCb) { onPauseCb(); paused = menuOpen = window.UiLayers?.navOpen() || popupOpen(); } }
-      // A MENU OPEN MEANS THE PAD DRIVES THE MENU, NOT THE CAR — mirroring
-      // menuOverlayOpen() gating the keyboard's own driving keys elsewhere in
-      // this file. Only ONE of the two branches below ever fires per poll, so a
-      // held LB/RB/trigger can never also queue a gear shift or camera cycle
-      // that fires the instant the menu closes (see docs/research note above
-      // clearEdges() for the bug class this avoids).
+      // Menus own the pad so a held trigger/LB cannot also arm a drive edge on close.
       if (cameraPad || menuOpen || padCameraHeld) {
-        // Pedals, stick and look go with the menu. They were latched above, so a
-        // pad kept driving the car through pause (the keyboard is gated by
-        // menuOverlayOpen()). A throttle toggle and the d-pad seq stay.
         releasePadDrive("pause");
         // Pause may share OK or Back. Its opening edge belongs to the race.
         if (paused && !navMenu) for (const b of padButtons("pause")) if (b != null && btnEdge(pad, b)) consumeButton(b);
@@ -2457,7 +2452,7 @@ const Input = (function () {
     const inRace = !!window.UiLayers?.inRace?.();
     if (_wasInRace && !inRace) clearDriveToggles();
     _wasInRace = inRace;
-    if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
+    if (pollGamepad(wasMenu)) _navLatch = window.UiLayers?.anyOpen()?1:0;
     if ((wasMenu || menu) && !_navLatch) clearReleasedSteering();
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
       // Preserve consumed presses through short gaps. After the grace no pad can release them (#11286 H8).

@@ -931,6 +931,40 @@ test("release sites: menu and capture keep a throttle toggle; loss, takeover and
   once(take.h.Input, "consumeOvertake", "takeover overtake");
 });
 
+test("#16506 m1: remapped D-pad in hold mode repeats menu navigation but does not drive until released", () => {
+  for (const [action, button] of [
+    ["throttle", 13], ["throttle", 12], ["brake", 12], ["brake", 13], ["lookBack", 12], ["lookBack", 13],
+  ]) {
+    const h = menuRig();
+    h.anyOpen.on = true;
+    const pad = fakePad(h.sb, h.fire, "Xbox Wireless Controller");
+    assert.equal(h.Input.setPadBinding(action, 0, button).ok, true);
+    h.Input.setHoldMode({ throttle: "hold", brake: "hold", lookBack: "hold" });
+    h.tick();
+    pad.press(button); h.tick();
+    const arrow = button === 13 ? "ArrowDown" : "ArrowUp";
+    const keys = () => h.dispatched.map((e) => e.key);
+    assert.ok(keys().includes(arrow), `${action}: held D-pad still navigates`);
+    for (let f = 0; f < 30; f++) h.tick();
+    assert.ok(keys().filter((k) => k === arrow).length >= 2, `${action}: navigation repeat while held`);
+    h.navOpen.on = false; h.anyOpen.on = false; h.tick(); h.tick();
+    const level = action === "throttle" ? h.Input.throttleLevel()
+      : action === "brake" ? h.Input.brakeLevel() : +h.Input.lookingBack();
+    const held = action === "throttle" ? h.Input.throttle()
+      : action === "brake" ? h.Input.braking() : h.Input.lookingBack();
+    assert.equal(level, 0, `${action}: a held remap is not drive immediately after Resume`);
+    assert.equal(held, false);
+    pad.release(button); h.tick();
+    pad.press(button); h.tick();
+    const after = action === "throttle" ? h.Input.throttleLevel()
+      : action === "brake" ? h.Input.brakeLevel() : +h.Input.lookingBack();
+    const afterHeld = action === "throttle" ? h.Input.throttle()
+      : action === "brake" ? h.Input.braking() : h.Input.lookingBack();
+    assert.ok(after > 0 || afterHeld, `${action}: a fresh press drives`);
+    pad.release(button);
+  }
+});
+
 test("#9206 I8: a slider whose min/max/step are not finite numbers steps to a finite value, never \"NaN\"", () => {
   const { Input, sb, fire, navOpen } = boot();
   const { press, release } = fakePad(sb, fire);
