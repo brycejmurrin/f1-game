@@ -154,6 +154,33 @@ export function settleInPage(frames) {
   });
 }
 
+/** In-page: grouped Home is really on screen (#16675 m2). A plain function for page.evaluate. */
+export function groupedHomeInPage() {
+  const menu = document.getElementById("menu-buttons");
+  const garageRow = document.getElementById("menu-garage");
+  const create = document.getElementById("menu-create");
+  const link = document.getElementById("home-grouped-css");
+  if (menu?.dataset.homeMenu !== "grouped") return { ok: false, why: "dataset.homeMenu" };
+  if (!garageRow?.hidden) return { ok: false, why: "menu-garage not hidden" };
+  if (create?.querySelector(":scope > .bigbtn")?.id !== "mb-garage") return { ok: false, why: "mb-garage not first in menu-create" };
+  const kids = [...menu.children].filter((n) => n.id?.startsWith("menu-") && !n.hidden).map((n) => n.id);
+  const wantKids = ["menu-hero", "menu-retention", "menu-primary", "menu-explore", "menu-create", "menu-secondary"];
+  if (kids.join() !== wantKids.join()) return { ok: false, why: "row child order", kids };
+  const grouped = [
+    ["Next action", ["mb-career", "mb-continue"]],
+    ["Challenges", ["mb-daily", "mb-evening", "mb-weekly"]],
+    ["Play", ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice"]],
+    ["Explore", ["mb-watch", "mb-data", "mb-learn"]],
+    ["Build", ["mb-garage", "mb-photo", "mb-designer", "mb-visual"]],
+    ["Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves", "mb-paddock"]],
+  ];
+  const rows = [...menu.children].filter((n) => n.id?.startsWith("menu-") && !n.hidden)
+    .map((n) => [n.getAttribute("aria-label"), [...n.querySelectorAll(":scope > .bigbtn")].map((b) => b.id)]);
+  if (JSON.stringify(rows) !== JSON.stringify(grouped)) return { ok: false, why: "aria/door rows", rows };
+  try { if (!link?.sheet?.cssRules?.length) return { ok: false, why: "home-grouped-css not loaded" }; } catch (_) { return { ok: false, why: "sheet CORS" }; }
+  return { ok: true };
+}
+
 /** In-page measurement of the title screen. A plain function for page.evaluate. */
 export function measureInPage() {
   const $ = (id) => document.getElementById(id);
