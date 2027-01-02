@@ -195,6 +195,8 @@ async function expectSettingsFillsTheRow(page) {
   }, hidden);
   for (const viewport of [PHONES[1].viewport, { width: 1728, height: 1117 }]) {
     await page.setViewportSize(viewport);
+    if (viewport.height > viewport.width) await page.locator("#rotate-race").tap();   // RACE IN PORTRAIT: the pause was the player's, so its card comes back
+    await expect(page.locator("#pm-resume")).toBeVisible();
     const at = `${viewport.width}x${viewport.height}: `;
     // Polled: the sheet settles on the resize's own frames.
     await expect.poll(async () => {
