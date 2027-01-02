@@ -1,0 +1,1 @@
+Fixed: on a phone, a radio message no longer covers a LEARN drill's result card. With the phone held sideways, the pause menu has no empty space once your championship round is over. In Photo Studio, DELETE? and REPLACE OLDEST? now turn red before a photo is lost.
