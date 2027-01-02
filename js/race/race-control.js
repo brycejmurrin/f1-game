@@ -213,6 +213,42 @@ const RaceControl = (function () {
     }
     return back;
   }
+  /** THE FREE SET UNDER A RED FLAG (FIA 2026 SR B5.14.4(a) vii), behind PitLane's redFlagFit. Fitted as a stop fits it,
+   *  but it is not a stop: pitStops holds and the plan is not aligned. The player gets their chosen set or AUTO, an AI
+   *  the next class its plan names, or one it still owes B6.3.6. Call after clearArm() and the re-grid. False with tyre
+   *  wear off. `lane`: the PitLane internals it needs. */
+  const RED_REACH = 3;   // laps: a recorded stop this close to the restart is the change the real team made under its red
+  function freeSet(c, G, lane) {
+    if (!c || !G.tyres || !G.tyres.on()) return false;
+    const plan = c.pitPlan, i = c.pitStops || 0, ai = !c.human && !c.local, rec = ai && !!plan && !!plan.scripted;
+    // A recorded rival (RealRace) keeps its later stops: fresh rubber of the set it is on.
+    const keep = rec && !(plan.lapsAt[i] - (c.lap || 0) <= RED_REACH);
+    if (ai) lane.setNext(c, G.tyres.classRecord(freeClass(c, lane, plan, keep ? plan.seq[i] : null)));
+    lane.serviceCar(c, true);
+    c._recutLap = null;   // a new set: the plan may be re-cut as soon as it has run its two laps
+    if (!keep) spendStop(c, plan, i, rec, G.lapsTarget || 0);
+    return true;
+  }
+  function freeClass(c, lane, plan, kept) {
+    const A = TyreModel.AI_CLASS, want = lane.recommendedTread(c), wrong = !!c.tyre && (c.tyre.tread || 0) !== want;
+    if (kept && A[kept] && (A[kept].tread || 0) === want) return kept;
+    const cls = lane.aiClassFor(c, want, wrong);
+    if (want > 0 || !lane.owesCompound(c)) return cls;
+    const fresh = (k) => !!A[k] && !(A[k].tread > 0) && !(c.tyreLog || []).some((e) => e && e.code === A[k].code);
+    return [cls].concat(plan ? plan.seq.slice((c.pitStops || 0) + 1) : [], "medium", "hard").find(fresh) || cls;
+  }
+  /** The set just fitted is one the plan was to stop for: the stops up to it are done, or the car pits for the tyre it is
+   *  on (#4938). An unscripted plan gets a stop back from replan() if the set will not last. `due`: the recorded stop,
+   *  whatever was fitted. */
+  function spendStop(c, plan, i, due, laps) {
+    if (!plan || !plan.seq) return;
+    const A = TyreModel.AI_CLASS, j = due ? i + 1 : plan.seq.findIndex((k, n) => n > i && !!A[k] && A[k].code === c.tyre.code);
+    if (j < 0 || plan.lapsAt[j - 1] == null) return;
+    plan.seq = plan.seq.slice(0, i).concat(plan.seq.slice(j));
+    plan.lapsAt = plan.lapsAt.slice(0, i).concat(plan.lapsAt.slice(j));
+    plan.stops = Math.max(0, (plan.stops || 0) - (j - i));
+    plan.stints = plan.lapsAt.concat(laps).map((v, k) => Math.max(0, v - (k ? plan.lapsAt[k - 1] : 0)));
+  }
   function lineTransition(c, oldS, newS, ds, total, lapsTarget, cars, raceT, dt) {
     if (!c || c.finished || !(total > 0)) return null;
     if (ds > 0 && oldS > total * 0.5 && newS < total * 0.5) {
@@ -1395,6 +1431,6 @@ const RaceControl = (function () {
     live: () => ({ on: scLive.on, restart: scLive.restart, unlap: scLive.unlap,
       playerLeads: scLive.playerLeads, aiPace: scLive.aiPace, restartU: scLive.restartU }),
   });
-  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, classify, shortRun, scQueueFrac, holdCap, scSkill };
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, freeSet, classify, shortRun, scQueueFrac, holdCap, scSkill };
 })();
 Object.freeze(RaceControl);
