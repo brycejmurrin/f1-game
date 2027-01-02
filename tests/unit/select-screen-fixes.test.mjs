@@ -348,7 +348,7 @@ async function sharedPicker(filter, savedId) {
   Object.assign(sb, {
     I18n: { ...i18nStub(), onChange() {} }, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams,
     location: { origin: "https://example.test", pathname: "/", search: "", hash: "", href: "https://example.test/" },
-    UiLayers: { inRace: () => false, top: () => null },
+    UiLayers: { inRace: () => false, top: () => null }, UiExperience: { leavePracticePick() {} },
     Screens: { go(id, { hide }) { hide.forEach(name => { G.els[name].hidden = true; }); G.els[id].hidden = false; } },
   });
   const ctx = ensureGameModes(sb);

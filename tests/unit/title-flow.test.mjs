@@ -34,7 +34,7 @@ function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racin
     Screens: { go(id, o) { if (typeof o === "boolean") { G.els[id].hidden = o; return; } for (const h of (o && o.hide) || []) G.els[h].hidden = true; G.els[id].hidden = false; } },
     UiLayers: { inRace: () => racing, top: () => top() },
     GhostShare: { consumeHash: async () => { if (!hash.on) return null; log.consumed++; return { ok: true, track: "monza" }; } },
-    DailyChallenge: { dayKey: () => "2026-10-10" }, Tracks: { LIST: [{ id: "monza" }] },
+    DailyChallenge: { dayKey: () => "2026-10-10" }, Tracks: { LIST: [{ id: "monza" }] }, UiExperience: { leavePracticePick() {} },
     window: { addEventListener: (n, f) => { listeners[n] = f; } }, location: { hash: "" },
   });
   if (firstLap) {   // the FIRST LAP gate's inputs: a store, the loader, and whether this is a harness/dev page
@@ -294,6 +294,61 @@ test("an older lap link leaves the active Daily and stages the shared circuit in
   assert.equal(h.G.trackIdx, 1);
   assert.equal(h.G.els.select.hidden, false);
   assert.equal(h.log.flyby, 1);
+});
+
+// #16716: PRACTICE's flag outlives its picker unless the next door drops it. The real UiExperience holds the flag.
+async function practiceBoot() {
+  const h = boot();
+  await tick();
+  const dom = makeDom({ tagFor: (id) => (id === "practice-goal" ? "select" : "div") });
+  Object.assign(h.ctx, { document: dom.document, MutationObserver: class { observe() {} disconnect() {} }, addEventListener() {},
+    HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
+    GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => "on" },
+    AppearanceStudio: { scene: () => ({ mode: "garage", motion: "still" }), homeCamera: () => "auto", onSceneChange() {} },
+    TextEncoder, TextDecoder, btoa, atob, URL });
+  loadDom(h.ctx);
+  for (const file of ["js/race/mastery-store.js", "js/ui/share-code.js"])
+    vm.runInContext(fs.readFileSync(new URL("../../" + file, import.meta.url), "utf8"), h.ctx, { filename: absSrc(file) });
+  delete h.ctx.UiExperience;   // the real one replaces boot()'s stub
+  vm.runInContext(fs.readFileSync(new URL("../../js/ui/experience.js", import.meta.url), "utf8").replace(/^const UiExperience/m, "var UiExperience"), h.ctx, { filename: absSrc("js/ui/experience.js") });
+  h.G.store = {};
+  h.G.daily.select = () => ({ trackId: "monza" });
+  const ui = h.ctx.UiExperience;
+  ui.create({ $: dom.byId, state: "menu", setupPreviewOn: false }, { trackReady: () => true, openPractice: () => h.api.openTimeTrial(false),
+    coach: { paint() {}, practiceGoal: () => "lap", setPracticeGoal: () => true } });
+  const painted = [];   // what the picker reads while it builds
+  h.G.buildSelect = () => { painted.push(ui.isPracticePick()); };
+  const link = (kind, payload) => {
+    const made = vm.runInContext("ShareCode", h.ctx).encode(kind, payload);
+    assert.equal(made.ok, true);
+    h.ctx.location.hash = "#share=" + made.code;
+    h.ctx.location.href = "https://example.test/" + h.ctx.location.hash;
+    return h.api.consumeGhostHash();
+  };
+  return { ...h, ui, painted, link, practice: () => dom.byId("mb-practice").onclick() };
+}
+
+// The imports arrive as game.js openTimeTrialPicker passes them: openTimeTrial(kind === "daily", request).
+const PRACTICE_LEAVERS = {
+  "lap import": (h) => h.api.openTimeTrial(false, { track: "monza" }),
+  "daily import": (h) => h.api.openTimeTrial(true, { kind: "daily", day: "2026-10-10", mode: "standard" }),
+  "lap link": (h) => h.link("lap", { day: "2026-10-09", track: "monza", time: 100 }),
+  "daily link": (h) => h.link("daily", { day: "2026-10-10", track: "monza", trackName: "Monza", class: "standard" }),
+  "challenge link": (h) => {
+    h.ctx.GhostShare.consumeHash = async () => ({ ok: true, track: "monza", ghost: { time: 81 } });
+    return h.api.consumeGhostHash();
+  },
+};
+for (const [door, go] of Object.entries(PRACTICE_LEAVERS)) test(`a ${door} after PRACTICE opens the picker as a time trial (#16716)`, async () => {
+  const h = await practiceBoot();
+  h.practice();
+  assert.equal(h.ui.isPracticePick(), true, "PRACTICE keeps its own label");
+  assert.deepEqual(h.painted, [true], "and its picker is painted as PRACTICE");
+  h.G.els.overlay.hidden = false; h.G.els.select.hidden = true;   // back on the title by another way than the picker's BACK
+  await go(h);
+  assert.equal(h.G.els.select.hidden, false, "the door opened the picker");
+  assert.equal(h.ui.isPracticePick(), false);
+  assert.deepEqual(h.painted, [true, false], "the flag is dropped before the picker is painted");
 });
 
 test("FIRST LAP loads only on a player's first visit: a spec or dev page (wantAgentSurface) keeps the title", () => {
