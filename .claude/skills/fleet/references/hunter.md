@@ -10,8 +10,9 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   (skill `dispatcher` [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence
   row 4).
 - **Inputs:** the slice, the `FIRST STEP:` count `brief.mjs render` adds, and the brief's `SUBAGENTS:` line:
-  `prior-art-scout`, one `code-hunter` per slice, then `finding-verifier` (`.claude/agents/README.md` §Roles). A
-  runtime hunt that drives the game is skill `runtime-hunt`.
+  `prior-art-scout`, one `code-hunter` per slice, then `finding-verifier` (`.claude/agents/README.md` §Roles); the
+  parent session runs long test jobs and at most two helpers run tests at once. A runtime hunt that drives the game is
+  skill `runtime-hunt`.
 - **Slice kind** (roles review #13290 H1). Directory hunts found 2 of 39 escaped defects in 60 days (#13128 E1).
   The brief's slice names ONE kind, and the slug starts with it (`hunt-<kind>-<slug>`) so that `search/issues` on titles shows which kinds ran recently:
 
