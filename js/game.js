@@ -6084,7 +6084,7 @@ function updateCarLateral(c, dt, S) {
       const sameCar = blocker === c.passFailOf && (c.passFailT || 0) > 0;
       // No passing under the safety car or VSC (FIA Sporting Regs): the
       // caution capped speed but the pass logic ran on, 27 moves in 60 s.
-      const moveOn = c.atkOn = raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker) && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
+      const moveOn = c.atkOn = raceCtl.level < FLAG.VSC && !RaceControl.lineHeld(c) && !aiYellowHold(c, blocker) && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
       if (!c.passOf && c.passCool <= 0 && moveOn && blockerGap <= AI_PASS_LATCH_M && AiDrive.latchLate(_aiOtPull)) {
         const side = AiCorridor.choose(_aiOtPull, c, blocker, cars, track.total, CLEAR, c.passPlan || (c.passPlan = {})).side;
         if (side && (side > 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) >= CLEAR) {

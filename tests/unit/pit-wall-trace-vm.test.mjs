@@ -108,7 +108,10 @@ const GOLDEN = {
   // cars stay close to each other for longer. a8c7d299ab4417a3 before. One row moves: at 480 s ALO has stopped (M/0 -> MS/1).
   // Run to the flag, ALO's stop is an undercut on lap 4, one lap early, and STR covers it on lap 5; the other 20 still stop to plan
   // on lap 5. One stop each, as before. Dry, wet and red flag held.
-  "safety car": "c1280cfd25774556",
+  // #16723 (PR #16730, PIT_TRACE_PRINT=1): rivals no longer attack while held to the line, so that traffic is gone and the digest is
+  // back at its value from before #16707. c1280cfd25774556 before. One row moves: at 480 s ALO has not stopped (MS/1 -> M/0). Run to
+  // the flag, ALO stops to plan on lap 5, not in an undercut on lap 4, so all 22 stop once, on lap 5. Dry, wet and red flag held.
+  "safety car": "a8c7d299ab4417a3",
   // #16706 (PIT_TRACE_PRINT=1): every car now leaves the red on a free second set (FIA 2026 SR B5.14.4), so the fitted sets move,
   // 7c5f7add7461dc50 before; stops hold at 480 s, and dry, wet and safety car held.
   "red flag": "45269424e25efdc1",

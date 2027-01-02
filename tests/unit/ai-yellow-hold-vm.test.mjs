@@ -4,6 +4,8 @@
  * follower, so cars on different lines drove past each other: a move the player is penalised for.
  * game.js now asks RaceControl.holdCap in the yellow sector too. A real field race in the Node VM.
  *
+ * Also (#16723): after a safety car, until each car's own line, no rival attacks and the flag chip reads NO PASSING.
+ *
  * Run: node --test tests/unit/ai-yellow-hold-vm.test.mjs
  */
 import { test, before, after } from "node:test";
@@ -163,4 +165,133 @@ test("no lead-lap car passes another behind the safety car at a storm start (#14
   assert.ok(scT > 30, `the safety car led the start (${scT.toFixed(1)} s)`);
   assert.ok(split, "the leader started a lap ahead of the tail after unlapping opened: the case under test");
   assert.deepEqual(passes, [], "lead-lap cars overtook behind the safety car");
+});
+
+// #16723: the hold to the line after a safety car capped the follower, but moveOn never asked for it, so rivals still
+// pulled out to attack (about one held car-tick in ten). On the old source `attacking` and `latched` are not 0.
+test("after a safety car no rival is in attack mode before its own line, and they attack again past it (#16723)", async () => {
+  const { A, cars } = await startField();
+  const RC = g.ctx.RaceControl;
+  A.caution({ force: 3, cause: "test" });
+  A.step(DT, Math.round(60 / DT));
+  A.caution({ force: 0 });
+  let held = 0, attacking = 0, latched = 0, after = 0;
+  for (let i = 0; i < Math.round(120 / DT); i++) {
+    A.step(DT, 1);
+    for (const c of cars) {
+      if (c.retired || c.finished) continue;
+      if (RC.lineHeld(c)) { held++; if (c.atkOn) attacking++; if (c.passOf) latched++; }
+      else if (c.atkOn) after++;
+    }
+  }
+  A.headless(false);
+  A.caution(false);
+  assert.ok(held > 10000, `the field was held to the line (${held} car-ticks)`);
+  assert.equal(attacking, 0, `${attacking} of ${held} held car-ticks in attack mode`);
+  assert.equal(latched, 0, `${latched} held car-ticks with a pass under way`);
+  assert.ok(after > 1000, `rivals attack again after their own line (${after} car-ticks)`);
+});
+
+// ── #16723 m2: NO PASSING on the flag chip until the player's own line ────────────────────────────────────────────────
+// Once the safety car is in, a pass before the line still costs a penalty (#16707), and the only sign of it was a 4 s
+// banner. Here with its AI twin above: the real flag machine, the real HUD tick, the shell's own #hud-flag.
+let flag = null;
+const playerHeld = () => g.ctx.RaceControl.lineHeld(g.G.player);
+function hud() {
+  flag = g.sandbox.document.getElementById("hud-flag");
+  g.G.refreshHud(true);
+  return flag.hidden ? null : flag.textContent;
+}
+// A race in which the safety car has just come in and nobody has reached the line yet.
+async function safetyCarIn() {
+  await g.race("monza", "day", "dry", { laps: 5 });
+  g.apex.caution(true); g.apex.go(); g.step(300);
+  assert.equal(hud(), null, "green: no chip");
+  assert.equal(playerHeld(), false);
+  g.apex.caution({ force: 3, cause: "test" }); g.step(10);
+  assert.equal(hud(), "SAFETY CAR");
+  assert.equal(flag.className, "flag-sc");
+  g.apex.caution({ force: 0 }); g.step(2);
+  assert.equal(g.apex.caution().level, 0, "the flag itself is green");
+  assert.equal(playerHeld(), true, "the player is still short of the line");
+}
+function crossLine() {
+  const me = g.G.player;
+  me.lap += 1; g.step(1);
+  assert.equal(playerHeld(), false, "over the line");
+}
+
+test("the chip reads NO PASSING in the safety car's colour until the player's own line, then goes", async () => {
+  await safetyCarIn();
+  assert.equal(hud(), "NO PASSING");
+  assert.equal(flag.className, "flag-sc", "the safety car's own colour class");
+  g.step(600);   // 10 s on: the banner is long gone
+  assert.equal(playerHeld(), true);
+  assert.equal(hud(), "NO PASSING", "it outlasts the banner");
+  crossLine();
+  assert.equal(hud(), null, "off at the player's line");
+});
+
+test("a screen reader does not hear the mark", async () => {
+  // What the HUD sends to the one live region at flag priority: the radio banners queue there too, at their own.
+  const LR = g.ctx.LiveRegion, said = [];
+  g.ctx.LiveRegion = { ...LR, say: (text, kind) => { if (kind === "flag") said.push(text); return LR.say(text, kind); } };
+  try {
+    await safetyCarIn();
+    assert.deepEqual(said, ["RACE CONTROL: SAFETY CAR"], "the real flag is heard, once: the recorder works");
+    for (let i = 0; i < 5; i++) { g.step(6); assert.equal(hud(), "NO PASSING"); }
+    crossLine(); hud();
+    assert.equal(said.length, 1, "the mark coming and going is no flag change");
+  } finally { g.ctx.LiveRegion = LR; }
+  assert.equal(flag.getAttribute("role"), null, "the chip is no live region");
+});
+
+test("a give-back window, a new flag and a blue flag keep priority over the mark", async () => {
+  await safetyCarIn();
+  const G = g.G, real = G.cautionInfo, green = real();
+  const swap = (fn) => Object.defineProperty(G, "cautionInfo", { value: fn, configurable: true, writable: true });
+  try {
+    swap(() => ({ ...green, level: 0, owed: 1, owedT: 3.2, owedCode: "VER" }));
+    assert.equal(hud(), "LET VER BY 4s");
+    swap(() => ({ ...green, level: 1, sector: 1 }));
+    assert.equal(hud(), "YELLOW S2");
+    assert.equal(flag.className, "flag-yellow");
+  } finally { swap(real); }
+  assert.equal(hud(), "NO PASSING", "back once the window closes");
+
+  const me = G.player, lapper = G.cars.find((c) => c !== me), was = { prog: lapper.prog, speed: lapper.speed, mine: me.speed };
+  me.speed = 50; lapper.speed = 60; lapper.prog = me.prog + G.track.total - 15;
+  assert.equal(hud(), "BLUE FLAG " + lapper.code);
+  assert.equal(flag.dataset.flag, "blue");
+  assert.equal(flag.className, "", "not in the safety car's colour");
+  lapper.prog = was.prog; lapper.speed = was.speed; me.speed = was.mine;
+  assert.equal(hud(), "NO PASSING");
+  assert.equal(flag.dataset.flag, undefined);
+});
+
+test("no mark where no pass is judged: a player who is out, practice, a replayed car", async () => {
+  await safetyCarIn();
+  const G = g.G, RR = G.realRace, owns = RR.owns;
+  assert.equal(hud(), "NO PASSING");
+  G.practice = true;
+  assert.equal(hud(), null, "practice");
+  G.practice = false;
+  assert.equal(hud(), "NO PASSING");
+  RR.owns = (c) => c === G.player;
+  try { assert.equal(hud(), null, "WATCH drives the car"); } finally { RR.owns = owns; }
+  assert.equal(hud(), "NO PASSING");
+  G.player.retired = true;
+  assert.equal(hud(), null, "retired");
+});
+
+test("with the colour-blind cues on, the mark carries the safety car's cue", async () => {
+  await safetyCarIn();
+  const A11y = g.ctx.A11yOpts;
+  g.ctx.A11yOpts = { ...A11y, cuesOn: () => true };
+  try {
+    hud();
+    assert.equal(flag.dataset.flagCue, "sc");
+    crossLine(); hud();
+    assert.equal(flag.dataset.flagCue, undefined);
+  } finally { g.ctx.A11yOpts = A11y; }
 });
