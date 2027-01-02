@@ -32,7 +32,7 @@ function boot({ share = null } = {}) {
     GhostShare: { consumeHash: async () => null },
     DailyChallenge: { dayKey: () => "2026-12-08" }, Tracks: { LIST: [{ id: "monza" }] }, Teams: { LIST: [] },
     SeasonCal: { load: () => ({ round: 0 }), trackIndex: () => 0, rounds: () => 1 },
-    DeepLink: { create() {}, stageChallenge() {} },
+    DeepLink: { create() {}, stageChallenge() {} }, UiExperience: { leavePracticePick() {} },
     window: { addEventListener() {} }, location: { hash: share ? "#share=x" : "" },
     ...(share ? { ShareCode: { consumeHash: async ({ apply }) => apply({}), apply: (d, o) => share(o) } } : {}),
   });

@@ -68,6 +68,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
   uiSelect();
 };
 function openTimeTrial(selectDaily, staged) {
+  if (selectDaily || staged) UiExperience.leavePracticePick();   // PRACTICE passes neither
   GameModes.enter(G, "tt");
   let stagedTrackId = null;
   if (selectDaily) {
@@ -101,6 +102,7 @@ if ($("mb-weekly")) $("mb-weekly").onclick = () => openTimeTrial(true, { variant
 async function consumeGhostHash() {
   const challengeHooks = () => ({ today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
     open: () => {
+      UiExperience.leavePracticePick();
       G.buildSelect({ stagedTrackId: Tracks.LIST[G.trackIdx]?.id ?? null });
       vt(() => { Screens.go("select", { hide: ["overlay"] }); });
       G.scheduleFlybyTrack(true);
@@ -149,6 +151,7 @@ async function consumeGhostHash() {
           G.openGarage(from);
         },
         openDaily: (_decoded, staged) => {
+          UiExperience.leavePracticePick();
           GameModes.enter(G, "tt");
           const plan = G.daily.select(staged.day, staged.mode);
           G.buildSelect({ stagedTrackId: plan?.trackId ?? null });

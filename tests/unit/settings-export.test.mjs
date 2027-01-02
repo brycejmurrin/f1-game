@@ -580,7 +580,7 @@ async function bootGhostPaste(opts = {}) {
     DailyChallenge: { dayKey: () => "2026-12-25" },
     UiLayers: { inRace: () => !!opts.racing, top: () => null },
     Screens: { go(id, o) { if (typeof o === "boolean") { b.G.els[id].hidden = o; return; } for (const h of (o && o.hide) || []) b.G.els[h].hidden = true; b.G.els[id].hidden = false; } },
-    GameAudio: { uiSelect() {} },
+    GameAudio: { uiSelect() {} }, UiExperience: { leavePracticePick() {} },
     I18n: { t: (_k, _v, fallback) => fallback, onChange() {} },
     location: { search: "", hash: "", pathname: "/", href: "https://example.test/" },
     history: { state: {}, replaceState() {}, pushState() {} },
