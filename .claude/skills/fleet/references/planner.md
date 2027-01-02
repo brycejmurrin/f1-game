@@ -20,7 +20,10 @@ Read when your brief opens `TASK plan-<area>-<n>` (role `planner`). The core eve
   `gh-post.mjs` call per Write.
 - **Output:** skill `steward` [labels.md](../../steward/references/labels.md) §Hunt and survey output (batches of at
   most 3 members, `Files (OWNED):` naming every test that reads a changed name, the staging issue closed with its
-  row ledger; the intake pause at 30 open batches).
+  row ledger; the intake pause at 30 open batches). A batch that prescribes an exact fix is `ready` only once that fix
+  turned a failing test green in a throwaway copy; otherwise say the fix is unproven (a row that was only read stays
+  unproven too). Plan corrections go in the issue body, not a silent re-file. A change to how rivals drive gets its
+  own batch, with field-spread, pit and yellow-flag tests in Done when, and no pace ruling before CI reports.
 - **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator (`brief.mjs send
   orchestrator`; the parent alias: SKILL.md §Report lines), the detail in the ledger comment.
 - **No waits in this role** (retro R9 R2, #13401: 23 poll denials in 22 of 60 sessions): never `sleep`, `until`

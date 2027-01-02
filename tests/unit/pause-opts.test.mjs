@@ -67,7 +67,7 @@ function button(id, text, listenerSink) {
   };
 }
 
-function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null, liveRegion = null } = {}) {
+function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null, liveRegion = null, pauseTree = false } = {}) {
   const timers = new Map();
   let nextTimer = 1;
   const written = {};
@@ -76,6 +76,7 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   const observers = [];
   const html = { dataset: {} };
   const listeners = [];
+  const winListeners = [];
   listeners._handled = null;
   const quit = button("pm-quit", "QUIT TO MENU", listeners);
   const restart = button("pm-restart", "RESTART RACE", listeners);
@@ -93,6 +94,28 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   const ids = new Map([["pausemenu", pausemenu], ["pm-pausemenu-sum", summary],
     ["pm-pausemenu-body", pauseBody],
     ["pm-quit", quit], ["pm-restart", restart], ["pm-resume", resume], ["pausebtn", button("pausebtn", "Pause")]]);
+  let sheetBody = null, tray = null;
+  if (pauseTree) {
+    const node = (id) => {
+      const n = { id, children: [], dataset: {},
+        appendChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); this.children.push(c); return c; },
+        contains(el) { return el === this || this.children.some((c) => c === el || (c.contains && c.contains(el))); },
+      };
+      ids.set(id, n);
+      return n;
+    };
+    sheetBody = { className: "sheet-body pane stack", dataset: {}, children: [],
+      appendChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); this.children.push(c); return c; },
+      contains(el) { return el === this || this.children.some((c) => c === el || (c.contains && c.contains(el))); },
+    };
+    tray = node("pm-quick-doors");
+    for (const id of ["pm-race-context", "pm-resume", "pm-restart", "pm-settings"]) sheetBody.appendChild(id === "pm-resume" ? resume : id === "pm-restart" ? restart : node(id));
+    sheetBody.appendChild(tray);
+    for (const id of ["pm-standings", "pm-skip-results"]) sheetBody.appendChild(node(id));
+    sheetBody.appendChild(quit);
+    for (const id of ["pm-now-card", "pm-build"]) sheetBody.appendChild(node(id));
+    pausemenu.querySelector = (sel) => (sel === ".sheet-body" ? sheetBody : null);
+  }
   const document = {
     readyState, documentElement: html, _handlers: {},
     getElementById: (id) => ids.get(id) || null,
@@ -147,6 +170,10 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   if (modalShield) ctx.TopModal = modalShield;
   if (liveRegion) ctx.LiveRegion = liveRegion;
   loadDom(ctx);   // the QUIT/RESTART arm is a Dom.armSlot (#9576 m1)
+  document.defaultView = {
+    addEventListener(type, fn, capture) { winListeners.push({ type, fn, capture, win: true }); },
+  };
+  if (!document.querySelector) document.querySelector = () => null;
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });
   if (looks) ctx.ScreenLooks = looks;
   // A click as the browser dispatches it: capture listeners on #pausemenu
@@ -180,9 +207,9 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   }
   return {
     M: vm.runInContext("PauseOpts", ctx),
-    html, written, wired, painted, observers, timers, listeners, document, pausemenu, summary,
+    html, written, wired, painted, observers, timers, listeners, winListeners, document, pausemenu, summary,
     pauseBody, bodyKids, built,
-    quit, restart, resume, press, pointerDown, pointerUp, handled,
+    quit, restart, resume, press, pointerDown, pointerUp, handled, sheetBody, tray,
     advance: (ms) => { now += ms; },
     runTimers: () => { for (const t of [...timers.values()]) t.fn(); timers.clear(); },
   };
@@ -229,6 +256,7 @@ test("defaults: GRID / CENTRE / FULL / confirm ON, no data-pause-* and SHIPPED",
   assert.equal(M.sideMode(), "centre");
   assert.equal(M.dimMode(), "full");
   assert.equal(M.confirmMode(), "on");
+  assert.equal(M.menuMode(), "standard");
   assert.equal(M.shipped(), true);
   assert.deepEqual(pauseAttrs(html.dataset), {});
   assert.equal(summary.textContent, "PAUSE MENU · SHIPPED");
@@ -265,10 +293,10 @@ test("boot parity: index.html's inline stamp matches the module for every answer
 test("rows mount, wire and round-trip every key; the summary follows", () => {
   const { wired, written, html, summary, M, built, bodyKids, pauseBody } = load();
   assert.equal(pauseBody.dataset.pauseRowsMounted, "1");
-  assert.equal(built.length, 4);
-  assert.ok(bodyKids.length >= 5, "fold help + four rows");
+  assert.equal(built.length, 5);
+  assert.ok(bodyKids.length >= 6, "fold help + five rows");
   assert.equal(bodyKids[0] && bodyKids[0].id, "pm-pausemenu-help");
-  assert.deepEqual([...wired.keys()].sort(), ["pm-pauseconfirm", "pm-pausedim", "pm-pauselayout", "pm-pauseside"]);
+  assert.deepEqual([...wired.keys()].sort(), ["pm-pauseconfirm", "pm-pausedim", "pm-pauselayout", "pm-pausemenu-order", "pm-pauseside"]);
   assert.deepEqual(JSON.parse(JSON.stringify(wired.get("pm-pauseside").values)), [["centre", "CENTRE"], ["left", "LEFT"], ["right", "RIGHT"]]);
   wired.get("pm-pauselayout").write("list");
   assert.equal(written.pauseLayout, "list");
@@ -292,7 +320,7 @@ test("wiring waits for DOMContentLoaded while deferred scripts still run", () =>
   assert.equal(wired.size, 0);
   assert.equal(listeners.length, 0);
   document._handlers.DOMContentLoaded();
-  assert.equal(wired.size, 4);
+  assert.equal(wired.size, 5);
   assert.equal(listeners.filter((l) => l.type === "click" && l.capture === true).length, 1, "ONE capture-phase listener on #pausemenu");
   assert.equal(typeof document._handlers.pointerdown, "function");
   assert.equal(listeners.filter((l) => l.type === "pointerup" && l.capture === true).length, 1, "ONE capture-phase pointerup on #pausemenu");
@@ -646,6 +674,7 @@ test("export rows, boot keys and the load order", () => {
     ["pauseSide", "centre", '["centre", "left", "right"]'],
     ["pauseDim", "full", '["full", "soft", "off"]'],
     ["pauseConfirm", "on", '["on", "off"]'],
+    ["pauseMenu", "standard", '["standard", "grouped"]'],
   ]) {
     const row = EXPORT.match(new RegExp(`\\{ k: "${k}"[^\\n]*\\}`));
     assert.ok(row, k + " has a SPEC row");
@@ -697,8 +726,8 @@ test("every setter peeks the pause card through ScreenLooks, read at call time",
   const peeks = [];
   const looks = { PEEK_MS: 1800, isShipped: () => true, peek: (id, ms) => peeks.push([id, ms]) };
   const { M } = load({ looks });
-  M.setLayout("wide"); M.setSide("left"); M.setDim("soft"); M.setConfirm("off");
-  assert.deepEqual(peeks, [["pause", 1800], ["pause", 1800], ["pause", 1800], ["pause", 1800]]);
+  M.setLayout("wide"); M.setSide("left"); M.setDim("soft"); M.setConfirm("off"); M.setMenu("grouped");
+  assert.deepEqual(peeks, [["pause", 1800], ["pause", 1800], ["pause", 1800], ["pause", 1800], ["pause", 1800]]);
   // Without ScreenLooks the setters still work and throw nothing.
   assert.equal(load().M.setLayout("compact"), "compact");
 });
@@ -971,4 +1000,52 @@ test("#16432: RESUME, WORK ON CAR and END SESSION act on a second finger's touch
     assert.equal(el.calls.length, 2, id + ": a later click is its own press");
     if (id === "hud-end-session") assert.deepEqual([el.calls[0].isTrusted, el.calls[0].detail], [true, 1], "a real press, so a double tap is still one");
   }
+});
+
+const STANDARD_PAUSE = ["pm-race-context", "pm-resume", "pm-restart", "pm-settings", "pm-quick-doors", "pm-standings", "pm-skip-results", "pm-quit", "pm-now-card", "pm-build"];
+const GROUPED_PAUSE = ["pm-race-context", "pm-resume", "pm-restart", "pm-quick-doors", "pm-standings", "pm-skip-results", "pm-settings", "pm-quit", "pm-now-card", "pm-build"];
+const idsOf = (body) => body.children.map((n) => n.id);
+
+test("unset pauseMenu leaves the shipped Pause order; Grouped puts the race actions together", () => {
+  const h = load({ pauseTree: true });
+  assert.equal(h.M.menuMode(), "standard");
+  assert.deepEqual(idsOf(h.sheetBody), STANDARD_PAUSE);
+  assert.equal(h.sheetBody.dataset.pauseMenu, undefined);
+  h.M.setMenu("grouped");
+  assert.equal(h.M.menuMode(), "grouped");
+  assert.deepEqual(idsOf(h.sheetBody), GROUPED_PAUSE);
+  assert.equal(h.sheetBody.dataset.pauseMenu, "grouped");
+  const seen = idsOf(h.sheetBody);
+  assert.equal(new Set(seen).size, seen.length, "every original id once");
+  for (const id of STANDARD_PAUSE) assert.equal(seen.filter((x) => x === id).length, 1, id);
+  h.M.setMenu("standard");
+  assert.deepEqual(idsOf(h.sheetBody), STANDARD_PAUSE, "Standard restored exactly");
+  assert.equal(h.sheetBody.dataset.pauseMenu, undefined);
+});
+
+test("REPLAY joins the tray and stays covered when the Pause menu is grouped", () => {
+  const h = load({ pauseTree: true, stored: { pauseMenu: "grouped" } });
+  assert.deepEqual(idsOf(h.sheetBody), GROUPED_PAUSE);
+  const replay = { id: "pm-replay", children: [], appendChild() {}, contains() { return false; } };
+  h.tray.children.unshift(replay);
+  h.M.arrange(true);
+  assert.equal(h.tray.children[0].id, "pm-replay");
+  assert.deepEqual(idsOf(h.sheetBody), GROUPED_PAUSE);
+  h.M.setMenu("standard");
+  assert.equal(h.tray.children[0].id, "pm-replay", "the tray keeps REPLAY; Standard restores the sheet order");
+  assert.deepEqual(idsOf(h.sheetBody), STANDARD_PAUSE);
+});
+
+test("a grouped Pause rearrange waits until the finger lifts", () => {
+  const h = load({ pauseTree: true });
+  const down = h.listeners.find((l) => l.type === "pointerdown" && l.capture);
+  assert.ok(down, "the pause card watches pointerdown");
+  down.fn({ pointerId: 1 });
+  h.M.setMenu("grouped");
+  assert.deepEqual(idsOf(h.sheetBody), STANDARD_PAUSE, "no move under a held finger");
+  const up = h.winListeners.find((l) => l.type === "pointerup" && l.win);
+  assert.ok(up, "the window watches pointerup");
+  up.fn({ pointerId: 1 });
+  h.runTimers();
+  assert.deepEqual(idsOf(h.sheetBody), GROUPED_PAUSE);
 });

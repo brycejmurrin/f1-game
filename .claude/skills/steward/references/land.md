@@ -47,12 +47,12 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
 
 ## Review
 
-A diff touching `js/`, `css/`, `index.html` or `sw.js`: while the FIRST floor runs, run agent `pr-reviewer` on the
+A diff touching `js/`, `css/`, `index.html` or `sw.js`: after guards and touched tests pass, run agent `pr-reviewer` on the
 local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet its header is `REVIEW #0 @ <local sha7>`, and
 `@ <HEAD sha7>+dirty` for a diff not yet committed;
-`.claude/agents/pr-reviewer.md` §Return format); paste that diff inline in the spawn prompt, not a command to fetch it
-(#13790 R5: inline 72 s and 2/2 reviews returned vs 152 s and 1/2), so accepted findings join the first push (retro r2 row 9: a
-review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
+`.claude/agents/pr-reviewer.md` §Return format) before the one full floor on the committed head (steward §Push); paste that diff inline in the spawn prompt, not a command to fetch it
+(#13790 R5: inline 72 s and 2/2 reviews returned vs 152 s and 1/2), so accepted findings join the commit that gets a single floor (retro r2 row 9: a
+review parallel with a thrown-away floor cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). After the push that carries the reviewed diff, record the verdict in the
 Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "commit=<sha7> blockers=N nits=M agents=K"` (one fixed line,
 `review: REVIEW <sha7> …`; #10558; `commit=` is the commit the reviewer read, and `ship-pr` refuses one that is not the live head): the PR shepherd then skips a second review of that head. Or pass that `--review` on the ship call itself (§Land). Once a
