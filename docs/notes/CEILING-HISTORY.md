@@ -2,7 +2,7 @@
 
 ## 2027-01-02 — PR #16686 (cursor/sc-tyre-wear-16674): #16674 caution wear, the declared mark, and the racing loadK
 
-`(tree) eagerCodeBytes` 4205596 → **4205833** (+237). Deliberate raise past the absorb: caution wear in the tyre model, the declared `_scCaution` mark, and the racing `loadK` learned in `replan` (#16674).
+`(tree) eagerCodeBytes` grows by **731 B**. Inside the 5,000 B absorb (D-036): caution wear in the tyre model, the declared `_scCaution` mark, and the racing `loadK` learned in `replan` (#16674).
 Fragment: `ratchets.d/cursor--sc-tyre-wear-16674.json`.
 
 ## 2027-01-01 — PR #<n> (cursor/grouped-pause-16675): optional grouped Pause menu (#16675)
