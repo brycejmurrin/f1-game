@@ -159,6 +159,7 @@ function seasonTable(cars, season) {
   });
 }
 function seatColor(G, c) { return c.team && c.team.color ? G.cssCol(Teams.ink(c.team)) : "#555"; }
+const seatTeam = (c) => (c && c.team && (c.team.name || c.team.id)) || "";
 
 // OPEN AT THE TOP. This used to scrollIntoView the player's row, which on an
 // 844x390 phone opened the sheet ~1260px down with the podium and the winner
@@ -211,11 +212,12 @@ function rankingList(container, label, kind) {
   list.setAttribute("role", "list"); list.setAttribute("aria-label", label);
   container.appendChild(list); return list;
 }
-function rankRow(container, i, color, name, ptsText, extraClass, autoWidth) {
+// team: the name a driver row's swatch speaks; omit it when the row already prints the team.
+function rankRow(container, i, color, name, ptsText, extraClass, team, autoWidth) {
   const nm = document.createElement("span"); nm.className = "res-name"; nm.textContent = name;
   const pt = document.createElement("span"); pt.className = "res-pts"; pt.textContent = ptsText;
   if (autoWidth) pt.style.width = "auto";
-  const row = buildRow({ pos: trN(i + 1), color, name: nm, pts: pt, cls: extraClass || "", swatchHidden: true });
+  const row = buildRow({ pos: trN(i + 1), color, name: nm, pts: pt, cls: extraClass || "", team, swatchHidden: true });
   container.appendChild(row);
   return row;
 }
@@ -796,7 +798,7 @@ function buildResults(order, race) {
     const all = seasonTable(cars, season).slice(0, 10);
     all.forEach((c, i) => {
       rankRow(driverRanking, i, seatColor(G, c), c.name ? `${c.code}  ${c.name}` : c.code,
-        ptsLabel(season, c.driverId), c.isPlayer ? " you" : "");
+        ptsLabel(season, c.driverId), c.isPlayer ? " you" : "", seatTeam(c));
     });
     appendConstructorStandings(G, els.resultsTable, season, 5);
     // The view marker distinguishes a race result from the champion panel;
@@ -930,7 +932,7 @@ function buildTTResults() {
     const team = G.teamById(e.teamId);
     const name = `${e.code}  ${e.name}${team ? `  · ${team.short}` : ""}`;
     rankRow(leaderboard, i, G.cssCol(Teams.ink(team) || [0.5, 0.5, 0.5]), name,
-      fmtLap(e.t, "-"), e.ts >= G.ttSessionTs ? " you" : "", true);
+      fmtLap(e.t, "-"), e.ts >= G.ttSessionTs ? " you" : "", "", true);
   });
 
   // DAILY: the shareable line, copied on tap (clipboard needs a secure
@@ -1158,7 +1160,8 @@ function buildStandings() {
     const you = season.you ? driverId === season.you : !!(c && c.isPlayer);
     cardRows.push({ code, name: c ? c.name : "", teamColor: color, value: ptsLabel(season, driverId), you });
     rankRow(driverRanking, i, color, `${code}${c ? `  ${c.name}` : ""}`,
-      ptsLabel(season, driverId), you ? " you" : "");
+      ptsLabel(season, driverId), you ? " you" : "",
+      seatTeam(c || { team: Teams.LIST.find((t) => t.id === driverId.split(":")[0]) }));   // off this grid: the seat id names the team
   });
   const standChips = dep.ShareCardChips; if (standChips) {
     // The card stands where the title above stands: after the sprint, or at the season's end (#15380).
@@ -1218,7 +1221,7 @@ function buildChampion() {
   els.resultsTable.appendChild(head);
   const driverRanking = rankingList(els.resultsTable, tr("results.finalDriverStandings", null, "Final driver standings"), "drivers");
   sorted.forEach((c, i) => {   // p1: on a phone a first row that is only `you` is pushed a screen down (css/overlays.css --you-clear)
-    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? (i ? " you" : " p1 you") : "");
+    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? (i ? " you" : " p1 you") : "", seatTeam(c));
   });
   const champChips = dep.ShareCardChips; if (champChips) {
     const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c), value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars

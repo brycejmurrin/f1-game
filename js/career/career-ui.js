@@ -1113,6 +1113,7 @@ function create(G) {
         const isYou = isYouId(driverId);
         const r = el("div", "res-row" + (isYou ? " you" : ""));
         const sw = el("span", "res-swatch");
+        sw.setAttribute("role", "img"); sw.setAttribute("aria-label", teamName(teamId));
         sw.style.background = G.cssCol(Teams.ink(dTeam) || [0.5, 0.5, 0.5]);
         r.append(el("span", "res-pos", String(pos)), sw,
           el("span", "res-name", c.season.driverCodes[driverId] || driverId),
@@ -1580,6 +1581,7 @@ function create(G) {
         const team = teamById(h.team);
         const r = el("div", "res-row" + (h.pos >= 1 && h.pos <= 3 ? " p" + h.pos : ""));
         const sw = el("span", "res-swatch");
+        sw.setAttribute("aria-hidden", "true");   // the row's name prints the team
         sw.style.background = G.cssCol(Teams.ink(team) || [0.5, 0.5, 0.5]);
         r.append(el("span", "res-pos", "P" + h.pos), sw,
           el("span", "res-name", h.year + " · " + teamName(h.team)),
