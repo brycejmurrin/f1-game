@@ -295,7 +295,7 @@ After `await __apex.race("monza")`, `#pausebtn` opens `#pausemenu`.
 | Control | ID | Result |
 |---|---|---|
 | Resume | `#pm-resume` | Return to the race |
-| Restart Race | `#pm-restart` | Restart the current race (with Confirm Quit ON, the first press arms: "TAP AGAIN"); disabled in an active friend race or armed friend qualifying |
+| Restart Race | `#pm-restart` | Restart the current race (with Confirm Quit ON, the first press arms: "TAP AGAIN"); disabled in an active friend race or armed friend qualifying; hidden once a championship round is over |
 | Settings… | `#pm-settings` | Open the same Settings index used from title |
 | Race tools (`#pm-quick-doors`) | `#pm-strategy`, `#pm-review`, `#pm-practice`, `#pm-photo`, `#pm-howto`, `#pm-checkpoint` (REWIND & RETRY) | Session Settings pages, Photo Studio, How to Play, checkpoint save/retry/rewind; RECOVER CAR (`#pm-recover`, built in `js/game.js`) and REPLAY (`#pm-replay`, `js/camera/replay-buf.js`) join the tray at runtime |
 | Standings | `#pm-standings` | Open championship standings; hidden outside a championship |
@@ -450,7 +450,7 @@ race beneath its opaque, media-query-controlled blocker (the comment on its
 | `#hud-restore` | race chrome | Restores a hidden HUD |
 | `#dlg-pause` | heading | Pause dialog label |
 | `#pm-resume` | pause action | Resume the current race |
-| `#pm-restart` | pause action | Restart the current race |
+| `#pm-restart` | pause action | Restart the current race; hidden once a championship round is over |
 | `#pm-settings` | pause action | Open the shared Settings sheet |
 | `#pm-howto` | pause action | Open How to Play |
 | `#pm-standings` | pause action | Championship-only standings |

@@ -707,7 +707,6 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
   overscroll-behavior-y: contain;
 }
 
-/* #8977 Learn index: last doors clear BACK. */
-#learn > .sheet:not([data-lesson]) > .sheet-body{padding-bottom:calc(var(--tap)*2 + var(--pad));scroll-padding-bottom:calc(var(--tap)*2 + var(--pad) + var(--safe-b));}
+/* #8977 Learn index: BACK has its own row, so the list ends on the ordinary sheet padding (#16682). */
 #learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot{position:sticky;bottom:0;z-index:2;padding-bottom:calc(var(--pad)*.22 + var(--safe-b));}
 }
