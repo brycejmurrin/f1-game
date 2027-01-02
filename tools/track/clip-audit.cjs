@@ -341,12 +341,9 @@ function attribute(id, r) {
 }
 
 // Every operand counts: a second circuit used to be dropped and the run passed on the first alone (#16719).
-const named = args.filter((a, i) => (a === "-" || !a.startsWith("-")) && !VALUE_FLAGS.includes(args[i - 1]));
-const extra = named.slice(args.includes("--all") ? 0 : 1);
-if (extra.length) {
-  console.error(`clip-audit: takes one <trackId> or --all; extra: ${extra.map((a) => JSON.stringify(a)).join(" ")}`);
-  process.exit(2);
-}
+const { operands, refuseExtra } = require("../lib/one-circuit.cjs");
+refuseExtra("clip-audit", args, { values: VALUE_FLAGS });
+const named = operands(args, VALUE_FLAGS);
 const ids = args.includes("--all")
   ? require("../lib/circuit-scope.cjs").scope(buildContext().Tracks.LIST.map((d) => d.id))   // APEX_CIRCUITS narrows --all
   : named.filter((a) => a !== "-" && isNaN(+a));

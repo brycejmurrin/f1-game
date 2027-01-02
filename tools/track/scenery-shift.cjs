@@ -15,6 +15,7 @@
 "use strict";
 
 const path = require("node:path");
+const { operands, refuseExtra } = require("../lib/one-circuit.cjs");
 
 const HELP = `scenery-shift — sceneryStartFrac / _sceneryShift and frac conversion (no browser)
 
@@ -48,9 +49,11 @@ function numFlag(argv, name) {
 
 function main(argv) {
   if (!argv.length || argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
+  const values = ["--racing", "--authored"];
+  refuseExtra("scenery-shift", argv, { values });
   const T = require(path.join(__dirname, "verify-track.cjs")).buildContext();
   const all = argv.includes("--all");
-  const id = all ? null : argv.find((a) => !a.startsWith("-") && !/^[0-9.]+$/.test(a));
+  const id = all ? null : operands(argv, values)[0];
   const defs = all ? T.LIST : T.LIST.filter((d) => d.id === id);
   if (!defs.length) throw new Error(`scenery-shift: unknown circuit ${id}`);
   const rows = [];

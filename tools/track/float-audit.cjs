@@ -386,6 +386,10 @@ if (args.includes("--help") || args.includes("-h")) {
   console.log("usage: node tools/track/float-audit.cjs <trackId>|--all [--json] [--all-clusters] [--top N]\n       node tools/track/float-audit.cjs <trackId> --why   (the emitting scenery source line per flagged cluster)\n  Exhaustive floating-scenery detector: builds the circuit in a VM and reports prop clusters above/under the ground.");
   process.exit(0);
 }
+// An unknown flag was ignored, and `--top=3` read as the default 6 (#16744).
+const FLAGS = ["--json", "--all", "--all-clusters", "--top", "--why", "--foliage", "--clip"];
+const unknown = args.filter((a) => a.startsWith("-") && !FLAGS.includes(a));
+if (unknown.length) { console.error(`float-audit: unknown flag(s) ${unknown.join(" ")}`); process.exit(2); }
 const asJson = args.includes("--json");
 // --json emits only from the default and --all reports; --foliage, --clip and
 // --why are text reports that used to ignore it and print text to a consumer
@@ -399,11 +403,7 @@ const topN = (() => {
 })();
 const target = targetFrom(args);
 // Every operand counts: a second circuit used to be dropped and the run passed on the first alone (#16736).
-const extra = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--top").slice(target === "--all" ? 0 : 1);
-if (extra.length) {
-  console.error(`float-audit: takes one <trackId> or --all; extra: ${extra.map((a) => JSON.stringify(a)).join(" ")}`);
-  process.exit(2);
-}
+require("../lib/one-circuit.cjs").refuseExtra("float-audit", args, { values: ["--top"] });
 // The --all roster through circuit-scope (APEX_CIRCUITS narrows it), refusing
 // a scope that matches nothing; a named id must be a circuit. Exit 2, no stack.
 const scopeLib = require("../lib/circuit-scope.cjs");

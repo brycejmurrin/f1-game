@@ -18,6 +18,7 @@
 "use strict";
 
 const path = require("node:path");
+const { operands, refuseExtra } = require("../lib/one-circuit.cjs");
 
 const HELP = `lap-grade — steepest grades and worst terrain-over-road on one circuit (Node VM)
 
@@ -83,7 +84,9 @@ function flagValue(argv, name, dflt) {
 
 async function main(argv) {
   if (!argv.length || argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
-  const id = argv.find((a) => !a.startsWith("-") && !/^-?[0-9.,-]+$/.test(a));
+  const values = ["--window", "--top", "--steps", "--lats"];
+  refuseExtra("lap-grade", argv, { values, all: false });
+  const id = operands(argv, values)[0];
   if (!id) throw new Error("lap-grade: name a circuit id (see --help)");
   const win = parseWindow(flagValue(argv, "window", null));
   const top = Math.max(1, +flagValue(argv, "top", 5) || 5);
