@@ -990,7 +990,11 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   **The plan adapts.** Each AI re-cuts it from the wear it measures
   (`PitLane.replan`, fuel-adjusted): a set that lasts runs longer, one going
   off stops sooner — only on a real surprise (a 2-3 lap move) and at most
-  every 4 laps. And each car gets ONE **rival call** a race, pulling a stop the
+  every 4 laps. The re-cut counts the laps the set has already done and the fuel
+  still aboard (`firstRan`, `tank`, #16674): priced as a fresh set with a short
+  life, a worn one looked cheap to keep and every re-cut put the stop later, to
+  about 89 % of a full-distance Monza. Rivals only: the player's reference plan
+  is priced as before. And each car gets ONE **rival call** a race, pulling a stop the
   plan already wants forward: **cover** when the car directly behind (≤ 2 s)
   boxes, **undercut** after a lap stuck within 1 s of a car that has not.
   Neither fires when the next set cannot reach its own stop, nor under a red

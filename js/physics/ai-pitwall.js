@@ -159,6 +159,8 @@ var AiPitWall = (function () {
     const owes = typeof SportingRegs === "undefined" || SportingRegs.compoundShort(log);
     const rel = wetRel || AiStrategy.stintPlan({ laps: lapsLeft, lifeLaps, pitLossLaps: plan.pitLossLaps || AiStrategy.STRAT.PIT_LOSS_FALLBACK, roll: ai && plan.roll != null ? plan.roll : 0.5,
                                     start: cls || undefined, firstLife, stops,
+                                    // A rival counts the laps already on the set, so the stop holds its lap (#16674).
+                                    firstRan: ai && cls ? nominal / loadK * spent : undefined, tank: ai ? lapsLeft / Math.max(1, world.laps) : undefined,
                                     twoCompound: world.compoundRule ? world.compoundRule(world.laps) && owes : false, used });
     if (!rel) return false;
     // OVERDUE (#16068): the player is on or past the box lap, on the set the stop was for. A re-cut can never stop

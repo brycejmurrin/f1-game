@@ -5,6 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
@@ -12,16 +13,16 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-function load() {
+function load(extra = []) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
                    "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/race/race-control.js",
-                   "js/race/rain-cells.js", "js/race/weather-arc.js", "js/physics/ai-pitwall.js"]) {
+                   "js/race/rain-cells.js", "js/race/weather-arc.js", "js/physics/ai-pitwall.js", ...extra]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel })", ctx);
+  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel, A: AiStrategy })", ctx);
 }
 
 const M = load(), W = M.W;
@@ -572,4 +573,59 @@ test("#16674: caution laps do not lower the learned racing wear rate", () => {
   const mixed = learn(rate * racingLaps + rate * cautionWear * cautionLaps, cautionLaps);
   assert.notEqual(racing, 1, "the racing set updates loadK");
   assert.ok(Math.abs(mixed - racing) < 1e-12, `caution laps changed loadK: ${mixed} vs racing ${racing}`);
+});
+
+// #16674 m2: a whole race of once-a-lap re-cuts, on sets that wear at `rate` x the plan's own figure. The tyre model's
+// own lives and the two-compound rule, no game VM.
+const R = load(["js/race/sporting-regs.js"]), CODE = { soft: "S", medium: "M", hard: "H" };
+function driveRace(persona, { laps, severity, rate, roll, loss }) {
+  const m = R.Tyre.create({ lapsTarget: laps, track: { def: { tyreSeverity: severity } } });
+  m.setLevel("real");
+  const life = (cls) => R.Tyre.AI_CLASS[cls].life, set = (cls) => ({ tread: 0, code: CODE[cls], life: life(cls) });
+  const plan = R.A.stintPlan({ laps, lifeLaps: (cls) => m.planLaps(life(cls), laps), pitLossLaps: loss, roll, twoCompound: laps >= 8 });
+  Object.assign(plan, { pitLossLaps: loss, pin: null, roll });
+  const c = { lap: 1, pitStops: 0, pitArmed: false, pitState: "none", tyre: set(plan.seq[0]), tyreLog: [{ code: CODE[plan.seq[0]], lap0: 1 }], pitPlan: plan };
+  let wear = 0, on = 0;
+  const grid = plan.lapsAt.slice(), made = [], trail = [];
+  const w = { persona, laps, wantTread: 0, track: { total: 5000 }, compoundRule: (n) => n >= 8,
+    tyres: { planLaps: m.planLaps, spent: () => wear, lapsOn: () => on, cautionLaps: () => 0 } };
+  for (let lap = 1; lap <= laps; lap++) {
+    c.lap = lap;
+    if (lap > 1) R.W.replan(c, w);
+    trail.push(`${plan.seq}@${plan.lapsAt}`);
+    wear += rate * (1 + R.A.STRAT.FUEL_WEAR * (1 - (lap - 0.5) / laps)) / m.planLaps(c.tyre.life, laps);
+    on++;
+    if (plan.lapsAt[c.pitStops] != null && plan.lapsAt[c.pitStops] <= lap && lap < laps) {
+      made.push(lap); c.pitStops++;
+      c.tyre = set(plan.seq[c.pitStops]); c.tyreLog.push({ code: c.tyre.code, lap0: lap });
+      wear = 0; on = 0;
+    }
+  }
+  return { grid, made, trail, end: wear };
+}
+const ROLLS = [0.1, 0.3, 0.5, 0.7, 0.9];
+
+test("#16674: a rival on a set that lasts well does not put its first stop off to the last laps", () => {
+  for (const [laps, severity] of [[53, 1], [52, 1.3]]) for (const rate of [0.5, 0.65, 0.8]) for (const roll of ROLLS) {
+    const r = driveRace("ai", { laps, severity, rate, roll, loss: 0.25 }), at = `${laps} laps, wear x${rate}, roll ${roll}: grid ${r.grid}, made ${r.made}`;
+    assert.ok(r.made.length >= 1 && r.made.length <= r.grid.length, `no stop is added: ${at}`);
+    assert.ok(r.made[0] < laps * 0.75, at);
+    assert.ok(r.end < 1, `${at}, wear at the flag ${r.end.toFixed(2)}`);
+  }
+});
+
+test("#16674: a rival's set wearing as planned keeps the grid plan to the flag", () => {
+  for (const [laps, severity] of [[53, 1], [52, 1.3], [25, 1], [10, 1]]) for (const roll of ROLLS) {
+    const r = driveRace("ai", { laps, severity, rate: 1, roll, loss: 0.25 });
+    assert.equal(r.made.join(), r.grid.join(), `${laps} laps, severity ${severity}, roll ${roll}`);
+  }
+});
+
+test("#16674: the player's strategy panel re-cuts exactly as before", () => {
+  // Recorded on ccfec430, before the rivals' price: every plan the panel showed, lap by lap, over 75 races.
+  const all = [];
+  for (const [laps, severity] of [[53, 1], [52, 1.3], [25, 1], [10, 1], [10, 2]]) for (const rate of [0.5, 0.8, 1.2])
+    for (const roll of ROLLS) all.push(driveRace("player", { laps, severity, rate, roll, loss: 0.25 }).trail);
+  assert.ok(all.some((t) => new Set(t).size > 1), "anti-vacuity: the panel's plan does move");
+  assert.equal(createHash("sha256").update(JSON.stringify(all)).digest("hex").slice(0, 16), "54c6857ebb0fc7cc");
 });
