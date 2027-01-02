@@ -15,9 +15,11 @@
 //   = push failed <branch> network: <first error line> after 5 attempts
 // A network error (DNS, reset, RPC failed, unexpected disconnect, 5xx, timeout) retries after 2, 4, 8, 16 s
 // (AGENTS.md §Git Operations / the session's push guidance). The deploy branch, a detached HEAD and any branch
-// outside claude/ cursor/ codex/ are refused before any push. It never watches CI: after `= push ok`, watch the PR
+// outside claude/ cursor/ codex/ are refused before any push. So is a car of an open merge train (#16660 m2: a push to
+// #16240 closed train #16284 after 34 minutes), by sync-pr's own trainCheck with its message and exit code; an
+// unreadable open-pulls list refuses too. There is no override here. It never watches CI: after `= push ok`, watch the PR
 // (skill steward §Push). Exit: 0 pushed (or --dry-run), 1 refused / usage, 2 push failed, 3 network retries spent,
-// 4 pushed but the --open PR step failed.
+// 4 pushed but the --open PR step failed, 7 the branch is aboard an open train (3 also: the train list is unreadable).
 //
 // --open (#13989 m1, #13151 B1-R6: `git push` then `open-pr | tail` was retyped in 51/51 sessions; --issue <n> implies
 // it): after `= push ok`, the branch's draft PR in the same call. No open PR → open-pr.mjs with the forwarded
@@ -144,17 +146,31 @@ function git(args) {
   return { status: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
-export async function main(argv) {
+/** sync-pr's trainCheck → { code, line } | null. Loaded only for a real push: its import graph is the merge gate's. A
+ *  check that cannot run (no node_modules, a throwing read) refuses like an unreadable list. */
+async function aboardRefusal(branch, request) {
+  try { return (await import("./sync-pr.mjs")).trainCheck(branch, { request }); }
+  catch (e) { return { code: 3, line: `REFUSED: the open-train check could not run: ${String(e?.message || e).split("\n")[0]} (exit 3)` }; }
+}
+
+/** `run` (git) and `request` (the open-pulls read) are injectable for tests. */
+export async function main(argv, { run = git, request = null } = {}) {
   const opts = parseArgs(argv);
   if (opts.help) { console.log('usage: node tools/ci/push.mjs [--tail <n>] [--dry-run] [--open [--issue <n>] [--title "…"] [--goal "…"] [--plan "a;b"]]'); return 0; }
   if (opts.error) { console.error(`= push refused: ${opts.error}`); return 1; }
-  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]).output.trim();
+  const branch = run(["rev-parse", "--abbrev-ref", "HEAD"]).output.trim();
   const why = branchRefusal(branch);
   if (why) { console.error(`= push refused: ${why}`); return 1; }
-  const sha = () => git(["rev-parse", "--short=7", "HEAD"]).output.trim();
+  const sha = () => run(["rev-parse", "--short=7", "HEAD"]).output.trim();
   if (opts.dryRun) { console.log(`= push dry-run ${branch} ${sha()}: would run git push -u origin ${branch}${opts.open ? ", then open or refresh its draft PR" : ""}`); return 0; }
+  const aboard = await aboardRefusal(branch, request);
+  if (aboard) {
+    console.error(aboard.line);
+    console.error(`= push refused: ${branch} was not pushed (push.mjs takes no --override-train)`);
+    return aboard.code;
+  }
   const { code, lines } = await pushWithRetry({
-    branch, tail: opts.open ? 0 : opts.tail, run: git, sha,
+    branch, tail: opts.open ? 0 : opts.tail, run, sha,
     sleep: (s) => new Promise((r) => setTimeout(r, s * 1000)),
   });
   for (const l of lines) console.log(l);
