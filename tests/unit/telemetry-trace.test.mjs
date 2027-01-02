@@ -576,6 +576,35 @@ test("compare gaps stay at the reference finish while a slower lap keeps playing
   assert.equal(view.g.board[2].dl.textContent, "—");
 });
 
+test("compare speed and gear gauges use theme text and a lane underline, not tinted values", () => {
+  const { document } = makeDom();
+  const el = (tag, className = "", textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
+  const laneRgb = ([r, g, b]) => "rgb(" + [r, g, b].map((v) => Math.round(v * 255)).join(",") + ")";
+  const player = vm.runInContext("DataTelemetryPlayer", ctx).create({
+    el, cssColor: laneRgb,
+  }, { paintFrame() {} });
+  const view = {
+    compare: { d: { code: "CMP" } }, primary: { d: { code: "PRI" } },
+    colP: [1, 0, 0], colC: [0, 0, 1], hasDrs: false,
+  };
+  const card = player.buildGauges(view);
+  const laneLine = readFileSync("css/data.css", "utf8").split("\n").find((line) => line.startsWith(".dh-gvalrow .dh-gval"));
+  assert.ok(laneLine && laneLine.includes("var(--text)") && laneLine.includes("--lane-color"));
+  const compareGaugeCss = readFileSync("css/data.css", "utf8").split("\n").find((line) => line.includes(".dh-gvalrow .dh-gval2"));
+  assert.ok(compareGaugeCss && compareGaugeCss.includes("font-size") && !compareGaugeCss.includes("opacity: 0.85"));
+  for (const cellClass of ["dh-gspeed", "dh-ggear"]) {
+    const row = card.querySelector("." + cellClass).querySelector(".dh-gvalrow");
+    const colors = [...row.querySelectorAll(".dh-gval")].map((span) => ({
+      lane: span.style.getPropertyValue("--lane-color"),
+      tinted: "color" in span.style._decls,
+    }));
+    assert.deepEqual(colors, [
+      { lane: laneRgb(view.colP), tinted: false },
+      { lane: laneRgb(view.colC), tinted: false },
+    ], cellClass);
+  }
+});
+
 function sixLaneView() {
   const laps = Array.from({ length: 6 }, (_, i) => {
     const car = [
