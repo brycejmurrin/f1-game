@@ -43,6 +43,7 @@ const sessionEntrySource = fs.readFileSync(path.join(ROOT, "js/race/session-entr
 // GameModes (#9562): the title doors' flow/session writer, eager beside SessionEntry.
 const ensureGameModes = (ctx) => { if (vm.runInContext("typeof GameModes", ctx) === "undefined") vm.runInContext(sessionEntrySource, ctx, { filename: absSrc("js/race/session-entry.js") }); };
 function titleConsume(ctx) {
+  ctx.UiExperience = { leavePracticePick() {} };
   ctx.titleTransition = 0;   // standalone consumption has no queued title navigation
   // consumeGhostHash stages through the real DeepLink.stageChallenge (#6884 A3).
   if (vm.runInContext("typeof DeepLink", ctx) === "undefined") vm.runInContext(deepLinkSource, ctx, { filename: absSrc("js/ui/deep-link.js") });
@@ -548,6 +549,7 @@ async function queuedTitleLinkHarness() {
   };
   h.ctx.window = { addEventListener() {} };
   h.ctx.DeepLink = { create() {} };
+  h.ctx.UiExperience = { leavePracticePick() {} };
   h.ctx.deps = { vt: (fn) => transitions.push(() => h.ctx.vt(fn)),
     restoreFreePlaySelection() {}, careerUi: {}, refreshTitle() {}, ensureNet() {} };
   ensureGameModes(h.ctx);
