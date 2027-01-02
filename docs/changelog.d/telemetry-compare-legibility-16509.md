@@ -1,0 +1,1 @@
+Fixed: in TELEMETRY compare mode, speed and gear numbers use readable theme text with a team-colour underline instead of tinted, dimmed values (#16509).

@@ -154,6 +154,8 @@
 // its intake cap reads the live open `batch` count (0 at 30+, D-059: it parks drafts and files none, unless
 // --admit-override quotes Bryce and names "up to N batches", which also caps it: capToOverride),
 // and a live planner session on the same slug refuses it (`dup --task`, from --sessions).
+// `render` and `launch` also warn when the spec's OWNED files are in an open draft PR's diff or on a claimed batch's
+// OWNED line (#16727 m2, sharedWarning): one line, never a refusal; `--no-dup` skips it with the duplicate check.
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
@@ -166,14 +168,14 @@ import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHoldRead, BOARD } from "./prepush-live-run.mjs";
-import { sessionRows } from "./orch-launch.mjs";
+import { pathsFromOwnedLine, sessionRows } from "./orch-launch.mjs";
 import { sessionOwner } from "./lib/write-guard.mjs";
-import { closingIssues, getAll } from "./lib/gh-rows.mjs";
+import { closingIssues, getAll, linkedIssues } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel, readerAccount } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, reapStop, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed, isArchived, STALE_BLOCK_HOURS, blockAgeHours } from "./lib/roles.mjs";
-import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
+import { filePaths, isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
@@ -182,7 +184,7 @@ import { dependsOnIn } from "./ready-sweep.mjs";
 import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
-import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, intakeStamp, OPEN_BATCH_SEARCH, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, intakeStamp, OPEN_BATCH_SEARCH, openBatchCount as countOpenBatches, ownedLine, ownsPath, withoutNotOwned } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | launch --spec <spec.json> --admit <n> [render's flags] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--sessions <file>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -2183,6 +2185,50 @@ export function withRenderFlags(spec, argv) {
   return { spec: out };
 }
 
+/** A PR's own fragments: every PR adds one, so a shared directory is no conflict. */
+const FRAGMENT_DIR_RE = /^(?:docs\/changelog\.d|tests\/data\/ratchets\.d)(?:\/|$)/;
+/** #16727 m2: the paths two OWNED lists (files, `dir/` or globs) have in common, the narrower spelling of each, without
+ *  the fragment directories. Pure given `isDir`. */
+export function sharedPaths(a = [], b = [], isDir) {
+  const norm = (xs) => xs.map(bare).map((p) => (!/[*?\[]|\/$/.test(p) && isDirEntry(p, isDir) ? `${p}/` : p)).filter((p) => !FRAGMENT_DIR_RE.test(p));
+  const mine = norm(a), out = new Set();
+  for (const q of norm(b)) for (const p of mine) if (ownsPath([p], q)) out.add(q); else if (ownsPath([q], p)) out.add(p);
+  return [...out].sort();
+}
+/** The live prefetch of sharedWarning's first files pages: one parallel round; null when it cannot run. */
+const filesPrefetch = (paths) => {
+  const got = batchGet(paths.map(urlFor));
+  return got && new Map(paths.filter((p) => got.has(urlFor(p))).map((p) => [p, got.get(urlFor(p))]));
+};
+/** #16727 m2: the one warning line that names the spec's OWNED files also in an open draft PR's diff or on a claimed
+ *  open batch's OWNED line, and every read that failed ("unread"); null when nothing is shared and all was read. The
+ *  spec's own issue or PR, and the issues that PR links, are left out. It judges `spec.owned` as written, before
+ *  renderBrief adds tests and docs. Advisory: a failed read is named in the line, never thrown. */
+export function sharedWarning(spec, { listOpen, api, prefetch = api === ghApi ? filesPrefetch : null } = {}) {
+  const owned = (Array.isArray(spec?.owned) ? spec.owned : []).filter((p) => !FRAGMENT_DIR_RE.test(bare(p)));
+  if (!owned.length) return null;
+  const self = Number(spec.number), own = new Set([self]), hits = [], unread = [];
+  const pick = (j) => { if (!Array.isArray(j)) throw new Error("no list"); return j; };
+  const attempt = (what, fn) => { try { return fn(); } catch (e) { unread.push([what, e?.message || e]); return []; } };
+  const hit = (who, paths) => { const both = sharedPaths(owned, paths); if (both.length) hits.push([who, both.join(", ")]); };
+  const drafts = attempt("open PRs", () => {
+    const l = listOpen();
+    if (l?.error || !Array.isArray(l?.json)) throw new Error(l?.error || "no list");
+    if (spec.kind !== "ISSUE") l.json.filter((p) => p.number === self).forEach((p) => linkedIssues(p.body).forEach((n) => own.add(n)));
+    return l.json.filter((p) => p.draft && p.number !== self);
+  });
+  let pre = null;
+  if (prefetch && drafts.length) { try { pre = prefetch(drafts.map((p) => `pulls/${p.number}/files?per_page=100&page=1`)); } catch { /* read one by one */ } }
+  for (const p of drafts) hit(`PR #${p.number}`, attempt(`PR #${p.number} files`, () => filePaths(getAll((x) => pre?.get(x) || api(x), `pulls/${p.number}/files`, { pick }))));
+  const batches = attempt("claimed batches", () => getAll(api, "issues?labels=batch,claimed&state=open", { pick }));
+  for (const b of batches) if (!b.pull_request && !own.has(b.number)) hit(`issue #${b.number}`, pathsFromOwnedLine(withoutNotOwned(ownedLine(b.body) || "")));
+  if (!hits.length && !unread.length) return null;
+  // Names first, detail after: orch-launch prep keeps only the first 200 characters of a warning.
+  const names = (xs) => xs.map(([who]) => who).join(", ");
+  const head = [unread.length && `unread ${names(unread)}`, hits.length && `also in ${names(hits)}`].filter(Boolean).join("; ");
+  return `warning: shared OWNED files: ${head} — ${[...hits, ...unread].map(([who, what]) => `${who} (${what})`).join("; ")}`.replace(/\s*\n\s*/g, " ");
+}
+
 /** `render`'s checks and print on a parsed spec: shape, problems, attended, quota, admit, dup, hold, live tip. The
  *  rendered brief goes to `emit`; refusals go to `log`. Returns the exit code. */
 function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: send }) {
@@ -2250,6 +2296,9 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged"), member: specMember(spec) });
       if (code) return code;
+      let shared;
+      try { shared = sharedWarning(spec, { listOpen, api }); } catch (e) { shared = `warning: shared OWNED files: unread (${e?.message || e})`; }
+      if (shared) log(shared);
     }
     if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {
       let sessions;

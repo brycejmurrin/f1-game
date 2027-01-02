@@ -903,9 +903,9 @@ body[data-width] .dh-telem-main .dh-transport .dh-tplay { min-width: max(var(--c
 .dh-gfill { height: 100%; width: 100%; border-radius: var(--r-sm); transform: scaleX(0); transform-origin: left center; }
 .dh-gdrs-pill { font-size: var(--fs-4); font-weight: 800; letter-spacing: var(--ls-3); color: var(--dim); line-height: 1; margin-top: calc(var(--gap) / 6); display: inline-block; margin-right: calc(var(--gap) * 2 / 3); }
 .dh-gdrs-pill.dh-on { color: #00e0c0; text-shadow: 0 0 8px rgba(0, 224, 192, 0.6); }
-/* compare-mode dual gauges: primary value/bar first, compare second */
+/* compare-mode dual gauges: theme-token values; lane colour on underline (#16509) */
 .dh-gvalrow { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.dh-gval2 { font-size: 0.8em; opacity: 0.85; }
+.dh-gvalrow .dh-gval { color: var(--text); box-shadow: inset 0 -3px 0 0 var(--lane-color, transparent); } .dh-gvalrow .dh-gval2 { font-size: 0.8em; }
 .dh-gbar2 { height: 5px; margin-top: calc(var(--gap) * 0.25); }
 .dh-gfill2 { opacity: 0.6; }
 .dh-gdrs-pill.dh-gdrs2 { font-size: var(--fs-2); opacity: 0.85; }

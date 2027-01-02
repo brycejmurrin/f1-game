@@ -5,7 +5,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned, ownedTests,
-  carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE, handoverList, HANDOVER_FILE, GUARD_LINE } from "../../tools/ci/brief.mjs";
+  carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE, handoverList, HANDOVER_FILE, GUARD_LINE, sharedPaths } from "../../tools/ci/brief.mjs";
+import { parseLaunch } from "../../tools/ci/orch-launch.mjs";
 import { parseSentinelBlock } from "../../tools/ci/pr-line.mjs";
 
 const SPEC = {
@@ -186,4 +187,70 @@ test("C-R6 (D-084): an editing worker brief carries the GUARD PATHS route; a rea
   assert.ok(lines(renderBrief(SPEC)).includes(GUARD_LINE));
   const survey = renderBrief({ ...SPEC, kind: "TASK", number: undefined, slug: "hunt-x", owned: [], readOnly: true, role: "hunter" });
   assert.ok(!lines(survey).includes(GUARD_LINE));
+});
+
+// #16727 m2: #16706 and #16707 were launched 13 s apart, shared five files, and neither launch said so.
+const CI = "tools/ci/", D = "docs/", CL = "docs/changelog.d/", A = `${CI}a.mjs`, B = `${CI}b.mjs`;
+const launchWith = ({ owned = [A, B], kind = "ISSUE", number = 9001, pulls = [], files = {}, batches = [], flags = [] } = {}) => {
+  const out = [];
+  const api = (p) => {
+    const f = /^pulls\/(\d+)\/files\?/.exec(p);
+    if (f) return files[f[1]] instanceof Error ? { error: files[f[1]].message } : { json: (files[f[1]] || []).map((filename) => ({ filename })) };
+    if (p.startsWith("issues?labels=batch,claimed&state=open")) return batches instanceof Error ? { error: batches.message } : { json: batches };
+    if (p.startsWith("issues/9001/comments") || p.startsWith("pulls?state=closed")) return { json: [] };
+    return p === "issues/9001" ? { json: { number: 9001, labels: [], created_at: "2026-12-08T00:00:00Z" } } : { error: `unexpected ${p}` };
+  };
+  const rc = main(["render", "--spec", "s.json", "--no-hold", "--no-tip", "--no-wait", "--no-state", ...flags], {
+    log: (x) => out.push(x), read: () => JSON.stringify({ ...SPEC, kind, number, owned, new: owned, ask: "fix it", askAt: "2026-12-08 01:00Z" }),
+    listOpen: () => (pulls instanceof Error ? { error: pulls.message } : { json: pulls }), api, now: () => Date.parse("2026-12-09T00:00:00Z"), env: {} });
+  return { rc, shared: out.filter((l) => /shared/.test(l) && l.startsWith("warning: ")), text: out.join("\n") };
+};
+const draft = (number, o = {}) => ({ number, draft: true, body: "", ...o });
+
+test("#16727 m2: render warns once, naming the shared paths and the draft PR or claimed batch, and still launches", () => {
+  const r = launchWith({
+    pulls: [draft(16706), draft(16708), { number: 16709, draft: false, body: "" }],
+    files: { 16706: [A, `${D}x.md`], 16708: [`${D}y.md`], 16709: [A] },
+    batches: [{ number: 16707, body: `Files (OWNED): \`${B}\`, \`${D}z.md\`.` }, { number: 9001, body: `Files (OWNED): \`${A}\`.` }],
+  });
+  assert.equal(r.rc, 0, r.text);
+  assert.deepEqual(r.shared, [`warning: shared OWNED files: also in PR #16706, issue #16707 — PR #16706 (${A}); issue #16707 (${B})`]);
+  assert.equal(splitLaunch(r.text).launch.startsWith("LAUNCH:"), true, "the brief still prints");
+  assert.deepEqual(launchWith({ pulls: [draft(16706)], files: { 16706: [A] }, flags: ["--no-dup"] }).shared, [], "--no-dup skips it");
+});
+
+test("#16727 m2: only fragment directories in common, or nothing, prints no warning", () => {
+  const frag = [`${RD}claude--x.json`, `${CL}x.md`];
+  const r = launchWith({ owned: [A, RD, CL], pulls: [draft(16706)], files: { 16706: [...frag, B] }, batches: [{ number: 16707, body: `Files (OWNED): \`${RD}\` (own fragment), \`docs/changelog.d/\`.` }] });
+  assert.equal(r.rc, 0, r.text);
+  assert.deepEqual(r.shared, []);
+  assert.deepEqual(launchWith({ owned: [RD], pulls: new Error("HTTP 502"), flags: [] }).shared, [], "nothing to compare, nothing read");
+});
+
+test("#16727 m2: a failed read says unread, keeps what was found, and never refuses the launch", () => {
+  const r = launchWith({ pulls: [draft(16706), draft(16708)], files: { 16706: [A], 16708: new Error("HTTP 502") }, batches: new Error("HTTP 403") });
+  assert.equal(r.rc, 0, r.text);
+  const claims = "claimed batches (issues?labels=batch,claimed&state=open&per_page=100&page=1: HTTP 403)";
+  assert.deepEqual(r.shared, [`warning: shared OWNED files: unread PR #16708 files, claimed batches; also in PR #16706 — PR #16706 (${A}); PR #16708 files (pulls/16708/files?per_page=100&page=1: HTTP 502); ${claims}`]);
+  const many = Array.from({ length: 9 }, (_, i) => `${CI}a-long-enough-file-name-${i}.mjs`);
+  const long = launchWith({ owned: many, pulls: [draft(16706), draft(16708)], files: { 16706: many, 16708: many }, batches: new Error("HTTP 403") });
+  const kept = parseLaunch(long.text).notes.find((n) => n.text.startsWith("shared OWNED files")).text;
+  assert.equal(kept.split(" — ")[0], "shared OWNED files: unread claimed batches; also in PR #16706, PR #16708", "orch-launch prep's 200-character cut keeps every name");
+  const none = launchWith({ batches: new Error("HTTP 403") });
+  assert.equal(none.rc, 0, none.text);
+  assert.deepEqual(none.shared, [`warning: shared OWNED files: unread claimed batches — ${claims}`]);
+});
+
+test("#16727 m2: a CONTINUE PR never warns about its own PR or the issue that PR closes", () => {
+  const r = launchWith({ kind: "CONTINUE PR", number: 16706, pulls: [draft(16706, { body: "Closes #16707" })], files: { 16706: [A] }, batches: [{ number: 16707, body: `Files (OWNED): \`${A}\`.` }] });
+  assert.equal(r.rc, 0, r.text);
+  assert.deepEqual(r.shared, []);
+});
+
+test("#16727 m2: sharedPaths matches a directory or glob against a file either way, and prints the narrower path", () => {
+  const isDir = (p) => p === "tools/ci";
+  assert.deepEqual(sharedPaths(["tools/ci/"], [A, `${D}x.md`], isDir), [A]);
+  assert.deepEqual(sharedPaths([`./${A}`], ["tools/ci"], isDir), [A]);
+  assert.deepEqual(sharedPaths(["tools/ci/*.mjs"], [B, A, A], isDir), [A, B]);
+  assert.deepEqual(sharedPaths([A], [B], isDir), []);
 });

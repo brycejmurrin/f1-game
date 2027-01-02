@@ -20,7 +20,8 @@ The SKILL.md verbs, as Claude Code tools:
   watching** = `unsubscribe_pr_activity`, before `ship-pr --apply --unsubscribed` (steward §Land 2) and on any wake
   after `land` (§Land 4).
 - **The timed backstop** = one `send_later` of ≤ 50 min per push or awaited dispatch run, re-armed only after a state
-  change; `delete_trigger` it at `land`.
+  change; `delete_trigger` it at `land`. When a wake finds the head's CI still running, move that same `send_later`
+  (`update_trigger` `run_once_at`) to about 22 min after the push: the real end may send no wake (#16727 m3).
 - **Report to the orchestrator** = `send_message` to the id `node tools/ci/brief.mjs send orchestrator "<msg>"`
   prints ([`vendors.md`](vendors.md) §Claude cloud session).
 
