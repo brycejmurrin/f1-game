@@ -195,14 +195,11 @@ test("after a safety car no rival is in attack mode before its own line, and the
 // ── #16723 m2: NO PASSING on the flag chip until the player's own line ────────────────────────────────────────────────
 // Once the safety car is in, a pass before the line still costs a penalty (#16707), and the only sign of it was a 4 s
 // banner. Here with its AI twin above: the real flag machine, the real HUD tick, the shell's own #hud-flag.
-let flag = null, said = [];
+let flag = null;
 const playerHeld = () => g.ctx.RaceControl.lineHeld(g.G.player);
 function hud() {
-  const live = g.sandbox.document.getElementById("announce-live");
   flag = g.sandbox.document.getElementById("hud-flag");
-  live.textContent = "";
-  g.G.refreshHud(true); g.flushTimers();
-  if (live.textContent) said.push(live.textContent);
+  g.G.refreshHud(true);
   return flag.hidden ? null : flag.textContent;
 }
 // A race in which the safety car has just come in and nobody has reached the line yet.
@@ -236,11 +233,16 @@ test("the chip reads NO PASSING in the safety car's colour until the player's ow
 });
 
 test("a screen reader does not hear the mark", async () => {
-  await safetyCarIn();
-  said = [];
-  for (let i = 0; i < 5; i++) { g.step(6); hud(); }
-  assert.equal(flag.textContent, "NO PASSING");
-  assert.deepEqual(said.filter((s) => /NO PASSING|SAFETY CAR/.test(s)), [], "no second flag change is spoken");
+  // What the HUD sends to the one live region at flag priority: the radio banners queue there too, at their own.
+  const LR = g.ctx.LiveRegion, said = [];
+  g.ctx.LiveRegion = { ...LR, say: (text, kind) => { if (kind === "flag") said.push(text); return LR.say(text, kind); } };
+  try {
+    await safetyCarIn();
+    assert.deepEqual(said, ["RACE CONTROL: SAFETY CAR"], "the real flag is heard, once: the recorder works");
+    for (let i = 0; i < 5; i++) { g.step(6); assert.equal(hud(), "NO PASSING"); }
+    crossLine(); hud();
+    assert.equal(said.length, 1, "the mark coming and going is no flag change");
+  } finally { g.ctx.LiveRegion = LR; }
   assert.equal(flag.getAttribute("role"), null, "the chip is no live region");
 });
 
@@ -267,9 +269,29 @@ test("a give-back window, a new flag and a blue flag keep priority over the mark
   assert.equal(flag.dataset.flag, undefined);
 });
 
-test("a player who is out has nothing to hold", async () => {
+test("no mark where no pass is judged: a player who is out, practice, a replayed car", async () => {
   await safetyCarIn();
+  const G = g.G, RR = G.realRace, owns = RR.owns;
   assert.equal(hud(), "NO PASSING");
-  g.G.player.retired = true;
-  assert.equal(hud(), null);
+  G.practice = true;
+  assert.equal(hud(), null, "practice");
+  G.practice = false;
+  assert.equal(hud(), "NO PASSING");
+  RR.owns = (c) => c === G.player;
+  try { assert.equal(hud(), null, "WATCH drives the car"); } finally { RR.owns = owns; }
+  assert.equal(hud(), "NO PASSING");
+  G.player.retired = true;
+  assert.equal(hud(), null, "retired");
+});
+
+test("with the colour-blind cues on, the mark carries the safety car's cue", async () => {
+  await safetyCarIn();
+  const A11y = g.ctx.A11yOpts;
+  g.ctx.A11yOpts = { ...A11y, cuesOn: () => true };
+  try {
+    hud();
+    assert.equal(flag.dataset.flagCue, "sc");
+    crossLine(); hud();
+    assert.equal(flag.dataset.flagCue, undefined);
+  } finally { g.ctx.A11yOpts = A11y; }
 });

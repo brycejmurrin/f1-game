@@ -713,8 +713,8 @@ function speakHud(player, cars, timeTrial) {
       sayFlag(null, "BLUE FLAG, LET " + (blueCar.code || "THE LEADER") + " THROUGH");
     }
   } else { _blueSaid = null; _blueLaps = 0; }   // re-raised: speak again (#13111)
-  // NO PASSING until the player's own line once the safety car is in: the chip's lasting mark, never spoken (the banner was).
-  const held = !caution && !blueCar && !timeTrial && G.state === "race" && !RaceControl.isOut(player) && RaceControl.lineHeld(player);
+  // NO PASSING until the player's own line once the safety car is in: the chip's lasting mark, never spoken (the banner was). Only where the pass watch runs.
+  const held = !caution && !blueCar && G.state === "race" && sessionOf(timeTrial) === "race" && !RaceControl.isOut(player) && RaceControl.lineHeld(player) && !G.realRace?.owns(player);
   return { cn, caution, blueCar, held, txt };
 }
 
