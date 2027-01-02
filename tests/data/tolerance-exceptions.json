@@ -144,6 +144,8 @@
       "line": "assert.ok(driveUntil(r, () => p.prog > 25, 30), \"a short run inside the first 10 m after a rewind\");",
       "to": 25,
       "reason": "#16220 U5: not a tolerance but the point where the drive stops before RETRY. At 30 m the car had gone over 10 m, so the old prog-drop check alone reset the ledger and the test passed without #16282's raceT fix. At 25 m the test fails with that fix taken out (measured on PR #16549), so the smaller value is the stricter test. The stop was set by the orchestrator in the unit"
-    }
+    },
+    {"file": "tests/unit/red-flag-pit-vm.test.mjs", "line": "assert.equal(p.tyreWear, wearBefore);", "removed": true, "reason": "#16706: a red flag now fits a free set (FIA 2026 SR B5.14.4(a) vii), so wear does not survive it; the test asserts wear 0 on every car instead"},
+    {"file": "tests/unit/red-flag-pit-vm.test.mjs", "line": "assert.equal(G.tyres.lapsOn(p), age, \"first crossing is only metres driven\");", "removed": true, "reason": "#16706: the free set starts at age 0, and the same check now compares with 0"}
   ]
 }
