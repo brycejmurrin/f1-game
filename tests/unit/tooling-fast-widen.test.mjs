@@ -11,7 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
-  selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
+  selectToolingFastChanged, gateVmMatches, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
+import { scopeFiles } from "../../tools/check/car-field-writes.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
@@ -527,4 +528,32 @@ test("#15890: an off-floor reader is run, named as not run, or (too slow) left t
   const wide = pick([slow]);
   assert.equal(wide.reason, "tests-data-unpinned", "over the 60 s cap");
   assert.equal(wide.widened, `${d} is read only by festive-lights.test.mjs (~162 s, off the floor, NOT RUN here)`);
+});
+
+test("#16660: the quick gate-only VM suites a change reaches run by default; car-fields-vm stays behind --with-vm", () => {
+  const writes = U + "car-field-writes.test.mjs", life = U + "car-fields-lifetimes-vm.test.mjs", quali = U + "quali-handoff-vm.test.mjs";
+  const slow = U + "car-fields-vm.test.mjs", js = "js/", game = js + "game" + ".js";
+  const quickSet = new Set([writes, life, quali]);
+  const quickOf = (f) => {
+    const sel = selectToolingFastChanged([f]);
+    assert.deepEqual(sel.vm.filter((t) => quickSet.has(t) || sel.files.includes(t)), [], `${f}: a suite that runs is not listed as left out`);
+    assert.equal(new Set(sel.files).size, sel.files.length, `${f}: no file twice`);
+    assert.deepEqual(sel.files.filter((t) => t === slow), [], f);
+    return { quick: sel.files.filter((t) => quickSet.has(t)).sort(), slow: sel.vm.includes(slow) };
+  };
+  for (const [f, quick, slowListed] of [
+    [game, [writes, life, quali], true],
+    [js + "race/car-fields.js", [writes, life], true],
+    [js + "race/quali-net.js", [writes, quali], false],
+    [js + "race/race-control.js", [writes], false],
+    [js + "net/netplay.js", [quali], false],
+    [js + "net/lobby.js", [quali], false],
+    [js + "net/quali-wire.js", [quali], false],
+    [js + "ui/share-code.js", [], false],
+    ["css/hud.css", [], false],
+  ]) assert.deepEqual(quickOf(f), { quick, slow: slowListed }, f);
+  // The pattern is the scan's own scope, so a new js/race/ or js/physics/ file reaches the scan that reads it.
+  assert.deepEqual(scopeFiles().filter((f) => !gateVmMatches([f]).includes(writes)), []);
+  // A caller with its own floor still gets no game suite it did not name.
+  assert.deepEqual(selectToolingFastChanged([game], { allFiles: [U + "a.test.mjs"], pinIndex: new Map() }).files, [U + "a.test.mjs"]);
 });
