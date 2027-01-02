@@ -178,17 +178,17 @@ if ($("pm-fullscreen")) {
 })();
 
 // A settled optional pool can still have misses: give installed web players a
-// concrete offline status and an explicit retry beside the install door.
+// concrete offline status and an explicit retry in SAVES & DATA (#pm-panel-files).
 (function offlineReadiness() {
   if (typeof Native !== "undefined" && Native.isNative()) return;
-  const anchor = $("pm-install");
-  if (!anchor || !anchor.parentNode || !navigator.serviceWorker || typeof MessageChannel === "undefined") return;
+  const panel = $("pm-panel-files");
+  if (!panel || !navigator.serviceWorker || typeof MessageChannel === "undefined") return;
   const note = document.createElement("p"), button = document.createElement("button");
   note.className = "adv-help"; note.setAttribute("role", "status");
   note.textContent = I18n.t("settings.offline.checking", null, "Checking offline availability…");
   button.type = "button"; button.textContent = I18n.t("settings.offline.check", null, "CHECK OFFLINE AVAILABILITY");
-  anchor.parentNode.insertBefore(note, anchor.nextSibling);
-  anchor.parentNode.insertBefore(button, note.nextSibling);
+  panel.appendChild(note);
+  panel.appendChild(button);
   let busy = false, retry = false, polls = 0;
   async function refresh(download = false) {
     if (busy) return;

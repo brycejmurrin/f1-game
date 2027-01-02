@@ -1,0 +1,1 @@
+Improved: CHECK OFFLINE AVAILABILITY and its offline status note now appear under Settings › SAVES & DATA instead of beside INSTALL APP in Display (#16675).
