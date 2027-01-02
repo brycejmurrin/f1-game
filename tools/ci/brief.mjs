@@ -621,19 +621,21 @@ export function overrideCount(o) {
 }
 /** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
 export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
-/** #16676 (#16494 row 2): the batches live planning sessions may still file: PLANNER_CAP for each live `list_sessions` row
+/** #16676 (#16494 row 2): the batches live planning sessions may still file: for each `list_sessions` row at work, its
+ *  `apex:cap-<n>` tag (launchTags; PLANNER_CAP with none),
  *  whose TASK slug (its `apex:task-<slug>` tag, else its `TASK <slug>` title) is a planner's, less the open batches whose
- *  body names that slug (`Planned by \`<slug>\``). An upper bound: a row does not carry its own, lower cap. Pure.
+ *  body names that slug (`Planned by \`<slug>\``). A review_ready row ended its turn: it adds nothing. Pure.
  *  @returns {{ pending: number, slugs: string[] }} the sessions with room left */
 export function livePlanners(sessions = [], batches = []) {
   const left = new Map();
   for (const s of sessions) {
-    if (!isLive(s)) continue;
+    if (!isLive(s) || normalizeSessionBucket(s.status_bucket) === "review_ready") continue;
     const tag = (s.tags || []).find((t) => /^apex:task-/.test(t));
     const slug = tag ? tag.slice("apex:task-".length) : (/(?:^|\W)TASK\s+([a-z0-9-]+)/.exec(String(s.title || "")) || [])[1];
     if (!slug || !/\bplan/.test(slug)) continue;
     const filed = batches.filter((b) => new RegExp(`(?<![\\w-])${slug}(?![\\w-])`).test(String(b?.body || ""))).length;
-    if (filed < PLANNER_CAP) left.set(slug, PLANNER_CAP - filed);
+    const capTag = (s.tags || []).map((t) => /^apex:cap-(\d+)$/.exec(t)).find(Boolean), cap = capTag ? Number(capTag[1]) : PLANNER_CAP;
+    if (filed < cap) left.set(slug, cap - filed);
   }
   return { pending: [...left.values()].reduce((a, b) => a + b, 0), slugs: [...left.keys()] };
 }
@@ -674,6 +676,8 @@ export function quotaRefusal(spec, state) {
 
 const TAG_HEAD = Object.freeze({ "ISSUE": "issue", "CONTINUE PR": "pr", "DEPLOY-RED": "deploy-red", "TASK": "task" });
 export const sessionTag = (kind, n) => (kind === "SYNC" ? SYNC_TAG : `apex:${TAG_HEAD[kind] || "pr"}-${n}`);
+/** A launch's tags: its address, and a planner's intake cap, which livePlanners reads back from the session list. Pure. */
+export const launchTags = (s) => [sessionTag(s.kind, specId(s)), ...(Number.isInteger(s.intakeCap) ? [`apex:cap-${s.intakeCap}`] : [])];
 /** Retro r2 row 3: a denied sanctioned write found late cost 36 relabels and 2 syncs. Every brief. */
 export const WRITE_PROBE_LINE = "WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.";
 /** Retro r2 row 3: a ship relayed by cross-session message was denied as unrequested. Worker briefs. */
@@ -751,7 +755,7 @@ export function newInBody(owned, body) {
   return owned.filter((p) => {
     const at = [];
     for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + p.length)) at.push(i);
-    return !at.length || at.some((i) => /\bnew\b[^`,;.\n]{0,30}`?$/i.test(text.slice(Math.max(0, i - 60), i)) || /^`?\s*\((?:an?\s+)?new\b/i.test(text.slice(i + p.length)));
+    return !at.length || at.some((i) => /\bnew\b[^`,;.\n]{0,30}(?:`[^`\n]+`(?:,\s*(?:and\s+)?|\s+and\s+))*`?$/i.test(text.slice(Math.max(0, i - 300), i)) || /^`?\s*\((?:\w+\s+)?(?:new|created?)\b/i.test(text.slice(i + p.length)));
   });
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
@@ -807,14 +811,15 @@ export function liveStateParts(spec, pulls = []) {
 }
 
 /** #16676 (#16591 row 14): the WAIT line while another owner's lease still holds a CONTINUE PR's pull request, else null:
- *  `gh-body --adopt` refuses until it ends. A released, landing, parked or lapsed lease, a Codex one (adoptable while
- *  live, steward lease.md) and a `cloud:` owner the saved `sessions` read archived hold nothing. Pure. */
+ *  `gh-body --adopt` refuses until it ends. Only a `cloud:` lease holds by time alone: a Codex, Cursor
+ *  or Grok one can be adoptable while ahead (quiet, host-out, foreign-green: steward lease.md), which `--adopt` judges. A
+ *  released, landing, parked or lapsed lease and an owner the saved `sessions` read archived hold nothing. Pure. */
 export function leaseHold(spec, pulls = [], { now = Date.now(), sessions = [] } = {}) {
   const pr = spec?.kind === "CONTINUE PR" && pulls.find((p) => p.number === Number(spec.number));
   if (!pr) return null;
   const { owner, until } = handoffLease(pr.body), key = leaseOwnerKey(owner);
   const labels = (pr.labels || []).map((l) => (typeof l === "string" ? l : l?.name));
-  if (leaseState({ owner, until, labels }, now) !== "live" || /^codex:/i.test(key)) return null;
+  if (leaseState({ owner, until, labels }, now) !== "live" || !/^cloud:/i.test(key)) return null;
   if (sessions.some((s) => s?.id && isArchived(s) && leaseOwnerKey(s.id) === key)) return null;
   return `WAIT PR #${pr.number} — ${owner} holds it until ${until}: an adoption is refused before then; launch after it, once the owner releases it, or with a --sessions page that reads the owner archived (or render --no-wait)`;
 }
@@ -1192,7 +1197,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   lines.push(
     "LAUNCH: (create_session metadata; not part of the sent text)",
     ...(roleTitle(s, titleAccount(s)) ? [`  title: ${roleTitle(s, titleAccount(s))}`] : []),
-    `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
+    `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ${JSON.stringify(launchTags(s)).replaceAll('","', '", "')}`,
     `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
     ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
     `  source_url: ${s.sourceUrl || REPO_URL}${sourceRevision(s) ? ` · source_revision ${sourceRevision(s)}` : s.kind === "CONTINUE PR" && s.branch ? " · deploy tip (no source_revision; STATE names the branch)" : ""}`,
@@ -2141,7 +2146,7 @@ export function launchArgs(spec, title, rendered, { account = "", roles } = {}) 
   try { env = roleEnv(envRoleOf(spec), roles || loadAccount(undefined, { account: account || "" }).roles); } catch { /* unresolved: omitted */ }
   const model = modelOf(spec, env);
   return {
-    title, tags: [sessionTag(spec.kind, specId(spec))], prompt: splitLaunch(rendered).brief.trimEnd(),
+    title, tags: launchTags(spec), prompt: splitLaunch(rendered).brief.trimEnd(),
     ...(env?.id ? { environment_id: env.id } : {}),
     permission_mode: spec.permissionMode || env?.permissionMode || "auto",
     ...(model === "inherited" ? {} : { model }),
@@ -2276,7 +2281,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
         let sessions = [];
         try { if (flag(rest, "--sessions")) sessions = readSessions(flag(rest, "--sessions")); } catch { /* judged above */ }
         const hold = leaseHold(spec, l.json || [], { now: now(), sessions });
-        if (hold) { log(hold); log(`= brief waiting — the old owner's lease on PR #${spec.number} has not ended`); return 2; }
+        if (hold) { log(hold); log(`= brief waiting — PR #${spec.number}'s old owner holds it until ${handoffLease(l.json.find((p) => p.number === Number(spec.number)).body).until} (or --no-wait)`); return 2; }
       }
       if (l && !l.error && !noState) spec = withLiveState(spec, liveStateParts(spec, l.json || []));
     }

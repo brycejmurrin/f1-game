@@ -239,6 +239,10 @@ test("#16676 m2: the intake check adds the batches live planners may still file"
   assert.equal(no.out.split("\n").at(-1).split(" (D-059")[0], "= brief intake-paused — 22 open `batch` issues, and up to 8 more from 2 live planning session(s) (plan-a, plan-b)", "5 each, less the 2 plan-b filed");
   assert.equal(at(21, two).rc, 0, "29 in all goes");
   assert.equal(at(22, [live("plan-a", { status_bucket: "completed" }), live("plan-b"), live("hunt-c"), live("x", { tags: ["apex:issue-4"] })]).rc, 0, "a finished planner, a hunter and a worker add nothing");
+  const capped = (slug, n) => live(slug, { tags: [`apex:task-${slug}`, `apex:cap-${n}`] });
+  assert.equal(at(10, ["a", "c", "d", "e", "f", "g", "h"].map((x) => capped(`plan-${x}`, 2))).rc, 0, "a wave of 8 at cap 2 admits its last planner");
+  assert.equal(at(25, [capped("plan-a", 0), live("plan-c", { status_bucket: "review_ready" })]).rc, 0, "cap 0 and an ended turn add nothing");
+  assert.deepEqual(brief.launchArgs({ ...spec, intakeCap: 2 }, "t", "x\n\nLAUNCH: y").tags, ["apex:task-plan-next", "apex:cap-2"], "the launch carries the cap");
   const over = at(22, two, [], { ...spec, admitOverride: { words: "plan it, up to 4 batches", at: "2026-12-18T01:00:00Z" } });
   assert.equal(over.rc, 0, over.out);
   assert.equal(over.out.split("\n").filter((l) => l.startsWith("warning: 22 open batches, and up to 8 more")).length, 1);
@@ -261,7 +265,8 @@ test("#16676 m2: no CONTINUE PR launch is printed while the old owner's lease ho
   assert.equal(at(`cloud:session_old until ${until}`, ["--no-wait"]).rc, 0);
   assert.equal(at("cloud:session_old until 2026-12-18T01:59:00Z").rc, 0, "a lapsed lease");
   assert.equal(at(`released cloud:session_old until ${until}`).rc, 0, "a released one");
-  assert.equal(at(`codex:t1 until ${until}`).rc, 0, "a Codex lease is adoptable while live");
+  for (const host of ["codex", "cursor", "grok"]) assert.equal(at(`${host}:t1 until ${until}`).rc, 0, `a ${host} lease is --adopt's to judge`);
+  assert.ok(held.out.at(-1).includes(until), "orch-launch prep keeps only the verdict line");
   assert.equal(at(`cloud:session_old until ${until}`, [], { labels: [{ name: "land" }] }).rc, 0, "a landing PR is re-owned on its red, not by time");
   withFile([{ id: "cse_old", session_status: "SESSION_STATUS_ARCHIVED" }], (f) => assert.equal(at(`cloud:session_old until ${until}`, ["--sessions", f]).rc, 0, "an archived owner holds nothing"));
 });
@@ -283,6 +288,7 @@ test("#16676 m2: an OWNED file that does not exist is named, unless the spec or 
   };
   assert.deepEqual(spec(`one new \`${made}\``), [made]);
   assert.deepEqual(spec(`\`${made}\` (new)`), [made]);
+  assert.deepEqual(spec(`new \`${gone}\`, \`${made}\``), [gone, made]);
   assert.equal(spec(`\`${made}\``), undefined, "unmarked: render refuses it");
 });
 
