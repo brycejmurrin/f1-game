@@ -596,7 +596,7 @@ test("compare speed and gear gauges use theme text and a lane underline, not tin
     const row = card.querySelector("." + cellClass).querySelector(".dh-gvalrow");
     const colors = [...row.querySelectorAll(".dh-gval")].map((span) => ({
       lane: span.style.getPropertyValue("--lane-color"),
-      tinted: "color" in span.style._decls,
+      tinted: "color" in span.style || !!(span.style.color),
     }));
     assert.deepEqual(colors, [
       { lane: laneRgb(view.colP), tinted: false },
