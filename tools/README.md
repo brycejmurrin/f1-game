@@ -106,6 +106,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/lint-cache.mjs** | Content-sha-keyed disk cache of per-file linter results, shared by the tree linters (#7917 m2, #8021). | — |
 | **lib/mem-census.mjs** | Page-side memory census (track WeakRefs, decoded audio, render objects, forced GC) for the CLI and its spec. | — |
 | **lib/node-compile-cache.cjs** | NODE_COMPILE_CACHE env for tooling-fast / run-group child processes (off under coverage). | — |
+| **lib/one-circuit.cjs** | Shared refusal for the one-circuit track tools: a second circuit exits 2 and is named, never dropped. | — |
 | **lib/output-paths.mjs** | Path-containment helpers for the `artifacts/` vs `scratch/` output contract; gated by `output-paths.spec.js`. | — |
 | **lib/over-road-scan.cjs** | Pure over-road triangle scan shared by tests/specs/terrain-over-road.spec.js (runs in the page) and its unit test. | — |
 | **lib/pack-assets.cjs** | Node loader for assets/pack: `parseModel` (mirrors assets.js) and `packAssets()` (the `Assets.modelSync` surface). | asset-pack |

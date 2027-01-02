@@ -49,6 +49,13 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
 }
 const quiet = process.argv.includes("--quiet");
 const args = process.argv.slice(2).filter((a) => a !== "--quiet");
+// A second circuit was dropped and the gate passed on the first alone (#16744).
+// --custom takes its code or file as its value, so it leaves no operand.
+const { operands, refuseExtra } = require("../lib/one-circuit.cjs");
+if (args[0] === "--custom") {
+  const extra = operands(args, ["--custom"]);
+  if (extra.length) { console.error(`verify-track: --custom takes one design; extra: ${extra.map((a) => JSON.stringify(a)).join(" ")}`); process.exit(2); }
+} else refuseExtra("verify-track", args);
 if (args[0] === "--all") {
   // Extract ids by loading the script once and reading LIST
   let uniqueIds;

@@ -22,6 +22,7 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
 }
 const path = require("path");
 const { buildContext } = require("./verify-track.cjs");
+const { refuseExtra } = require("../lib/one-circuit.cjs");
 
 // Copies of js/physics/aero-zones.js's file-local constants (there
 // X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF); tests/unit/aero-zones-turns.test.mjs
@@ -81,8 +82,9 @@ function report(Tracks, id) {
 }
 
 if (require.main === module) {
-  const Tracks = buildContext();
   const args = process.argv.slice(2);
+  refuseExtra("aero-zone-turns", args);
+  const Tracks = buildContext();
   if (args.includes("--all")) {
     for (const def of Tracks.LIST) report(Tracks, def.id);
   } else if (args[0]) {
