@@ -232,7 +232,7 @@ var RaceRadio = (function () {
       let out = null;
       for (const [id, c] of queue[ch]) {
         if (ch === "eng" && (c.chat || 2) > lvl()) { queue[ch].delete(id); continue; }
-        if (c.wait && c.wait() && c.still()) { c.exp = t + c.ttl; continue; }   // its time to live starts when the wait ends
+        if (c.wait && c.wait() && c.still()) { const card = c; card.exp = t + card.ttl; continue; }   // its time to live starts when the wait ends (a card, not a car)
         if (t > c.exp) { drop(c, "expired"); queue[ch].delete(id); continue; }
         if (c.still && !c.still()) { drop(c, "stale"); queue[ch].delete(id); continue; }
         if (c.hold && m.said.has(c.cdKey) && t - m.said.get(c.cdKey) < c.hold) continue;   // waits, is not dropped
