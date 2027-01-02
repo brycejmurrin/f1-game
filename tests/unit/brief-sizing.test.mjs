@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { main, stopAtK, specRows, sizeSpec, oversizeRefusal, specDeps, depWaits, contextCaps, specShapeProblems, renderBrief, lintBrief, launchK, roomK, roomLine, skillK, STOP_AT_RE, compactStopLive } from "../../tools/ci/brief.mjs";
 import * as brief from "../../tools/ci/brief.mjs";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { dependsOnIn, openDeps, sweep, render } from "../../tools/ci/ready-sweep.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const NOW = Date.parse("2026-12-18T02:00:00Z");
 const SPEC = {
@@ -223,9 +223,9 @@ test("R6: the session-reader saves an inline page under scratch/pages/ before st
 
 // #16676 m2: three checks on launches that cannot start yet.
 const withFile = (rows, fn) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brief-16676-")), f = path.join(dir, "sessions.json");
+  const dir = mkTmpDir("brief-16676-"), f = path.join(dir, "sessions.json");
   fs.writeFileSync(f, JSON.stringify(rows));
-  try { return fn(f); } finally { fs.rmSync(dir, { recursive: true }); }
+  return fn(f);
 };
 
 test("#16676 m2: the intake check adds the batches live planners may still file", () => {
