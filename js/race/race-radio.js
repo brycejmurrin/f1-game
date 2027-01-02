@@ -111,7 +111,7 @@ var RaceRadio = (function () {
           || (spotter && spotter.occupied()) || G.announceBusy
           || (G.radio && G.radio.busy && G.radio.busy())
           || (G.announcer && G.announcer.speaking && G.announcer.speaking())) return false;
-      for (const c of queue.eng.values()) if (c.tier >= 5) return false;
+      for (const c of queue.eng.values()) if (c.tier >= 5 && !(c.wait && c.wait())) return false;   // a line still waiting for the line is not about to speak
       return !(typeof GameAudio !== "undefined" && GameAudio.radioVoicesLive && GameAudio.radioVoicesLive() > 0);
     }
 
@@ -482,8 +482,11 @@ var RaceRadio = (function () {
             refreshYellow(call, f);
             offer(call);
           }
-          else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) offer({ id: "flag", ch: "eng", tier: e.prev >= LV.VSC ? 5 : 3, chat: e.prev >= LV.VSC ? 1 : 3,
-            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN, wait: () => RaceControl.lineHeld(G.player) });   // "GO GO GO" only where passing is on (#16707)
+          else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) {
+            const held = () => RaceControl.lineHeld(G.player), big = e.prev >= LV.VSC || held();   // "GO GO GO" only where passing is on (#16707)
+            offer({ id: "flag", ch: "eng", tier: big ? 5 : 3, chat: big ? 1 : 3, key: "eng.green", vars: {}, ttl: 6,
+              still: () => f2().caution === LV.GREEN, wait: held });
+          }
           break;
         }
         case "hit": {
