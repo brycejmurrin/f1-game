@@ -1235,6 +1235,13 @@ standing restart. `redFlagRestart` hands `RaceControl.rewound(lap)` the lap the
 leader is gridded on, so a leader that crossed the line while slowing for the
 red does not wait an extra lap.
 
+**The free change under a red flag** (FIA 2026 B5.14.4(a)): the restart repairs
+every car and, with tyre wear on, `PitLane.redFlagFit` puts a fresh set on it.
+It counts toward the two-compound rule but not as a stop; a planned stop for the
+set just fitted is dropped. A race that ends under the red is classified at the
+end of the penultimate lap before the one it was called on
+(`RaceControl.countback`, B5.14.2), points included.
+
 ### Car-to-car contact: what a touch costs
 
 The resolver (`Collide.resolveCollisions` → `_colResolvePair` / `_colSepPair`,

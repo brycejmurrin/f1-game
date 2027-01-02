@@ -240,7 +240,7 @@ test("an armed AI whose tread no longer matches is re-chosen from its class ladd
 
 const PIN_KEYS = [
   "zoneOf", "releaseTrack", "limit", "approachV", "entryV", "exitV", "stopAnim", "inLane", "onClosedLane", "held", "outsideQueue",
-  "arm", "update", "reset", "clearArm", "info", "serviceCar", "planFor", "think", "stepBegin", "stepEnd", "pickFor",
+  "arm", "update", "reset", "clearArm", "info", "serviceCar", "redFlagFit", "planFor", "think", "stepBegin", "stepEnd", "pickFor",
   "recommendedTread", "ownedTyres", "choices", "selectNext", "estimate", "commitFrac", "toEntry", "cue",
   "worthStopping", "cheapStop", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
   "servedS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",

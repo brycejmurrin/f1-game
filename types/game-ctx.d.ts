@@ -380,6 +380,8 @@ interface PitSession {
   choices(c: CarState): Array<{ id: string; code: string }>;
   selectNext(c: CarState | null, id?: string | null): boolean;
   serviceCar(c: CarState): void;
+  /** The free set a red flag allows: fitted, not counted as a stop. False with tyre wear off. */
+  redFlagFit(c: CarState): boolean;
 }
 /** The session-bound half of TyreModel — TyreModel.create(env)'s return. */
 interface TyreSession {

@@ -1335,6 +1335,8 @@ const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "
   "NO_HAZARDS", "resolveHazards",
   // The green-lap flag the machine publishes for lineTransition (#10446 F5): SimState's raceControl part owns the lets.
   "neutralNow", "neutralSeq", "noteLevel",
+  // The record countback() reads (#16706): reset() only empties it.
+  "lineTimes", "backLaps",
   // SC restart skill (#13593): flags live on scLive; queue/hold read them with the cars game.js already passes.
   "scLive", "clearScLive", "restartU", "UNLAP_AFTER_S"];
 function freeNames(source) {
@@ -1404,7 +1406,7 @@ test("the actual private machine checks against its port and rejects authority e
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
   const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)", "function hash32(str)", "function restartU(seed)", "function clearScLive()"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
   const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
-    "NO_HAZARDS", "neutralNow", "SC_PACE", "RESTART_LO", "scLive"];
+    "NO_HAZARDS", "neutralNow", "lineTimes", "SC_PACE", "RESTART_LO", "scLive"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))

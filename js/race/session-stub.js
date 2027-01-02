@@ -81,7 +81,7 @@ var PitLane = {
       cue: none, windowOf: none, worthStopping: no,
       estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),
       info: () => ({}), arm() {},
-      serviceCar() {}, boxSquare: no, boxThroughFor: () => -1,
+      serviceCar() {}, redFlagFit: no, boxSquare: no, boxThroughFor: () => -1,
       cueM: 0, boxCueM: 0, moveM: 0, boxTol: 0, squareByM: 0, squareLat: 0,
       servedS: 0,
       // hud.js (tyre chip every frame, minimap cue) and the driving-coach pit

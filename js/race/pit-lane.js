@@ -1052,7 +1052,7 @@ var PitLane = (function () {
 
     // What a stop actually does. One place, so a player stop, an AI stop and a
     // test-driven stop cannot diverge.
-    function serviceCar(c) {
+    function serviceCar(c, free) {   // `free`: the red flag's set, which is not a stop (RaceControl.freeSet)
       // An AI car's next set was chosen by its plan (setNext); a PLAYER's is
       // chosen here, from what they own and what the race needs. Refitting
       // c.tyreOpt unconditionally — which is what this did — meant a player who
@@ -1061,7 +1061,7 @@ var PitLane = (function () {
       const next = nextFor(c), from = c.tyre ? c.tyre.id : "none";
       G.tyres.fit(c, next || (c.tyreOpt ? G.tyres.optionRecord(c.tyreOpt) : G.tyres.classRecord(c.tyreClass || "medium")));
       Log[c.local ? "info" : "debug"]("race", "Pit tyres fitted car=" + c.code + " lap=" + c.lap + " stop=" + (c.pitStops || 0) + " tyre=" + from + "->" + (c.tyre ? c.tyre.id : "none"));
-      c.pitNext = null; AiPitWall.alignPlan(c, G.lapsTarget);   // an off-plan (weather) stop joins the plan (#9139 H2)
+      c.pitNext = null; if (!free) AiPitWall.alignPlan(c, G.lapsTarget);   // an off-plan (weather) stop joins the plan (#9139 H2)
       // No banner here: this runs as the car STOPS, and "GO GO GO" at the start
       // of the hold was a lie for the whole of it. The release says it (release).
     }
@@ -1122,7 +1122,7 @@ var PitLane = (function () {
      *
      *  A red flag is not a new race: pitStops, pitNext and the plan are the
      *  car's STRATEGY and must survive it (game.js redFlagRestart says the same
-     *  of energy, tyreClass and phaseRoll). What must not survive is a stop
+     *  of energy, tyreClass and phaseRoll; the free set is redFlagFit's). What must not survive is a stop
      *  that was in flight when the flag flew — the arm, the commitment and the
      *  lane state — because the restart teleports every car onto a grid box
      *  that, on most circuits, sits INSIDE the pit window. inLane(c) then keeps
@@ -1218,7 +1218,7 @@ var PitLane = (function () {
     // local (create internals + tests via PitLane.inWindow); nothing outside
     // reads them on the instance. session-stub may still stub extras.
     return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held, outsideQueue,
-             arm, update, reset, clearArm, info, serviceCar, planFor, think, stepBegin, stepEnd,
+             arm, update, reset, clearArm, info, serviceCar, redFlagFit: (c) => RaceControl.freeSet(c, G, { aiClassFor, owesCompound, recommendedTread, setNext, serviceCar }), planFor, think, stepBegin, stepEnd,
              pickFor, recommendedTread, ownedTyres, choices, selectNext, estimate, commitFrac, toEntry, cue,
              worthStopping, cheapStop, canWork, addWork, workS: WORK_S,
              cueM: CUE_M, boxCueM: BOX_CUE_M, moveM: MOVE_M,
