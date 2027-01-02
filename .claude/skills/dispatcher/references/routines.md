@@ -48,7 +48,8 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    bus ACK with `ACK-ID: <request comment ID>` on its own line in the message body. A fresh container rebuilds
    pending requests from the durable ACKs. The cursor records the most recent scanned comment and includes its
    ID to distinguish equal timestamps. [Bus format](other-hosts.md#orchestrator-bus-8679)
-4. Deploy tip: read it from the deploy branch's check-runs, not a PR's (#10484):
+4. Deploy tip: a reds check reads the newest Board ([#1780](https://github.com/brycejmurrin/f1-game/issues/1780))
+   comment whose body starts `tip-red:` or `tip-green:` first, then the deploy-branch check-runs, not a PR's (#10484):
    `node tools/ci/orch-cycle.mjs --tip-read` (orch-cycle's `tip` step; it pages every check run). Green is exit 0 with
    no line, never an empty stdout alone: a failed or cut read prints `= tip unknown: …` and exits 1, and a bare
    `gh api … --jq` prints nothing when the GET fails. `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
@@ -92,7 +93,7 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    `→` says (a NONE is a session launch, never the `-pass` agent; an idle shepherd is woken or replaced by its page §Health, not by the line) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
    launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
-   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; archive a
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; when one reports a hook or classifier refusal (Hand-off `next:` or a digested NOTIF), the refusal is final for that worker and for you: tell Bryce the session's name and the exact text to type there; never ask in your own chat; never say or imply another agent may repeat or pass the refused action; only his own words in that session lift it. Archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. Read every open PR's line (CI, gate, conflict, owner, lease) in `artifacts/logs/orch-cycle/prboard.log`; act
@@ -108,7 +109,9 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    or a cited tip red, quarantined
    flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
-   update the task list. Log each launch with
+   update the task list. **Fill free places:** each time a worker finishes in §Launch (a digested `DONE`, `UNOWNED` or
+   `ARCHIVE` line), read `admit` again and launch the next ready batch in the same turn when admit and the status-board
+   allow, keeping launch precedence and every cap. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
    route: it adds the row to the live block's `models:` line in one PATCH, and a repeat writes nothing (never a
    hand edit of the block or a `gh api` comment PATCH). `--why` takes no `;`, `(`, `)` or backtick (row separators:
@@ -173,15 +176,17 @@ Walk the rows top-down. Launch each row that is due, at most 5 sessions a cycle 
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.
 3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
-   then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
-   `UNOWNED` arrived and `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (the sentinel's published list,
-   skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Watch-list feeds, the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
-   yourself and archive only after the sentinel replies `SENTINEL-ON #n`; `SENTINEL-BLOCKED #n` or no sentinel live
+   then `UNOWNED #n` to you (steward §Land 4).
+   **Archive a shipped worker only after the sentinel holds the PR:** its `UNOWNED` arrived and your next read of
+   `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (no wait and no poll for a watch reply; skill fleet
+   [sentinel.md](../../fleet/references/sentinel.md) §HOW 4, the published watch list; #10886). `watched=NONE` or
+   `watched=?`: send `WATCH #n` yourself and do not archive until a later pr-line read shows `watched=sentinel@…`;
+   `SENTINEL-BLOCKED #n` or no sentinel live
    (the newest block names none, or FULL step 2 printed `SENTINEL-NONE`/`SENTINEL-IDLE`): launch one first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
    **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
    once; ready, `land`, head `<head7>`, no `hold`, `watched=sentinel@…` → `archive_session` the sender (`watched=NONE`/`?`: the
-   `WATCH` and `SENTINEL-ON` above first), nothing else (no re-read, comment or
+   `WATCH` step above first), nothing else (no re-read, comment or
    reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
    `OWNER-UNKNOWN` and child-health's `LAND-RED → RECONCILE` (FULL step 2) require the current owner, head, and lease
    before taking over. pr-board's `AT-LAND` line (owners archived after `land`, by design) is expected: no `WATCH`.
@@ -263,8 +268,8 @@ D-081. Pass that one list to the subagent; never call `archive_session` yourself
    orchestrator's whole copy; read one body in full only by opening its `notif-<k>.txt` for a line you act on.
 3. **The orchestrator** acts on the lines: a `LAUNCHED #<n> <session>` goes on the task list, a `REFUSED` or
    `*-UNREAD` line is a failed act (re-read the issue or session before any retry), `<k> remaining` above 0 is one
-   more drain. Pass the saved `sessions-<k>.json` paths to `pr-board`, `child-health` and `orch-restore` as
-   `--sessions`.
+   more drain. After a worker finishes here, run **Fill free places** (FULL step 4).
+   Pass the saved `sessions-<k>.json` paths to `pr-board`, `child-health` and `orch-restore` as `--sessions`.
 
 A wake that carries one notification inline (a PR event, a child-session event) is already in context: act on it and
 leave the queue to the next drain.

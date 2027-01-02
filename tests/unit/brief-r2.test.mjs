@@ -45,12 +45,12 @@ test("R1-6: a carve's OWNED gains its branch's ratchet fragment and the tests na
   const out = renderBrief(carve);
   const owned = lineOf(out, "OWNED:").split(", ");
   assert.deepEqual(owned.slice(0, 3), [`OWNED: ${J}hud.js`, `${J}hud-gauges.js`, `${RD}claude--carve-hud.json`]);
-  assert.equal(owned.at(-1).endsWith(" (a carve: its ratchet fragment and the tests that name a moved file)"), true, owned.at(-1));
+  assert.equal(owned.at(-1).endsWith(" (a carve: its ratchet fragment and the tests that name a moved file and the docs they pin)"), true, owned.at(-1));
   const DOC = "docs/", CI = "tools/ci/";
   // Retro R10 A8: a plain PR worker's OWNED gains the tests that name an owned file by path (not a carve's fragment).
   const plain = lineOf(renderBrief(SPEC), "OWNED:");
   assert.ok(plain.startsWith("OWNED: tools/ci/brief.mjs, ") && plain.includes("tests/unit/brief.test.mjs"), plain);
-  assert.ok(plain.includes("tests/unit/brief-r2.test.mjs") && plain.endsWith(" (with the tests that name an owned file)"), plain);
+  assert.ok(plain.includes("tests/unit/brief-r2.test.mjs") && plain.endsWith(" (with the tests that name an owned file and the docs they pin)"), plain);
   assert.ok(!plain.includes("ratchets.d"), "no carve fragment on a plain worker");
   assert.equal(lineOf(renderBrief({ ...SPEC, owned: [`${DOC}X.md`] }), "OWNED:"), `OWNED: ${DOC}X.md`, "prose names no test");
   const X = `${CI}x.mjs`;
