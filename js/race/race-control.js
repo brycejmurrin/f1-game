@@ -180,6 +180,9 @@ const RaceControl = (function () {
   // Only a race that never saw the flag is judged on it: one that reaches the
   // chequered flag pays full points by design, however few laps were green
   // (Bryce, 2026-12-29, #15212); shortRun returns null for it.
+  // The two laps must be in a row (A2.2.2): `greenAt` holds which crossings closed a green lap, car → { lap: bool }.
+  // reset() must NOT empty it (endRace resets first); a car's record starts afresh at its first crossing of a race.
+  const greenAt = new WeakMap();
   let neutralNow = false, neutralSeq = 0;
   function noteLevel(level) {
     const n = isNeutral(level);
@@ -191,8 +194,22 @@ const RaceControl = (function () {
   function stampGreen(c) {
     c._glGot = c.lap > 1 && c._glSeq === neutralSeq && !neutralNow;
     // undefined: a lap seeded mid-race, whose earlier laps are taken as green.
+    let got = greenAt.get(c);
+    if (!got || c.lap <= 1 || c._glSeq === undefined) {
+      greenAt.set(c, got = {});
+      for (let n = 2; n < c.lap; n++) got[n] = true;
+    }
+    got[c.lap] = got[c.lap] || c._glGot;   // a red-flag restart re-crosses a line already crossed: a green lap stays green
     c.greenLaps = c.lap <= 1 ? 0 : c._glSeq === undefined ? c.lap - 2 : (c.greenLaps || 0) + (c._glGot ? 1 : 0);
     c._glSeq = neutralNow ? -1 : neutralSeq;
+  }
+  /** The leader's longest run of green laps in a row, up to its crossing into `lap`. */
+  function greenRun(c, lap) {
+    const got = greenAt.get(c);
+    if (!got) return Math.min(lap - 1, c.greenLaps);   // a car never stamped here
+    let best = 0, run = 0;
+    for (let n = 2; n <= lap; n++) best = Math.max(best, run = got[n] ? run + 1 : 0);
+    return best;
   }
   // THE RESULT OF A RACE THAT ENDS UNDER A RED (FIA 2026 SR B5.14.2): "taken at the end of the penultimate lap before
   // the lap during which the signal to suspend" was given. Signal on lap N: the end of lap N - 2, the leader's crossing
@@ -203,6 +220,8 @@ const RaceControl = (function () {
     const at = lineTimes.get(c);
     if (at) at[c.lap] = t; else lineTimes.set(c, { [c.lap]: t });
   }
+  /** The lap a counted-back result judged this car on; null when the result was not taken back. */
+  function resultLap(c) { return backLaps.has(c) ? backLaps.get(c) : null; }
   /** Map car → { lap, t } as at that moment, every car flagged at its first crossing from then on; `signal` is
    *  game.js's redOrder (car → its lap when the red came out). Null when there is nothing to count back to: a flag
    *  already taken, a red in the first two laps, or a leading car dropped in later than that (a JUMP IN). */
@@ -295,7 +314,7 @@ const RaceControl = (function () {
       if (!(c.lap > 0)) return { direction: -1, changed: false, lapDone: null, flagged: false };
       c.lap--;
       // Undo the stamp: the recross re-judges the lap (a lap that was not green stays not).
-      if (c._glGot) c.greenLaps--;
+      if (c._glGot) { c.greenLaps--; greenAt.get(c)[c.lap + 1] = false; }
       else if (c._glSeq !== undefined) c._glSeq = -1;
       c._glGot = false;
       c.lapTime = c._lapTimeAtLine != null ? c._lapTimeAtLine : c.lapTime;
@@ -398,8 +417,8 @@ const RaceControl = (function () {
   }
 
   // A RACE THAT NEVER SAW THE FLAG (the only human retired, or the time cap):
-  // `{ laps, greenLaps, of }` — laps the leader completed (non-DSQ if all retired), those under green, of the scheduled distance — for
-  // the shortened-race points scale (SeasonCal.payTable); null once any car
+  // `{ laps, greenLaps, of }` — laps the leader completed (non-DSQ if all retired), its longest run
+  // of green laps in a row, of the scheduled distance — for the shortened-race points scale (SeasonCal.payTable); null once any car
   // took the chequered flag, which is a completed race whatever came after.
   function shortRun(cars, lapsTarget) {
     if (!(lapsTarget > 0) || !cars || cars.some((c) => c.finished && !c.retired)) return null;
@@ -412,7 +431,7 @@ const RaceControl = (function () {
       (lapOf(c) === lapOf(lead) && (c.prog || 0) > (lead.prog || 0))) lead = c;
     const laps = lead ? Math.max(0, lapOf(lead) - 1) : 0;
     // greenLaps only once the leader is stamped (lineTransition), else { laps, of } as before.
-    return lead && lead.greenLaps != null ? { laps, greenLaps: Math.min(laps, lead.greenLaps), of: lapsTarget } : { laps, of: lapsTarget };
+    return lead && lead.greenLaps != null ? { laps, greenLaps: greenRun(lead, lapOf(lead)), of: lapsTarget } : { laps, of: lapsTarget };
   }
 
   // THE FLAG VOCABULARY (#7930 m5, #7506 phase 5): a level is an integer 0..4,
@@ -1451,6 +1470,6 @@ const RaceControl = (function () {
     live: () => ({ on: scLive.on, restart: scLive.restart, unlap: scLive.unlap,
       playerLeads: scLive.playerLeads, aiPace: scLive.aiPace, restartU: scLive.restartU }),
   });
-  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, freeSet, classify, shortRun, scQueueFrac, holdCap, lineHeld, passLevel, scSkill };
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, resultLap, freeSet, classify, shortRun, scQueueFrac, holdCap, lineHeld, passLevel, scSkill };
 })();
 Object.freeze(RaceControl);

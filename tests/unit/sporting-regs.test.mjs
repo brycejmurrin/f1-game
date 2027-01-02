@@ -1056,6 +1056,32 @@ test("SKIP after a player DNF under red applies the suspended-race compound tari
   } finally { game.close(); }
 });
 
+test("one dry compound: a red flag after the winner has finished is still a disqualification (#16717)", async () => {
+  // B6.3.6's 30 s is for a race suspended and never resumed. One the winner has finished was not.
+  const end = async (script) => {
+    const game = await createGame({ track: "monza", carMeshes: false });
+    try {
+      const { G, apex } = game, LAPS = 10;
+      await game.race("monza", "day", "dry", { laps: LAPS });
+      apex.tyres({ level: "real" }); apex.go(); game.step(1);
+      for (const car of G.cars) { car.dnfAt = null; car.lap = LAPS; }
+      const [win, rival] = G.cars.filter((car) => !car.human);
+      assert.equal(G.pits.twoCompoundApplies(), true);
+      assert.equal(R.compoundShort(rival.tyreLog), true);
+      const finish = () => Object.assign(win, { lap: LAPS + 1, finished: true, finishT: G.raceT });
+      const red = () => { G.applyCaution({ level: 4, cause: "test", sinceT: G.raceT }); game.step(1); assert.equal(apex.caution().level, 4); };
+      script(finish, red);
+      G.endRace();
+      assert.equal(G.state, "results");
+      return { dsq: !!rival.dsq, penalty: rival.penalty || 0 };
+    } finally { game.close(); }
+  };
+  assert.deepEqual(await end((finish) => finish()), { dsq: true, penalty: 0 }, "no red flag");
+  assert.deepEqual(await end((finish, red) => { finish(); red(); }), { dsq: true, penalty: 0 }, "red after the winner finished");
+  assert.deepEqual(await end((_finish, red) => red()), { dsq: false, penalty: 30 }, "red before the flag, never restarted");
+  assert.deepEqual(await end((finish, red) => { red(); finish(); }), { dsq: false, penalty: 30 }, "a crossing during that red changes nothing");
+});
+
 test("a player who retires with a place owed takes no give-back penalty (HUNT-2026-11-02)", () => {
   const w = R.createPassWatch(5), f = field(2);
   w.tick(f.p, f.all, 3, DT);
