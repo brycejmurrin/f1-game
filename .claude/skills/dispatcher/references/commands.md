@@ -31,8 +31,8 @@ train and blocker" 8 times in 6 h; new-orchestrator set-up re-explained 8 times.
 
 "Where is the train, what blocks it?" One background job: `node tools/ci/orch-cycle.mjs --train` (the tip, train,
 stall and status steps; logs under `artifacts/logs/orch-cycle/`). Print its `### train card` block as is: ≤ 6 lines,
-first a URL (the train PR, else the deploy tip), then tip green, RED or HOLD with the checks (HOLD: only running or
-cancelled ones; `tip unread` is a failed read; routines.md step 4), the train with its CI
+first a URL (the train PR, else the deploy tip), then tip green, RED or HOLD with the checks (HOLD: none ended
+badly, but some are unfinished, unregistered or cancelled; `tip unread` is a failed read; routines.md step 4), the train with its CI
 tally, ≤ 3 stall lines (`TIP-RED`, `LAND-STALL`, `TRAIN-IDLE`, `STALE-GATE`), then the status card's NEXT line, or
 `unchanged since <time> Pacific` when nothing moved since the last /train (the `--since` snapshot). Add the status
 page URL when the seat has one. For each stall line name the next act and its owner (routines.md LIGHT step 2).

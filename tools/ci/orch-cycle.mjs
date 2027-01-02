@@ -101,13 +101,16 @@ function badWorkflowRun(r, sha, seen) {
 
 /** Did a newer run of the SAME workflow on this commit replace cancelled check `c` with a success (#16363)? Its suite must
  *  name exactly one run. The newest later run that was not skipped decides: it must have succeeded, and started no earlier
- *  than the cancelled run's last attempt. A same-named check proves nothing. Pure. */
-export function cancelReplaced(c, runs) {
+ *  than the cancelled run's last attempt, which must be over. A same-named check proves nothing. The jobs inside are not
+ *  compared (a green Land run skips most of its jobs), except `deploy`, which green rests on: the newer run must have
+ *  deployed, as `checks` shows. Pure. */
+export function cancelReplaced(c, runs, checks) {
   const own = runs.filter((r) => r.check_suite_id === c.check_suite?.id);
-  if (c.conclusion !== "cancelled" || own.length !== 1) return false;
+  if (c.conclusion !== "cancelled" || own.length !== 1 || own[0].status !== "completed") return false;
   const newest = runs.filter((r) => r.workflow_id === own[0].workflow_id && r.run_number > own[0].run_number && r.conclusion !== "skipped")
     .reduce((a, r) => (a && a.run_number > r.run_number ? a : r), null);
-  return newest?.status === "completed" && newest.conclusion === "success" && Date.parse(newest.run_started_at) >= Date.parse(own[0].run_started_at);
+  if (newest?.status !== "completed" || newest.conclusion !== "success" || Date.parse(newest.run_started_at) < Date.parse(own[0].run_started_at)) return false;
+  return c.name !== DEPLOY_JOB || checks.some((r) => r.name === DEPLOY_JOB && r.conclusion === "success" && r.check_suite?.id === newest.check_suite_id);
 }
 
 /** Every workflow run on `sha`, whole or `error` (then every cancelled check stays a hold). Pure aside from I/O. */
@@ -145,9 +148,9 @@ export function readDeployTipCheckRuns(request, { sha, maxPages = TIP_CHECK_MAX_
   const { items, count, error: readError } = readWhole(request, `commits/${sha}/check-runs?filter=latest`, { key: "check_runs", what: "check-run", bad: (r, seen) => badRun(r, sha, seen), max: maxPages });
   const error = readError || (items.length !== count ? `read ${items.length} of ${count} check run(s)` : count ? "" : "no check run on the tip yet");
   const look = !error && items.some((r) => r.conclusion === "cancelled") ? readTipWorkflowRuns(request, sha, maxPages) : { runs: [], error: "" };
-  const kept = look.error ? items : items.filter((r) => !cancelReplaced(r, look.runs));
+  const kept = look.error ? items : items.filter((r) => !cancelReplaced(r, look.runs, items));
   // A new tip's checks register one by one: until pages.yml's `deploy` job has one, "all green" is only "so far".
-  const bad = [...kept.filter(tipRunActs), ...(kept.some((r) => r.name === DEPLOY_JOB) ? [] : [{ name: DEPLOY_JOB, status: "unregistered", conclusion: null }])]
+  const bad = [...kept.filter(tipRunActs), ...(items.some((r) => r.name === DEPLOY_JOB) ? [] : [{ name: DEPLOY_JOB, status: "unregistered", conclusion: null }])]
     .sort((a, b) => TIP_WAIT(a) - TIP_WAIT(b));
   const act = bad.map((r) => `${r.name.replace(/\s+/g, " ")} ${r.status} ${r.conclusion ?? "null"}`);
   return { act, bad, truncated: Boolean(error), error, lookupError: look.error };
@@ -198,7 +201,7 @@ export function tipReadMain({ request = api, log = console.log } = {}) {
     if (at.error) { read = { act: [], error: at.error }; continue; }
     sha = at.sha;
     read = readDeployTipCheckRuns(request, { sha });
-    if (read.error) continue;
+    if (read.error || (read.lookupError && i < TIP_READ_TRIES - 1)) continue;
     const now = head();
     if (now.sha === sha) break;
     read = { ...read, error: now.error || `the tip moved from ${sha.slice(0, 8)} to ${now.sha.slice(0, 8)}` };

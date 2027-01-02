@@ -195,6 +195,7 @@ test("#16363: a cancelled check stops holding only when a newer run of its own w
     ["another workflow's same-named check", { wf: [wfRun(2, { workflow_id: 2 }), old] }],
     ["the success is older", { wf: [wfRun(0), old] }],
     ["the cancelled run was re-run after the success", { wf: [wfRun(2), { ...old, run_started_at: wfRun(5).run_started_at }] }],
+    ["the cancelled run is being re-run", { wf: [wfRun(2), { ...old, status: "in_progress", conclusion: null }] }],
     ["no run has the suite", { wf: [wfRun(2)] }],
     ["two runs have the suite", { wf: [wfRun(2), old, { ...old, id: 9 }] }],
     ["the check has no suite", { wf: [wfRun(2), old] }, hold, [{ ...cancel, check_suite: null }, DEPLOYED]],
@@ -210,8 +211,14 @@ test("#16363: a cancelled check stops holding only when a newer run of its own w
   }
   const mixed = tipStep([...checks, tipRun(3, { name: "unit", conclusion: "failure", ...suite(2) })], { wf: [wfRun(2), old] });
   assert.deepEqual(mixed.out, ["unit completed failure", "= tip HOLD aaaaaaaa: 1 not green (1 failure)"], "only the replaced cancel is dropped");
-  const noDeploy = tipStep([tipRun(1, { name: "deploy", conclusion: "cancelled", ...suite(1) })], { wf: [wfRun(2), old] });
-  assert.equal(noDeploy.out.at(-1), "= tip HOLD aaaaaaaa: 1 not green (1 unregistered)", "a dropped cancel is not the tip's deploy");
+  const deploy = (id, conclusion, n) => tipRun(id, { name: "deploy", conclusion, ...suite(n) }), gone = deploy(1, "cancelled", 1);
+  for (const [why, rows] of [["lacks", []], ["skipped", [deploy(2, "skipped", 2)]], ["did not run, though another suite deployed,", [deploy(2, "success", 8)]]]) {
+    assert.deepEqual(tipStep([gone, ...rows], { wf: [wfRun(2), old] }).out, ["deploy completed cancelled", hold], `the newer run ${why} deploy`);
+  }
+  assert.equal(tipStep([gone, deploy(2, "success", 2)], { wf: [wfRun(2), old] }).code, 0, "the newer run deployed");
+  let fails = 1;
+  const retried = tipStep(checks, { wf: [wfRun(2), old], wfPage: () => (fails-- > 0 ? { error: "HTTP 502" } : null) });
+  assert.deepEqual([retried.code, retried.out], [0, []], "one failed lookup is read again");
   assert.ok(!tipStep([tipRun(1), DEPLOYED]).calls.some((c) => c.startsWith("actions/")), "no cancel, no lookup");
 });
 
