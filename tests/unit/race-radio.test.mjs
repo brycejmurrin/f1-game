@@ -1268,6 +1268,33 @@ test('a flag accepted into the card queue retains a live validity check', () => 
   assert.equal(flag.still(), false);
 });
 
+test("#16707 after a safety car the green call waits until the player crosses the line; after a VSC or a yellow it does not", () => {
+  const RC = vm.runInContext("RaceControl", ctx), GREEN = RL.POOLS["eng.green"];
+  const run = (level, then = 0) => {
+    const r = race({ store: { radioChat: "chatty" } });
+    r.G.netPlay = { active: () => false, ownsRaceControl: () => true, reportCaution() {} };
+    r.G.store = { get: (k, d) => (k === "caution" ? true : d), set() {} };
+    const rc = RC.create(r.G), calls = () => r.said.filter((s) => GREEN.includes(s.msg)).length;
+    rc.reset();
+    const fly = (v) => { rc.apply({ level: v }); r.G._caution = v; };
+    const go = (n) => { for (let i = 0; i < n; i++) { RC.beginLineStep(r.cars); r.step(.1); } };
+    go(2); fly(level); go(100); fly(0); go(2);
+    const atOnce = calls();
+    go(100);   // well past the line's own 6 s life, still short of the line
+    const short = calls();
+    if (then) { fly(then); go(5); }
+    for (let i = 0; i < 600 && r.G.player.lap < 2; i++) go(1);
+    go(5);
+    const out = { atOnce, short, over: calls() };
+    rc.reset();
+    return out;
+  };
+  assert.deepEqual(run(3), { atOnce: 0, short: 0, over: 1 }, "safety car: said once, over the line");
+  assert.deepEqual(run(2), { atOnce: 1, short: 1, over: 1 }, "VSC: at once");
+  assert.equal(run(1).short, 1, "local yellow: at once");
+  assert.equal(run(3, 2).over, 0, "a new flag before the line drops the call");
+});
+
 test('reset removes old facts and prevents a status reply from the previous session', () => {
   const r = race(); r.step(.1, 150);
   assert.ok(r.radio.debug().facts);

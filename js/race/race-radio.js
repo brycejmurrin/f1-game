@@ -208,7 +208,7 @@ var RaceRadio = (function () {
       return { pos: h.pos, outs };
     }
 
-    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold }.
+    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold, wait }.
      *  Returns true when the line was queued (false: chat level, once or cooldown refused it). */
     function offer(c) {
       if (c.driving) {
@@ -230,6 +230,7 @@ var RaceRadio = (function () {
       let out = null;
       for (const [id, c] of queue[ch]) {
         if (ch === "eng" && (c.chat || 2) > lvl()) { queue[ch].delete(id); continue; }
+        if (c.wait && c.wait() && c.still()) { c.exp = t + c.ttl; continue; }   // its time to live starts when the wait ends
         if (t > c.exp) { drop(c, "expired"); queue[ch].delete(id); continue; }
         if (c.still && !c.still()) { drop(c, "stale"); queue[ch].delete(id); continue; }
         if (c.hold && m.said.has(c.cdKey) && t - m.said.get(c.cdKey) < c.hold) continue;   // waits, is not dropped
@@ -482,7 +483,7 @@ var RaceRadio = (function () {
             offer(call);
           }
           else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) offer({ id: "flag", ch: "eng", tier: e.prev >= LV.VSC ? 5 : 3, chat: e.prev >= LV.VSC ? 1 : 3,
-            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN });
+            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN, wait: () => RaceControl.lineHeld(G.player) });   // "GO GO GO" only where passing is on (#16707)
           break;
         }
         case "hit": {
