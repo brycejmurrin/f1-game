@@ -638,3 +638,10 @@ test("#16674: a rival's set going off early still brings the stop forward", () =
     assert.ok(r.made[0] < r.grid[0] && r.end < 1, `roll ${roll}: grid ${r.grid}, made ${r.made}, wear at the flag ${r.end.toFixed(2)}`);
   }
 });
+
+test("#16674: a rival's re-cut adds no stop its sets can do without", () => {
+  for (const [laps, severity] of [[53, 1], [57, 1.55]]) for (const rate of [0.9, 1.1, 1.25]) for (const roll of [0.1, 0.3, 0.5]) for (const loss of [0.2, 0.25]) {
+    const r = driveRace("ai", { laps, severity, rate, roll, loss });
+    assert.ok(r.made.length <= r.grid.length && r.end < 1, `${laps} laps, wear x${rate}, roll ${roll}, loss ${loss}: grid ${r.grid}, made ${r.made}, wear at the flag ${r.end.toFixed(2)}`);
+  }
+});

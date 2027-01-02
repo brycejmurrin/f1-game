@@ -157,13 +157,34 @@ var AiPitWall = (function () {
     const log = Array.isArray(c.tyreLog) ? c.tyreLog : [];
     const used = log.slice(0, -1).map((e) => classOfCode(e && e.code)).filter(Boolean);
     const owes = typeof SportingRegs === "undefined" || SportingRegs.compoundShort(log);
-    const cut = (firstRan, tank) => AiStrategy.stintPlan({ laps: lapsLeft, lifeLaps, pitLossLaps: plan.pitLossLaps || AiStrategy.STRAT.PIT_LOSS_FALLBACK, roll: ai && plan.roll != null ? plan.roll : 0.5,
-                                    start: cls || undefined, firstLife, stops, firstRan, tank,
+    const cut = (firstRan, tank, most) => AiStrategy.stintPlan({ laps: lapsLeft, lifeLaps, pitLossLaps: plan.pitLossLaps || AiStrategy.STRAT.PIT_LOSS_FALLBACK, roll: ai && plan.roll != null ? plan.roll : 0.5,
+                                    start: cls || undefined, firstLife, stops: most == null ? stops : most, firstRan, tank,
                                     twoCompound: world.compoundRule ? world.compoundRule(world.laps) && owes : false, used });
     let rel = wetRel || cut();
-    // A rival's stop goes later only on the price that counts the laps already on the set (#16674): without it each
-    // re-cut found the worn set cheap to keep. A stop brought forward, and the player's plan, are priced as before.
-    if (ai && firstLife && rel && oldNext != null && (rel.stops === 0 || lap - 1 + rel.lapsAt[0] > oldNext)) rel = cut(Math.max(0, nominal / loadK - firstLife), lapsLeft / Math.max(1, world.laps));
+    if (ai && firstLife) {
+      // A RIVAL'S RE-CUT (#16674). It adds a stop only when the stops it has planned would run a set past its life.
+      const owed = Math.max(0, plan.stops - done), tank = lapsLeft / Math.max(1, world.laps);
+      const fits = (p) => {
+        let from = 0;
+        return p.stints.every((n, i) => {
+          const load = 1 + AiStrategy.STRAT.FUEL_WEAR * tank * (1 - (from + n / 2) / lapsLeft);
+          from += n;
+          return n * load <= (i ? lifeLaps(p.seq[i]) : firstLife);
+        });
+      };
+      if (rel.stops > owed) { const keep = cut(undefined, undefined, owed); if (fits(keep)) rel = keep; }
+      // And its stop goes later only on the price that counts the laps already on the set: without it each re-cut
+      // found the worn set cheap to keep. Where that price would stop sooner than planned, the plan stands.
+      if (oldNext != null && (rel.stops === 0 || lap - 1 + rel.lapsAt[0] > oldNext)) {
+        const ran = Math.max(0, nominal / loadK - firstLife), most = Math.max(rel.stops, owed);
+        let held = cut(ran, tank);
+        if (held.stops > most) held = cut(ran, tank, most);
+        if (fits(held) || !fits(rel)) {
+          if (held.stops > 0 && lap - 1 + held.lapsAt[0] < oldNext) return false;
+          if (!(rel.stops > 0 && held.stops > 0 && held.lapsAt[0] > rel.lapsAt[0])) rel = held;
+        }
+      }
+    }
     if (!rel) return false;
     // OVERDUE (#16068): the player is on or past the box lap, on the set the stop was for. A re-cut can never stop
     // before this lap, so a worn set read as "HOLDING UP" every second lap. The stop is due THIS lap, each lap it is
