@@ -20,7 +20,8 @@ const { loadJs } = gameVm;
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-strategy.js"), "utf8");
 
 function load(extra = {}) {
-  const ctx = { console, PaceMath: { V_FALLBACK: 80 }, ...extra };   // PaceMath.V_FALLBACK: the vTop() a G without one reads
+  const ht = (el, v) => { if (!el) return; const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && v) t.data = v; else el.textContent = v; };
+  const ctx = { console, PaceMath: { V_FALLBACK: 80 }, Dom: extra.Dom || { writer: () => ({ hText: ht }) }, ...extra };
   vm.createContext(ctx); withI18n(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-strategy.js") });   // a filename, so V8 coverage attributes the run to the file
   vm.runInContext("this.HudStrategy = HudStrategy;", ctx);
@@ -316,6 +317,50 @@ test("tick with isOn() false builds no root: no rows, no createElement, the host
   assert.equal(root.hidden, false);
   S.tick(G, p);
   assert.equal(root.children.length, 5, "and not rebuilt");
+});
+
+test("#16673: set() keeps the text node when a value changes twice", () => {
+  const dom = makeDom();
+  const root = dom.byId("hud-strat");
+  root.hidden = true;
+  const rawCreate = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = rawCreate(tag);
+    if (String(tag).toLowerCase() === "b") {
+      let node = null;
+      Object.defineProperty(el, "textContent", {
+        get: () => (node ? node.data : ""),
+        set: (v) => { node = v === "" ? null : { nodeType: 3, nextSibling: null, data: String(v) }; },
+      });
+      Object.defineProperty(el, "firstChild", { get: () => node || null });
+    }
+    return el;
+  };
+  const sb = { console, document: dom.document, PaceMath: { V_FALLBACK: 80 }, HudElements: { isOn: () => true } };
+  vm.createContext(sb);
+  withI18n(sb);
+  loadJs(sb, "js/ui/dom.js", { constToVar: true });
+  vm.runInContext(SRC, sb, { filename: absSrc("js/ui/hud-strategy.js") });
+  vm.runInContext("this.HudStrategy = HudStrategy;", sb);
+  const S = sb.HudStrategy;
+  const p = { rank: 1, prog: 100, speed: 50, tyre: { code: "M" }, lap: 1 };
+  let left = 12;
+  const G = {
+    state: "race", session: "race", cars: [p], ranked: [p], track: { total: 5000 }, vTop: () => 90,
+    tyres: { on: () => true, spent: () => 0.3, lapsLeft: () => left },
+    pits: { estimate: () => ({ lossS: 21 }), planInfo: () => ({ next: 4, code: "H", stops: 1, lapsToStop: 2 }), lossS: () => 21 },
+  };
+  S.tick(G, p);
+  const tyreRow = root.children.find((r) => r.getAttribute("data-k") === "tyre");
+  const cell = tyreRow.children.find((c) => c.tagName === "B");
+  const first = cell.firstChild;
+  assert.ok(first, "precondition: the tyre value has a text node");
+  const was = cell.textContent;
+  left = 11;
+  p.tyre = { code: "H" };
+  S.tick(G, p);
+  assert.notEqual(cell.textContent, was, "precondition: the tyre line changed");
+  assert.equal(cell.firstChild, first, "the same text node after two updates");
 });
 
 // ---------------------------------------------------------------------------

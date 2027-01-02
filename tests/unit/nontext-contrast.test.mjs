@@ -17,13 +17,13 @@
  *   2. the SELECTED state, which the menus signal with colour on a boundary
  *      ("THE ONE SELECTED LOOK" in css/tokens.css: `background: var(--plate-on);
  *      border-color: var(--red)`);
- *   3. the standing claim that `var(--accent)` is DECORATION. Two team skins —
- *      racingbulls #1634cb at 2.21:1 and williams #0f3cc9 at 2.33:1 over
- *      --bg — sit under 3:1, and they are allowed to because every consumer of
+ *   3. the standing claim that `var(--accent)` is DECORATION. racingbulls
+ *      #1634cb at 2.21:1 over --bg sits under 3:1, and it is allowed to because
+ *      every consumer of
  *      that token today is ornament: a scroll-fade nub, a skewed tick before a
  *      section label, the HUD box's left stripe, an 18% wash gradient. The
- *      moment --accent carries a state or identifies a control, those two
- *      skins become a real failure, so the consumer list is frozen below and
+ *      moment --accent carries a state or identifies a control, that skin
+ *      becomes a real failure, so the consumer list is frozen below and
  *      growing it fails this test with that argument attached.
  *
  * COLOUR RESOLUTION. The tokens are `color-mix(in oklab, …)`, so the test
@@ -283,10 +283,8 @@ const ACCENT_DECOR = {
 };
 
 test("every var(--accent) consumer is decoration, so the dark team skins are exempt", () => {
-  // racingbulls #1634cb 2.21:1 and williams #0f3cc9 2.33:1 over --bg. Both are
-  // real brand colours and neither can be brightened without lying about the
-  // team, so the invariant that keeps them legal is the one asserted here:
-  // --accent never carries state and never identifies a control.
+  // racingbulls #1634cb 2.21:1 over --bg. The invariant that keeps it legal is
+  // the one asserted here: --accent never carries state and never identifies a control.
   const found = {};
   for (const file of Object.keys(ACCENT_DECOR)) {
     found[file] = (read(file).match(/var\(--accent(?:-dim)?\)/g) || []).length;
@@ -295,8 +293,7 @@ test("every var(--accent) consumer is decoration, so the dark team skins are exe
   assert.deepEqual(found, expect,
     "the --accent consumer list changed. If the new use is ORNAMENT, add it to " +
     "ACCENT_DECOR with a one-line reason. If it carries a STATE or identifies a " +
-    "control, it is a WCAG 1.4.11 failure on two team skins today (racingbulls " +
-    "2.21:1, williams 2.33:1 over --bg) and needs a second channel or a lighter " +
+    "control, it is a WCAG 1.4.11 failure on racingbulls today (2.21:1 over --bg) and needs a second channel or a lighter " +
     "token — do not just bump the count");
   // And nowhere else may read the token at all.
   const others = fs.readdirSync(path.join(ROOT, "css"))
@@ -323,7 +320,7 @@ test("a team accent may be dark, but --red and --focus must not follow it", () =
 
 test("every team's --accent-ink is READABLE on that team's --accent, and is the better of the two candidates", () => {
   // The radio card's number plate is the one surface painted --accent, so the
-  // number on it is real text over a ground that ranges from #0f3cc9 to
+  // number on it is real text over a ground that ranges from #1634cb to
   // #f5f5f5. 4.5:1 is asserted rather than the 3:1 large-text allowance the
   // 26px plate would earn, so the plate can shrink without this going quiet.
   //
@@ -348,6 +345,26 @@ test("every team's --accent-ink is READABLE on that team's --accent, and is the 
     assert.equal(inkName, scored[0][0],
       `${team}: --accent-ink is ${inkName} (${got.toFixed(2)}:1) but ${scored[0][0]} measures ` +
       `${scored[0][1].toFixed(2)}:1 — the ink is whichever is further, not a preference`);
+  }
+});
+
+test("Williams, Red Bull and Aston Martin HUD accents match Teams.ink (#16673)", () => {
+  const sb = {};
+  for (const f of ["js/core/mat4.js", "js/data/teams.js"]) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
+  }
+  const { Teams } = sb;
+  const toHex = (c) => {
+    const rgb = Teams.ink(c);
+    assert.ok(rgb, "Teams.ink must resolve");
+    return "#" + rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+  };
+  for (const id of ["williams", "redbull", "astonmartin"]) {
+    const t = Teams.LIST.find((x) => x && x.id === id);
+    assert.ok(t, id);
+    const want = toHex(t);
+    const got = decl(tokens, `:root[data-team="${id}"]`, "--accent");
+    assert.equal(got.toLowerCase(), want.toLowerCase(), id);
   }
 });
 
