@@ -1268,6 +1268,52 @@ test('a flag accepted into the card queue retains a live validity check', () => 
   assert.equal(flag.still(), false);
 });
 
+test("#16707 after a safety car the green call waits until the player crosses the line; after a VSC or a yellow it does not", () => {
+  const RC = vm.runInContext("RaceControl", ctx), GREEN = RL.POOLS["eng.green"];
+  const run = (level, { then = 0, back = false, chat = "chatty", ask = false } = {}) => {
+    const r = race({ store: { radioChat: chat, battleEarcon: ask } });
+    r.G.soundOn = true;
+    r.G.netPlay = { active: () => false, ownsRaceControl: () => true, reportCaution() {} };
+    r.G.store = { get: (k, d) => (k === "caution" ? true : d), set() {} };   // the radio kept its own store
+    const rc = RC.create(r.G), calls = () => r.said.filter((s) => GREEN.includes(s.msg)).length;
+    rc.reset();
+    const fly = (v) => { rc.apply({ level: v }); r.G._caution = v; };
+    const go = (n) => { for (let i = 0; i < n; i++) { RC.beginLineStep(r.cars); r.step(.1); } };
+    go(2); fly(level); go(100); fly(0); go(2);
+    const atOnce = calls();
+    go(100);   // well past the line's own 6 s life, still short of the line
+    const short = calls();
+    if (ask) { const reply = r.radio.request(); rc.reset(); return { reply }; }
+    if (then) { fly(then); go(5); if (back) { fly(0); go(5); } }
+    for (let i = 0; i < 600 && r.G.player.lap < 2; i++) go(1);
+    go(5);
+    const out = { atOnce, short, over: calls() };
+    rc.reset();
+    return out;
+  };
+  assert.deepEqual(run(3), { atOnce: 0, short: 0, over: 1 }, "safety car: said once, over the line");
+  assert.deepEqual(run(2), { atOnce: 1, short: 1, over: 1 }, "VSC: at once");
+  assert.equal(run(1).short, 1, "local yellow: at once");
+  assert.equal(run(3, { then: 2 }).over, 0, "a new flag before the line drops the call");
+  assert.deepEqual(run(3, { then: 1, back: true, chat: "key" }), { atOnce: 0, short: 0, over: 1 }, "a yellow in between does not lose it, at any chat level");
+  assert.match(run(3, { ask: true }).reply, /P3/, "a radio check is answered while the call waits, Battle tones on");
+});
+
+test("#16707 no attack call while the player is still held to the line; it comes once the line is behind", () => {
+  const RC = vm.runInContext("RaceControl", ctx), r = race({ store: { radioChat: "chatty" } });
+  r.G.netPlay = { active: () => false, ownsRaceControl: () => true, reportCaution() {} };
+  const rc = RC.create(r.G), fly = (v) => { rc.apply({ level: v }); r.G._caution = v; };
+  const go = (n) => { for (let i = 0; i < n; i++) { RC.beginLineStep(r.cars); r.step(.1); } };
+  const attacks = () => r.radio.debug().log.filter((l) => l.id === "attack" || l.id === "closing").length;
+  rc.reset(); go(2); fly(3); go(100); fly(0); go(150);   // 30 m, half a second, behind BBB throughout
+  assert.ok(RC.lineHeld(r.G.player), "still short of the line");
+  assert.equal(attacks(), 0, "no advice to pass where a pass costs a penalty");
+  for (let i = 0; i < 600 && r.G.player.lap < 2; i++) go(1);
+  go(150);
+  assert.ok(attacks() > 0, "racing again over the line");
+  rc.reset();
+});
+
 test('reset removes old facts and prevents a status reply from the previous session', () => {
   const r = race(); r.step(.1, 150);
   assert.ok(r.radio.debug().facts);

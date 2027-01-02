@@ -20,7 +20,9 @@
  *     predicate: an incident takeover, a car stuck or beached), and
  *     a place TAKEN BACK from a car that passed you under the caution is not a
  *     new offence. A lapped car never changes places here: order is by
- *     cumulative progress, so lapping is not a position change.
+ *     cumulative progress, so lapping is not a position change. After a safety
+ *     car the rule runs on until this car next crosses the line; the caller hands
+ *     tick() RaceControl.passLevel, which says so.
  *  3. GRID IN CHAMPIONSHIP ORDER when no qualifying is held (B2.5.4(a),
  *     B2.3.4(a)). Before anyone has scored there is no order to use, and the
  *     caller keeps its own default; drivers still on zero keep the pace order.
@@ -378,11 +380,12 @@ const SportingRegs = (function () {
   }
 
   // ── LOCAL YELLOW (#10588 C2, B1.8.4 / ISC App. H): a place gained in the
-  // yellow sector is warned, then +5 s (one tariff, not the SC/VSC scale).
+  // yellow sector is warned, then +10 s (2026 Penalty Guidelines, single yellow in
+  // the race: "10s Penalty or Drive-Through"; one tariff, not the SC/VSC scale).
   // `troubled(o)` is the same legal pass as under an SC (a stricken car).
   // A car that came past us may be re-passed: that is the place coming back.
   // Each pass can be charged; reset() is the new race and the red-flag restart.
-  const YELLOW_PEN_S = 5;
+  const YELLOW_PEN_S = 10;
   function createYellowWatch(windowS, troubled) {
     return makePassWatch(windowS, troubled, true);
   }

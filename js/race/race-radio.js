@@ -111,7 +111,7 @@ var RaceRadio = (function () {
           || (spotter && spotter.occupied()) || G.announceBusy
           || (G.radio && G.radio.busy && G.radio.busy())
           || (G.announcer && G.announcer.speaking && G.announcer.speaking())) return false;
-      for (const c of queue.eng.values()) if (c.tier >= 5) return false;
+      for (const c of queue.eng.values()) if (c.tier >= 5 && !(c.wait && c.wait())) return false;   // a line still waiting for the line is not about to speak
       return !(typeof GameAudio !== "undefined" && GameAudio.radioVoicesLive && GameAudio.radioVoicesLive() > 0);
     }
 
@@ -191,6 +191,8 @@ var RaceRadio = (function () {
     const gapT = RadioLines.gapText, timeT = RadioLines.timeText;
     const S = (c) => (watch && watch.nameOf && c ? watch.nameOf(c) || RadioLines.surname(c) : RadioLines.surname(c));
     const lvl = () => CHAT.indexOf(chat);
+    // After a safety car passing stays off until the player's own line (#16707): no "GO GO GO", no "ATTACK" before it.
+    const held = () => RaceControl.lineHeld(G.player), open = (f) => f.caution === LV.GREEN && !held();
     const inPits = (c) => SportingRegs.inPit(c);   // the one in-pits predicate (#7930 m9)
     const cool = (key, cd) => !(m.said.has(key) && t - m.said.get(key) < cd);
     /** A `still` for a line that names a position: dropped once the player's
@@ -208,13 +210,13 @@ var RaceRadio = (function () {
       return { pos: h.pos, outs };
     }
 
-    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold }.
+    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold, wait }.
      *  Returns true when the line was queued (false: chat level, once or cooldown refused it). */
     function offer(c) {
       if (c.driving) {
         const still = c.still;
         c.still = () => { const f = f2(); return f.started && !f.finished && !f.retired && !f.pitting
-          && f.caution === LV.GREEN && (!still || still()); };
+          && open(f) && (!still || still()); };
       }
       if (c.ch === "eng" && (c.chat || 2) > lvl()) return false;
       const cdKey = c.cdKey || c.id;
@@ -230,6 +232,7 @@ var RaceRadio = (function () {
       let out = null;
       for (const [id, c] of queue[ch]) {
         if (ch === "eng" && (c.chat || 2) > lvl()) { queue[ch].delete(id); continue; }
+        if (c.wait && c.wait() && c.still()) { const card = c; card.exp = t + card.ttl; continue; }   // its time to live starts when the wait ends (a card, not a car)
         if (t > c.exp) { drop(c, "expired"); queue[ch].delete(id); continue; }
         if (c.still && !c.still()) { drop(c, "stale"); queue[ch].delete(id); continue; }
         if (c.hold && m.said.has(c.cdKey) && t - m.said.get(c.cdKey) < c.hold) continue;   // waits, is not dropped
@@ -340,7 +343,7 @@ var RaceRadio = (function () {
       c.vars = { pos, ahead: S(f.ahead), behind: S(f.behind) };
       c.key = "eng.lastCalm";
       if (pos === 1) c.key = "eng.lastLead";
-      else if (f.ahead && f.gapA != null && f.gapA < 1.5) {
+      else if (f.ahead && f.gapA != null && f.gapA < 1.5 && !held()) {
         c.key = "eng.lastAttack"; c.vars.gap = gapT(f.gapA);
       } else if (f.behind && f.gapB != null && f.gapB < 1.5) {
         c.key = "eng.lastDefend"; c.vars.gap = gapT(f.gapB);
@@ -454,7 +457,7 @@ var RaceRadio = (function () {
           break;
         }
         case "pitIn": {
-          if (e.car === f.ahead && f.gapA != null && f.gapA <= 4 && !f.pitting && f.caution === LV.GREEN
+          if (e.car === f.ahead && f.gapA != null && f.gapA <= 4 && !f.pitting && open(f)
               && offer({ id: "rivalPit", ch: "eng", tier: 3, chat: 2, cd: 60, key: "eng.rivalPit", vars: { name: S(e.car) }, ttl: 8 })) break;
           friendCall("friendPit", e.car, f);   // wherever they are
           break;
@@ -462,7 +465,7 @@ var RaceRadio = (function () {
         case "friendOff": friendCall("friendOff", e.car, f); break;
         case "mistake": {
           // Nearby rival only — a midfield lock-up the player cannot use is noise.
-          if (f.pitting || f.caution !== LV.GREEN) break;
+          if (f.pitting || !open(f)) break;
           const near = e.car === f.ahead || e.car === f.behind;
           const gap = e.car === f.ahead ? f.gapA : e.car === f.behind ? f.gapB : null;
           if (!near || gap == null || gap > 3.5) break;
@@ -481,8 +484,11 @@ var RaceRadio = (function () {
             refreshYellow(call, f);
             offer(call);
           }
-          else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) offer({ id: "flag", ch: "eng", tier: e.prev >= LV.VSC ? 5 : 3, chat: e.prev >= LV.VSC ? 1 : 3,
-            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN });
+          else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) {
+            const big = e.prev >= LV.VSC || held();
+            offer({ id: "flag", ch: "eng", tier: big ? 5 : 3, chat: big ? 1 : 3, key: "eng.green", vars: {}, ttl: 6,
+              still: () => f2().caution === LV.GREEN, wait: held });
+          }
           break;
         }
         case "hit": {
@@ -550,7 +556,7 @@ var RaceRadio = (function () {
     // ── ENGINEER: situations, re-checked twice a second ─────────────────────
     function engineerState(f, p) {
       if (f.finished || f.retired || f.pitting || !f.started || t < SETTLE_S) return;
-      const green = f.caution === LV.GREEN;
+      const green = open(f);
       if (t >= titleT || t < titleT - TITLE_EVERY_S) { titleT = t + TITLE_EVERY_S; titleCall(p); }
       // The last lap has its own call — except in a one-lap race, which is
       // all last lap and would otherwise have no attack or defend call at all.

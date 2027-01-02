@@ -99,16 +99,27 @@ const RaceControl = (function () {
   const lineEntries = [];
   // Per-car caution mark (#16674): VSC and above. Clear 0 only if already set,
   // so a green race does not grow a new car key.
+  // NO PASSING UNTIL THE LINE (#16707, B5.13.2(c)): under the safety car scLap holds each car's lap. Once the flag drops
+  // the mark stays until the step after that lap ends at the line, so a pass made in the crossing step is judged.
+  // Kept beside the cars: one more key on a car turns it into a V8 dictionary (car-fields.js MUTABLE).
+  const scLap = new WeakMap();
   function stampCaution(cars) {
     if (!cars) return;
+    const sc = isSC(scLive.level);
     const mark = neutralNow ? 1 : 0;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       if (!c) continue;
       if (mark) c._scCaution = 1;
       else if (c._scCaution) c._scCaution = 0;
+      if (sc) scLap.set(c, c.lap || 0);
+      else if (scLive.tail && (c.lap || 0) > scLap.get(c)) scLap.delete(c);   // not on a lap taken back in reverse
     }
   }
+  /** A car the last safety car still holds to its place: the flag is down, the car is not yet over the line. */
+  function lineHeld(c) { return scLive.tail && !isSC(scLive.level) && scLap.has(c); }
+  /** The level a car's passing is judged at: the flag's own, or the safety car's until the line. */
+  function passLevel(c, level) { return !isNeutral(level) && lineHeld(c) ? LEVEL.SC : level; }
   function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; scLive.at = -1; scLive.led = false; flagFell = false; allowFlag = canRaiseFlag; stampCaution(cars); }
   function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
   function settleLine(e, canRaiseFlag = true) {
@@ -172,6 +183,8 @@ const RaceControl = (function () {
   let neutralNow = false, neutralSeq = 0;
   function noteLevel(level) {
     const n = isNeutral(level);
+    scLive.level = level;
+    if (isSC(level)) scLive.tail = true; else if (isRed(level)) scLive.tail = false;   // a red flag restarts from the grid
     if (n && !neutralNow) neutralSeq++;
     neutralNow = n;
   }
@@ -481,6 +494,7 @@ const RaceControl = (function () {
   function create(G) {
     const { store } = G;
     let /** @type {ReturnType<typeof StoppedCars.create> | null} */ stopSrc = null;
+    const playerHeld = () => !!G.player && !isOut(G.player) && lineHeld(G.player);
     return createControl(Object.freeze({
       get state() { return G.state; }, get session() { return G.session; },
       get timeTrial() { return G.timeTrial; }, get practice() { return !!G.practice; },
@@ -491,7 +505,8 @@ const RaceControl = (function () {
       readCaution: () => store.get("caution", false), writeCaution: (on) => { store.set("caution", on); },
       networkActive: () => G.netPlay.active(), ownsRaceControl: () => G.netPlay.ownsRaceControl(),
       reportCaution: (d) => G.netPlay.reportCaution(d),
-      announce: (text, seconds, kind) => typeof G.announce === "function" ? G.announce(text, seconds, kind) : false,
+      announce: (text, seconds, kind) => typeof G.announce !== "function" ? false : text !== scLive.note ? G.announce(text, seconds, kind)
+        : playerHeld() && G.announce(text, seconds, kind, playerHeld),   // dropped from the queue once it is no longer true
       wetness: () => typeof G.trackWetness === "function" ? G.trackWetness() : undefined,
       // W34, lazy: StoppedCars, RetiredCard.
       stopped: (step) => (typeof StoppedCars !== "undefined" ? stopSrc || (stopSrc = StoppedCars.create()) : null)?.picture(G.cars, G.track, step) ?? null,
@@ -589,6 +604,7 @@ const RaceControl = (function () {
     function reset() {
       st = blankState();
       lineTimes.clear(); backLaps.clear();
+      scLive.level = LEVEL.GREEN; scLive.tail = false;
       neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
       clearScLive();
       port.stoppedReset?.();
@@ -621,6 +637,8 @@ const RaceControl = (function () {
         const lap = port.leaderLap;
         st.otHoldLap = lap === null ? null : (lap | 0);
       }
+      // Passing stays off past the flag: say so, so the penalty is never a surprise (#16707). create(G) keeps it from a player already over the line.
+      if (scLive.tail && isNeutral(prev) && !isNeutral(next) && !st.replayOwned) port.announce(scLive.note, 4, "warning");
     }
 
     // Turning it OFF also DROPS a flying flag and publishes it (#11612), or the
@@ -1194,6 +1212,8 @@ const RaceControl = (function () {
     on: false, restart: false, unlap: false, playerLeads: false,
     aiPace: SC_PACE, seed: 1, restartU: 0, cueProg: 0,
     unlapCued: false, tyreCued: false, leaderLap: 0, cueSet: false,
+    level: 0, tail: false,     // noteLevel's: the flag now, and a safety car flew since the last red or reset (lineHeld)
+    note: "NO PASSING UNTIL THE LINE",
     total: 0, lapped: false,   // scQueueFrac's: the lap length, and whether a running car is lapped
     // Per step: cars[] slot of the last scQueueFrac caller (-1 = field not stamped), the leader it was stamped for, byLead built.
     at: -1, atLeader: null, led: false,
@@ -1431,6 +1451,6 @@ const RaceControl = (function () {
     live: () => ({ on: scLive.on, restart: scLive.restart, unlap: scLive.unlap,
       playerLeads: scLive.playerLeads, aiPace: scLive.aiPace, restartU: scLive.restartU }),
   });
-  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, freeSet, classify, shortRun, scQueueFrac, holdCap, scSkill };
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, countback, freeSet, classify, shortRun, scQueueFrac, holdCap, lineHeld, passLevel, scSkill };
 })();
 Object.freeze(RaceControl);

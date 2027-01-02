@@ -149,3 +149,21 @@ test("countback: lapped cars, penalties, and the races it does not apply to", ()
   assert.equal(RC.countback(cars, null), null, "a new race starts an empty record");
   RC.endLineStep();
 });
+
+test("a safety car before the red flag holds nobody to the line after the restart (#16707)", async () => {
+  const s = await createGame({ track: "monza", carMeshes: false });
+  try {
+    await s.race("monza", "day", "dry", { laps: LAPS });
+    s.apex.go(); s.step(300);
+    const RC = s.ctx.RaceControl, live = () => s.G.cars.filter((c) => !c.retired), held = () => live().filter((c) => RC.lineHeld(c)).length;
+    s.apex.caution({ force: 3, cause: "test" }); s.step(10);
+    s.apex.caution({ force: 0 }); s.step(1);
+    assert.equal(held(), live().length, "the safety car's tail: every car is held until the line");
+    s.G.applyCaution({ level: 4, cause: "test" });
+    assert.equal(s.apex.redFlag().state, "count");
+    assert.equal(held(), 0, "on the grid");
+    s.apex.go(); s.G.applyCaution({ level: 0 }); s.step(60);
+    assert.equal(s.apex.caution().level, 0);
+    assert.equal(held(), 0, "racing again, before anyone has crossed the line");
+  } finally { s.close(); }
+});

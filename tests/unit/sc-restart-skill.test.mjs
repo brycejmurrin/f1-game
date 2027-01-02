@@ -455,3 +455,55 @@ test("determinism: two runs with the same seed match restartU, AI pace and unlap
   assert.deepEqual(once(42), once(42));
   assert.notEqual(once(42).u, once(43).u);
 });
+
+// #16707 m1 (B5.13.2(c)): no passing after the safety car until each car's own next crossing of the line.
+test("after a safety car each car is held until it crosses the line, and the player is told; a VSC, a red flag and CAUTIONS off hold nobody", () => {
+  const NOTE = "NO PASSING UNTIL THE LINE";
+  const setup = (level) => {
+    const stills = [], ctx = makeCtx();
+    ctx.announce = (text, s, kind, still) => { ctx.notes.push(text); if (text === NOTE) stills.push(still); return true; };
+    const rc = RC.create(ctx); rc.reset();
+    rc.hold(level, "test"); rc.update(1 / 60); RC.beginLineStep(ctx.cars);
+    return { ctx, rc, stills, told: () => ctx.notes.filter((n) => n === NOTE).length };
+  };
+  const a = setup(3), { leader, p2, lapped } = a.ctx.field;
+  assert.equal(RC.lineHeld(leader), false, "under the safety car itself the flag's own rule applies");
+  a.rc.hold(0); RC.beginLineStep(a.ctx.cars);
+  assert.equal(a.rc.level, 0);
+  for (const c of a.ctx.cars) assert.equal(RC.lineHeld(c), true, "held, each on its own lap");
+  assert.equal(RC.passLevel(leader, 0), 3, "a pass is judged as under the safety car");
+  assert.equal(RC.passLevel(leader, 2), 2, "a flag that flies speaks for itself");
+  assert.equal(a.told(), 1);
+  assert.equal(a.stills[0](), true);
+  leader.lap--; RC.beginLineStep(a.ctx.cars);
+  assert.equal(RC.lineHeld(leader), true, "reversing over the line is not the end of the lap");
+  leader.lap++; RC.beginLineStep(a.ctx.cars);
+  leader.lap++;
+  assert.equal(RC.lineHeld(leader), true, "the crossing step is judged by the rule it began under");
+  RC.beginLineStep(a.ctx.cars);
+  assert.equal(RC.lineHeld(leader), false, "over the line: racing");
+  assert.equal(RC.passLevel(leader, 0), 0);
+  assert.equal(a.stills[0](), false, "a queued notice is dropped once it is not true");
+  assert.ok(RC.lineHeld(p2) && RC.lineHeld(lapped), "the cars behind are still short of it");
+  a.rc.hold(2, "VSC"); a.rc.hold(0);
+  assert.equal(a.told(), 1, "a later VSC does not repeat it to a player already over the line");
+  a.rc.setEnabled(false);
+  assert.equal(RC.lineHeld(p2), false, "CAUTIONS off");
+
+  const v = setup(2);
+  v.rc.hold(0); RC.beginLineStep(v.ctx.cars);
+  assert.ok(v.ctx.cars.every((c) => !RC.lineHeld(c)), "a VSC ends at once");
+  assert.equal(v.told(), 0);
+
+  const s = setup(3);
+  s.rc.hold(2, "VSC"); RC.beginLineStep(s.ctx.cars);
+  assert.equal(s.told(), 0, "still neutralised");
+  s.rc.hold(0);
+  assert.equal(RC.lineHeld(s.ctx.field.leader), true, "a safety car that ends through a VSC still holds");
+  assert.equal(s.told(), 1);
+
+  const r = setup(3);
+  r.rc.apply({ level: 4 }); RC.beginLineStep(r.ctx.cars); r.rc.apply({ level: 0 });
+  assert.ok(r.ctx.cars.every((c) => !RC.lineHeld(c)), "a red flag restarts from the grid");
+  r.rc.reset();
+});
