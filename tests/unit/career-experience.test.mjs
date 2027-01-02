@@ -315,6 +315,20 @@ test("a future calendar tile reads Upcoming, not Ahead (#14164)", () => {
     ["P4 · 12 pts", "NEXT RACE", "Upcoming"]);
 });
 
+test("championship rows speak the team; a history row prints it, so its swatch is hidden (#16659)", () => {
+  const h = realCareer(), c = h.Career.data();
+  c.season.pts = { "haas:0": 10, "ferrari:1": 25 };
+  c.history = [{ year: 2025, team: "ferrari", pos: 3, cPos: 1, wins: 2, podiums: 5, pts: 200 }];
+  h.ui.openHub();
+  const read = (id) => h.dom.byId(id).querySelectorAll(".res-row").map((r) => {
+    const sw = r.querySelector(".res-swatch");
+    return [r.querySelector(".res-name").textContent, sw.getAttribute("role") || "", sw.getAttribute("aria-label") || "", sw.getAttribute("aria-hidden") || ""];
+  });
+  assert.deepEqual(read("cr-right").map((r) => r.slice(1)), [["img", "Scuderia Ferrari", ""], ["img", "Haas", ""]]);
+  h.dom.byId("cr-left").querySelector("#cr-history").onclick();
+  assert.deepEqual(read("ch-body"), [["2025 · Scuderia Ferrari", "", "", "true"]]);
+});
+
 // ── #16338: the career record on its screens (career picker, garage wall, Driver Rating, hub and history) ──
 // Each row is laid over a fresh career; `record` is [seasons, wins, podiums, drivers' titles, constructors' titles].
 const CLOSED = [{ year: 2024, team: "haas", pos: 1, cPos: 1, wins: 4, podiums: 9, pts: 300 },
