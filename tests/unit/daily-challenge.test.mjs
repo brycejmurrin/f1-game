@@ -46,7 +46,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
       CockpitOpts: { haloSize: () => 2, body: () => "full" }, Input: { setSteerSpeedRef() {} },
       els: { hud: { dataset: {} } },   // recomputePlayerMods tags the HUD powertrain
       Tracks: { SEASON: [{ id: "fixture" }], LIST: [{ id: "fixture" }] },
-      getTeamParts: () => saved, getLiveryId: () => "default",
+      getTeamParts: () => saved, raceParts: () => saved, getLiveryId: () => "default",   // no friend race here
       SetupTune: { mods() {}, BB_REF: 0.5, brakeBias() {}, balance() {}, aero() {} },
       modsFor: () => ({}), tyreBaseModsFor: () => ({}), tyres: { applyCompound() {}, optionRecord: () => ({}) } });
     ensureM4(ctx);
