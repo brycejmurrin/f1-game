@@ -6,17 +6,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS } from "../../tools/gfx/pass-census-lib.mjs";
+import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS, holdRain } from "../../tools/gfx/pass-census-lib.mjs";
 import { fieldCell, fieldFails, mainPassRows, installCarFamilies, formatField, FIELD_MIN_CARS } from "../../tools/perf/mesh-census-lib.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { trainCars, parkReport } from "../../tools/gfx/pass-census-lib.mjs";
 
-// Rows as the page records them: [pass key, draw calls, triangles] per top-level render().
-const ROWS = [["output 640x360", 60, 143067], ["rt 256x256", 1, 15496], ["output 640x360", 60, 143067], ["output 230x66", 23, 29595], ["output 640x360", 61, 143100]];
+// Rows as the page records them: [pass key, draw calls, triangles, presented frame] per top-level render().
+const ROWS = [["output 640x360", 60, 143067, 7], ["rt 256x256", 1, 15496, 7], ["output 640x360", 60, 143067, 8], ["output 230x66", 23, 29595, 8], ["output 640x360", 61, 143100, 9]];
 const MEM = { geometries: 193, textures: 45, renderTargets: 14, uniformBuffers: 352, uniformBuffersSize: 95264 };
 
 test("the cell key names circuit, camera, tier, backend and the parked lap fraction", () => {
@@ -27,18 +31,78 @@ test("the cell key names circuit, camera, tier, backend and the parked lap fract
   ], ["monaco|chase|desktop|webgpu|at0.1", "monza|default|mobile|webgl2-stubbed|at0.5", "spa|helmet|desktop|webgpu|at0.1"]);
 });
 
-test("a cell keeps each pass's [min, max] per render and drops the cadence; memory keeps only the boot-stable counter", () => {
+test("a cell keeps each pass's [min, max] per render and per frame, never the window's render count; memory keeps only the boot-stable counter", () => {
   const passes = parkPasses(ROWS);
   assert.deepEqual(passes, {
-    "output 640x360": { renders: 3, calls: [60, 61], tris: [143067, 143100] },
-    "rt 256x256": { renders: 1, calls: [1, 1], tris: [15496, 15496] },
-    "output 230x66": { renders: 1, calls: [23, 23], tris: [29595, 29595] },
+    "output 640x360": { renders: 3, perFrame: [1, 1], calls: [60, 61], tris: [143067, 143100] },
+    "rt 256x256": { renders: 1, perFrame: [0, 1], calls: [1, 1], tris: [15496, 15496] },
+    "output 230x66": { renders: 1, perFrame: [0, 1], calls: [23, 23], tris: [29595, 29595] },
   });
   assert.deepEqual(baselineCell(passes, MEM), {
-    passes: { "output 230x66": { calls: [23, 23], tris: [29595, 29595] }, "output 640x360": { calls: [60, 61], tris: [143067, 143100] }, "rt 256x256": { calls: [1, 1], tris: [15496, 15496] } },
+    passes: { "output 230x66": { perFrame: [0, 1], calls: [23, 23], tris: [29595, 29595] }, "output 640x360": { perFrame: [1, 1], calls: [60, 61], tris: [143067, 143100] }, "rt 256x256": { perFrame: [0, 1], calls: [1, 1], tris: [15496, 15496] } },
     memory: { renderTargets: 14 },
   });
   assert.deepEqual([...PARK_MEMORY_KEYS], ["renderTargets"]);
+});
+
+// #16429: the heavy phone frame (the grid in view, at night, in the wet) and how often each pass runs.
+const FIELD_CELL = { track: "monza", camera: "chase", mobile: true, backend: "webgpu", at: 0.9669411444127509, field: true, night: true, wet: true };
+const window_ = (frames, each) => Array.from({ length: frames }, (_, f) => each(f).map((r) => [...r, 100 + f])).flat();
+const MAIN = ["output 640x360", 119, 563632], BLOOM = ["output 320x180", 1, 1], SHADOW = ["rt 256x256", 1, 16824];
+
+test("a cell with the grid, night or wet has its own key, and the grid's lap fraction is not in it", () => {
+  assert.equal(parkKey(FIELD_CELL), "monza|chase|mobile|webgpu|field|night|wet");
+  assert.equal(parkKey({ ...FIELD_CELL, at: 0.1, field: false, night: false }), "monza|chase|mobile|webgpu|at0.1|wet");
+});
+
+test("runs per frame do not depend on the window, and a pass run twice a frame or twice as often is a diff", () => {
+  const frame = (f) => [MAIN, BLOOM, BLOOM, ...(f % 2 ? [SHADOW] : [])], cell = (n, each) => baselineCell(parkPasses(window_(n, each)), MEM);
+  const want = cell(60, frame), base = { cells: { k: want } }, diffs = (c) => compareParkBaseline(base, "k", c).diffs;
+  assert.deepEqual(Object.values(want.passes).map((p) => p.perFrame), [[2, 2], [1, 1], [0, 1]]);
+  assert.deepEqual(cell(45, frame), want, "a shorter, odd window gives the same cell");
+  assert.deepEqual(diffs(cell(60, (f) => [...frame(f), MAIN])), ['pass "output 640x360" runs per frame [2,2] != baseline [1,1]']);
+  assert.deepEqual(diffs(cell(60, () => [...frame(1)])), ['pass "rt 256x256" runs per frame [1,1] != baseline [0,1]']);
+  const r = parkReport(base, [{ key: "k", cell: cell(60, (f) => [...frame(f), MAIN]) }]);
+  assert.equal(r.lines[0], "k: output 640x360 runs per frame 1 -> 2 (+1)");
+});
+
+test("a parked wet cell draws the same rain on every boot and every frame, and the fall speed and Math.random come back", () => {
+  const boot = (seed, hold) => {
+    let s = seed;
+    const quads = [], random = () => (s = (s * 48271) % 2147483647) / 2147483647;
+    const LT = { rainCount: 360, drizzleCount: 0.3, rainSpeed: 1, rainStreak: 1, rainWind: 0.18, windDir: 0, rainOpacity: 1 };
+    const ctx = vm.createContext({ LightTune: { LT }, PerfGov: { autoShed: () => 0 }, Wind: { state: () => null } });
+    seedLog(ctx);
+    const M = vm.runInContext("Math", ctx);
+    M.random = random;
+    const P = loadJs(ctx, "js/fx/particles.js", { tail: ";Particles" });
+    const held = vm.runInContext(`(${holdRain})`, ctx, { filename: absSrc("tools/gfx/pass-census-lib.mjs") });
+    P.init({ mobileTier: true, drawParticles: (data, floats, add, dirty, stream) => { if (stream === 2) quads.push(floats / 60); } });
+    if (hold) assert.equal(held(), false, "nothing armed yet");
+    P.rainSeed(true); P.rainShow(true);
+    if (hold) assert.equal(held(), true);
+    assert.deepEqual([LT.rainSpeed, M.random === random], [1, true]);
+    for (let i = 0; i < 1200; i++) { P.rainUpdate(1 / 60, [0, 1, 0], 0.5, "chase"); P.draw(); }
+    return [...new Set(quads)];
+  };
+  const held = [1, 2, 3, 4, 5, 6].map((seed) => boot(seed, true));
+  assert.ok(held[0].length === 1 && held[0][0] >= 100, "one count, and the streaks are drawn: " + held[0]);
+  for (const h of held) assert.deepEqual(h, held[0]);
+  assert.ok([1, 2, 3, 4, 5, 6].some((seed) => boot(seed, false).length > 1), "falling rain does move the count");
+});
+
+test("the committed baseline covers the phone with the grid at night in the wet, and one extra draw per rival or a doubled pass fails it", () => {
+  const b = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/pass-census-park.json"), "utf8")), key = parkKey(FIELD_CELL);
+  assert.ok(b.cells[key], "the committed baseline has " + key);
+  for (const [k, c] of Object.entries(b.cells)) for (const [pass, p] of Object.entries(c.passes)) {
+    assert.ok(Array.isArray(p.perFrame) && p.perFrame[1] >= 1, `${k} ${pass} has its runs per frame`);
+  }
+  const main = (k) => b.cells[k].passes["output 640x360"], empty = main("monza|chase|mobile|webgpu|at0.1");
+  assert.ok(main(key).tris[0] > 2 * empty.tris[0] && main(key).calls[0] > empty.calls[0] + 21, "the rivals are in the cell");
+  const moved = (edit) => { const c = structuredClone(b.cells[key]); edit(c.passes["output 640x360"]); return compareParkBaseline(b, key, c); };
+  assert.equal(moved(() => {}).status, "ok");
+  assert.equal(moved((p) => { p.calls = p.calls.map((n) => n + 21); }).status, "diff", "one more draw for each of the 21 rivals");
+  assert.equal(moved((p) => { p.perFrame = p.perFrame.map((n) => n * 2); }).status, "diff", "the main pass run twice");
 });
 
 test("uniform buffers must be flat over the parked window, and an absent count is a failure, not a pass", () => {

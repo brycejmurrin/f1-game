@@ -7,7 +7,10 @@
 // move by 0.1 to 0.2 a frame and the shadow target fires on a different number of frames), so the gate is on a PARKED
 // frame: frozen sim, camera snapped to a fixed fraction of the lap, tier and render scale pinned. A parked pass draws
 // the same thing every time it runs, so what is compared is the count PER RENDER of each pass (its minimum and its
-// maximum over the window), never a per-frame mean, which carries the pass's cadence.
+// maximum over the window), never a per-frame mean, which carries the pass's cadence. The cadence is its own count
+// (#16429): how many times the pass ran in one PRESENTED frame, [min, max], which no window length changes. A pass that
+// runs every second frame is [0, 1]; the same pass twice a frame, or on every frame, is a diff. Limit: every fourth
+// frame is [0, 1] too, so a step between two rates below once a frame is not seen (no pass runs below every second).
 //
 // The compare is exact: no tolerance exists here, and adding one is Bryce's call (#4783).
 //
@@ -26,27 +29,55 @@ export const PARK_MEMORY_KEYS = Object.freeze(["renderTargets"]);
 /** Printed with the cell, never compared. */
 export const PARK_MEMORY_REPORTED = Object.freeze(["textures", "geometries", "uniformBuffers", "uniformBuffersSize"]);
 
-/** One cell's identity: circuit, camera, tier, backend and where on the lap the camera is parked. */
-export function parkKey({ track, camera, mobile, backend, at }) {
-  return [track, camera || "default", mobile ? "mobile" : "desktop", backend, "at" + (at == null ? 0.1 : +at)].join("|");
+/** One cell's identity: circuit, camera, tier, backend, where the camera is parked and a scene that is not the
+ *  circuit's own. `field` is a place by itself: behind the last car of the grid, whatever lap fraction that is. */
+export function parkKey({ track, camera, mobile, backend, at, field, night, wet }) {
+  return [track, camera || "default", mobile ? "mobile" : "desktop", backend, field ? "field" : "at" + (at == null ? 0.1 : +at),
+    ...(night ? ["night"] : []), ...(wet ? ["wet"] : [])].join("|");
 }
 
-/** rows: [passKey, drawCalls, triangles] per top-level render() → { passKey: { renders, calls: [min, max], tris: [min, max] } }. */
+/** rows: [passKey, drawCalls, triangles, frame] per top-level render() →
+ *  { passKey: { renders, perFrame: [min, max], calls: [min, max], tris: [min, max] } }. `frame` is the presented-frame
+ *  number the render belongs to; a frame the pass sat out counts as 0 in `perFrame`. */
 export function parkPasses(rows) {
-  const out = {};
-  for (const [key, calls, tris] of rows || []) {
-    const e = out[key] || (out[key] = { renders: 0, calls: [calls, calls], tris: [tris, tris] });
+  const out = {}, runs = {}, frames = new Set((rows || []).map((r) => r[3]));
+  for (const [key, calls, tris, frame] of rows || []) {
+    const e = out[key] || (out[key] = { renders: 0, perFrame: [0, 0], calls: [calls, calls], tris: [tris, tris] });
+    const n = runs[key] || (runs[key] = new Map());
+    n.set(frame, (n.get(frame) || 0) + 1);
     e.renders++;
     e.calls = [Math.min(e.calls[0], calls), Math.max(e.calls[1], calls)];
     e.tris = [Math.min(e.tris[0], tris), Math.max(e.tris[1], tris)];
   }
+  for (const k of Object.keys(out)) {
+    const n = [...runs[k].values()];
+    out[k].perFrame = [runs[k].size < frames.size ? 0 : Math.min(...n), Math.max(...n)];
+  }
   return out;
 }
 
-/** What goes in the baseline for one cell: the counts, not the cadence (`renders` depends on the window). */
+/**
+ * Page-side, self-contained: hang the "wet" drizzle still, at the same places on every boot. __apex.freeze() stops the
+ * sim and not the rain, and a drop within 0.4 m of the eye is not drawn, so the cell moved by one quad on about one
+ * boot in three (#16429). Reseeds the field from a fixed stream at a fall speed of 1 nm/s; 0 would draw no streak at all.
+ * Returns false when no rain is armed.
+ */
+export function holdRain() {
+  if (!Particles.rainActive()) return false;
+  const LT = LightTune.LT, speed = LT.rainSpeed, random = Math.random;
+  let s = 0x16429;
+  try {
+    LT.rainSpeed = 1e-9;   // read per drop, at the seed only
+    Math.random = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+    Particles.rainSeed(true);
+  } finally { LT.rainSpeed = speed; Math.random = random; }
+  return true;
+}
+
+/** What goes in the baseline for one cell: the counts and the runs per frame, not `renders`, which depends on the window. */
 export function baselineCell(passes, memory) {
   const p = {};
-  for (const k of Object.keys(passes || {}).sort()) p[k] = { calls: passes[k].calls, tris: passes[k].tris };
+  for (const k of Object.keys(passes || {}).sort()) p[k] = { perFrame: passes[k].perFrame, calls: passes[k].calls, tris: passes[k].tris };
   const m = {};
   for (const k of PARK_MEMORY_KEYS) if (memory && typeof memory[k] === "number") m[k] = memory[k];
   return { passes: p, memory: m };
@@ -75,6 +106,7 @@ export function compareParkBaseline(baseline, key, cell) {
     if (!w) diffs.push(`pass "${k}" is not in the baseline (calls ${g.calls} tris ${g.tris})`);
     else if (!g) diffs.push(`pass "${k}" did not run (baseline calls ${w.calls} tris ${w.tris})`);
     else {
+      if (!same(w.perFrame, g.perFrame)) diffs.push(`pass "${k}" runs per frame ${JSON.stringify(g.perFrame)} != baseline ${JSON.stringify(w.perFrame)}`);
       if (!same(w.calls, g.calls)) diffs.push(`pass "${k}" calls ${JSON.stringify(g.calls)} != baseline ${JSON.stringify(w.calls)}`);
       if (!same(w.tris, g.tris)) diffs.push(`pass "${k}" tris ${JSON.stringify(g.tris)} != baseline ${JSON.stringify(w.tris)}`);
     }
@@ -116,7 +148,7 @@ export function collectBaseline(files, source) {
   }
   const sorted = {};
   for (const k of Object.keys(cells).sort()) sorted[k] = cells[k];
-  return { baseline: { _doc: "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] draw calls and triangles per render on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.", source, cells: sorted }, conflicts };
+  return { baseline: { _doc: "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] runs per presented frame, and the [min, max] draw calls and triangles per render, on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.", source, cells: sorted }, conflicts };
 }
 
 /** The cars in a merge train's PR body (tools/ci/merge-train.mjs renderManifest): [{ pr, ref }]; [] when it has none.
@@ -139,6 +171,7 @@ export function parkChanges(baseline, parks) {
     for (const k of [...new Set([...Object.keys(wp), ...Object.keys(gp)])].sort()) {
       add(key, `${k} triangles`, wp[k]?.tris, gp[k]?.tris);
       add(key, `${k} draw calls`, wp[k]?.calls, gp[k]?.calls);
+      add(key, `${k} runs per frame`, wp[k]?.perFrame, gp[k]?.perFrame);
     }
     for (const k of PARK_MEMORY_KEYS) add(key, `memory ${k}`, want.memory?.[k], cell.memory?.[k]);
   }
