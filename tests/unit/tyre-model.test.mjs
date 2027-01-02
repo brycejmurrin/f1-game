@@ -1879,7 +1879,7 @@ function info(s, c) { return s.info(c); }
   // Top level: each name has a js/ reader. `_t`: test-only (#10142).
   const KEYS = ["isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR_R", "CURVE_FALL_W_R", "CURVE_HOLD_R",
     "MIN_LIFE_LAPS", "freeze", "thaw", "optTemp", "brakeBeta", "brakeFront", "arcTemps", "T_WINDOW", "BLIST_OVER", "classRecord",
-    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "tractionMul", "RAIN", "aquaInto",
+    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "tractionMul", "RAIN", "CAUTION_WEAR", "aquaInto",
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
@@ -2164,4 +2164,39 @@ test("#15546 W17: a fresh set does not inherit the old set's last-lap rate", () 
   for (let i = 0; i < 5386; i++) { c.prog += 1; s.update(c, 1 / 60); }
   env.wet = 1; s.fit(c, T.classRecord("inter"));
   assert.ok(Math.abs(s.lapsLeft(c) - s.planLaps(1, 25)) < 1e-9, `a new inter on a wet road plans its whole life: ${s.lapsLeft(c)}`);
+});
+
+// #16674 m1: wear is distance × load, so a slow lap currently spends the set
+// like a racing lap. Race control stamps `_scCaution` at VSC and above; the
+// wear step reads that mark and nothing about curvature or the racing line.
+test("#16674: two laps under the caution mark wear clearly less than two racing laps, for the player and the AI", () => {
+  const wear = (extra, speed) => {
+    const s = ctxFor({ laps: 20 }); s.setLevel("real");
+    const c = freshCar(s, 0.74, Object.assign({ speed }, extra));
+    run(s, c, 2, { speed });
+    return c.tyreWear;
+  };
+  const green = wear({}, 60);
+  const greenAgain = wear({}, 60);
+  assert.equal(greenAgain, green, "green-flag wear is unchanged");
+  const slowUnmarked = wear({}, 27);
+  assert.ok(Math.abs(slowUnmarked - green) / green < 0.2,
+    `a slow lap without the caution mark still wears like racing (${slowUnmarked} vs ${green})`);
+  const sc = wear({ _scCaution: 1 }, 27);
+  const vsc = wear({ _scCaution: 1 }, 36);
+  assert.ok(sc < green * 0.6, `two safety-car laps wear clearly less: ${sc} vs racing ${green}`);
+  assert.ok(vsc < green * 0.6, `two VSC laps wear clearly less: ${vsc} vs racing ${green}`);
+  const playerGreen = wear({ human: true, yawRateCur: 0, axFrac: 0, skidIntensity: 0 }, 60);
+  const playerSc = wear({ human: true, yawRateCur: 0, axFrac: 0, skidIntensity: 0, _scCaution: 1 }, 27);
+  assert.ok(playerSc < playerGreen * 0.6, `the player also saves the set under the mark: ${playerSc} vs ${playerGreen}`);
+  const marked = ctxFor({ laps: 20 }); marked.setLevel("real");
+  const onMark = freshCar(marked, 0.74, { _scCaution: 1, speed: 27 });
+  run(marked, onMark, 2, { speed: 27 });
+  assert.ok(Math.abs(marked.cautionLaps(onMark) - 2) < 0.05, `two caution laps are counted: ${marked.cautionLaps(onMark)}`);
+  const open = ctxFor({ laps: 20 }); open.setLevel("real");
+  const racingCar = freshCar(open, 0.74);
+  run(open, racingCar, 2);
+  assert.equal(open.cautionLaps(racingCar), 0, "a racing lap adds no caution distance");
+  marked.fit(onMark, { id: "t", code: "M", life: 0.74, off: 0, tread: 0, colour: [1, 1, 1] });
+  assert.equal(marked.cautionLaps(onMark), 0, "a fitted set starts with no caution distance");
 });

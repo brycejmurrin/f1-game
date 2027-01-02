@@ -97,7 +97,19 @@ const RaceControl = (function () {
   // presentation after every owner has reported its crossings for this step.
   let lineCars = null, flagFell = false, allowFlag = true;   // flagFell: a car took the flag this step (#8139)
   const lineEntries = [];
-  function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; scLive.at = -1; scLive.led = false; flagFell = false; allowFlag = canRaiseFlag; }
+  // Per-car caution mark (#16674): VSC and above. Clear 0 only if already set,
+  // so a green race does not grow a new car key.
+  function stampCaution(cars) {
+    if (!cars) return;
+    const mark = neutralNow ? 1 : 0;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (!c) continue;
+      if (mark) c._scCaution = 1;
+      else if (c._scCaution) c._scCaution = 0;
+    }
+  }
+  function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; scLive.at = -1; scLive.led = false; flagFell = false; allowFlag = canRaiseFlag; stampCaution(cars); }
   function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
   function settleLine(e, canRaiseFlag = true) {
     const { c, cross, time, target, cars } = e;

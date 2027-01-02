@@ -76,6 +76,9 @@ const CarFields = (function () {
       "a reset that ADDED them was a late add on every car, and once stallT took one more slot it dropped all 22 " +
       "cars to dictionary mode (hunt-apex-aiplace-reset-vm)",
       ["_incidentOwned", "slipDeg"]],
+    // #16674: race-control.js stampCaution writes 1 at VSC and above, and 0 on green only if the mark was already set.
+    ["per-car caution mark the tyre model reads so wear drops behind the safety car and under VSC",
+      ["_scCaution"]],
   ];
 
   const KEYS = [];
@@ -461,6 +464,7 @@ const CarFields = (function () {
     if (!("stallT" in c)) c.stallT = undefined;
     if (!("_incidentOwned" in c)) c._incidentOwned = undefined;
     if (!("slipDeg" in c)) c.slipDeg = undefined;
+    if (!("_scCaution" in c)) c._scCaution = undefined;
     return c;
   }
 
