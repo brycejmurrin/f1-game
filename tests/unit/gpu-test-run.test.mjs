@@ -549,3 +549,102 @@ test("gpu-test-run: 1,200 readings rounded to 1 ms still show a 0.3 ms change in
   assert.equal(a.p50, b.p50, "the middle value cannot see it");
   assert.ok(Math.abs(b.mean - a.mean - 0.3) < 0.1, `mean moved ${b.mean - a.mean}`);
 });
+
+// #16683: a screen that calls back every `ms`, with `cpu` ms of work in each frame and a GPU timer reading `gpu` ms (null: no timer).
+async function heldRun({ ms = 1000 / 30, cpu = 4, gpu = 5, ua = "test", tier = 60, pausedIn = [], whole = true, stall = 0 } = {}) {
+  const h = lifecycle({ supported: gpu !== null }), S = vm.runInContext("PerfSpans", h.ctx), clock = h.ctx.performance.now;
+  let scale = 1, own = 0, off = 0, draws = 0, n = 0, result = null;
+  const place = { s: 100, total: 5000, paused: false };
+  Object.assign(h.gfx, { getRenderScale: () => scale, setRenderScale: (s) => { scale = s; }, getDprBoost: () => own, setDprBoost: (b) => { own = b; } });
+  if (whole) h.gfx.__tlx = {};
+  h.ctx.performance.now = () => clock() + off;
+  h.G.locate(() => place, () => ({ width: 1e6 * Math.max(1.5, own), height: 1 }));
+  Object.assign(h.ctx, { window: { devicePixelRatio: 3 }, navigator: { userAgent: ua, platform: "x", maxTouchPoints: 5 } });
+  vm.runInContext("var RenderRate", h.ctx);
+  h.ctx.RenderRate = { drawCount: () => draws, state: () => ({ mode: String(tier), tier, drawn: draws, skipped: 0 }) };
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 30000 && !result; i++) {
+    place.paused = pausedIn.some((id) => h.G.status().state.endsWith(" " + id));
+    if (!place.paused) draws++;
+    S.begin("frame"); off = cpu; S.end("frame"); off = 0;
+    if (gpu !== null) h.sample(++n, 0, gpu);
+    h.frame(stall && i % 300 === 299 ? stall : ms);
+  }
+  assert.equal(result.reason, "complete");
+  return J(result);
+}
+
+test("GPU TEST on a screen held at 30 with short frame work names Low Power Mode and gives no score (#16683)", async () => {
+  for (const tier of [60, 45]) {
+    const r = await heldRun({ tier });
+    assert.equal(r.headroom.why, "the screen is being held at 30 updates a second. Low Power Mode may be on: turn it off and run again", String(tier));
+    assert.deepEqual([r.headroom.score, r.headroom.atLeast, r.headroom.missedAt, r.fill.limited, r.phases.length], [null, false, null, "held at 30 by the screen", 7]);
+  }
+});
+
+test("GPU TEST: long CPU or GPU time at 30 keeps the slow verdict; 60, and a chosen 30, are unchanged (#16683)", async () => {
+  for (const work of [{ cpu: 25 }, { gpu: 25 }, { cpu: 25, gpu: null }, { cpu: 25, gpu: 60, ua: "iPhone" }]) {
+    const { headroom, fill } = await heldRun(work);
+    assert.deepEqual([headroom.score, headroom.why, fill.limited], [0, "frames already come late at the smallest picture", "late at every picture size"], JSON.stringify(work));
+  }
+  const ok = await heldRun({ ms: 1000 / 60 });
+  assert.deepEqual([ok.headroom.score, ok.headroom.atLeast, ok.fill.limited, ok.notMeasured], [3, true, "limited by the screen", []]);
+  assert.equal((await heldRun({ tier: 30 })).headroom.atLeast, true);
+});
+
+test("GPU TEST at 30 says it cannot tell when the work is not known to fit one refresh (#16683)", async () => {
+  for (const work of [{ gpu: null }, { gpu: 60, ua: "iPhone" }, { cpu: 12, gpu: 12 }, { whole: false }]) {
+    const { headroom, fill } = await heldRun(work);
+    assert.deepEqual([headroom.score, fill.limited], [null, "at 30 at every picture size"], JSON.stringify(work));
+  }
+  assert.equal((await heldRun({ gpu: 9, ua: "iPhone" })).fill.limited, "held at 30 by the screen", "a GPU time that reads too long and is still short");
+  assert.equal((await heldRun({ stall: 1500 })).fill.limited, "held at 30 by the screen", "a stall in each window");
+  assert.equal((await heldRun({ gpu: 25, whole: false })).headroom.score, 0, "part of the frame is already too long");
+});
+
+test("screenHold needs every measured size at 30, the smallest among them (#16683)", () => {
+  const G = load(), row = (id, fps, late = 1) => ({ id, late, p50: 1000 / fps, callbacks: { fps }, spans: { frame: { n: 99, mean: 4 } }, gpu: { n: 99, mean: 4 } });
+  assert.ok(G.screenHold([row("s50", 30), row("s75", 30.9), row("s100", 29.1)]));
+  assert.equal(G.screenHold([row("s50", 60), row("s75", 30), row("s100", 30)]), null);
+  assert.equal(G.screenHold([row("s50", 30), row("s75", 30), row("s100", 20)]), null);
+  assert.equal(G.screenHold([row("s50", 30, null), row("s75", 30), row("s100", 30)]), null);
+  assert.equal(G.screenHold([]), null);
+});
+
+test("GPU TEST names a step paused all the way through, and no score rests on it (#16683)", async () => {
+  const top = await heldRun({ ms: 1000 / 60, pausedIn: ["s100", "default"] });
+  assert.deepEqual([top.notMeasured, top.phases.find((p) => p.id === "s100").late], [["default", "s100"], null]);
+  assert.equal(top.headroom.score, 3, "larger pictures kept up");
+  const slow = await heldRun({ cpu: 25, pausedIn: ["s50"] });
+  assert.deepEqual([slow.notMeasured, slow.headroom.score, slow.fill.limited], [["s50"], null, "late at every picture size"]);
+  assert.equal(slow.headroom.why, "a picture smaller than the first late one was not measured (s50)");
+  const G = load(), h = (...rows) => G.headroom(rows.map(([id, px, late]) => ({ id, px, late })));
+  assert.equal(h(["a", 1e6, 0], ["b", 2e6, null], ["c", 3e6, 1]).score, null, "the answer may be b");
+  assert.equal(h(["a", 1e6, 0], ["b", 2e6, 1], ["c", 3e6, null]).score, 1, "c is past the first late one");
+  assert.equal(h(["a", 1e6, 0], ["b", 2e6, null], ["b2", 2e6, 0], ["c", 3e6, 1]).score, 2, "measured another time");
+});
+
+test("GPU TEST skips a ramp step that does not enlarge the canvas, and does not call it unmeasured (#16683)", async () => {
+  const h = lifecycle();
+  let own = 0, result = null;
+  Object.assign(h.gfx, { getDprBoost: () => own, setDprBoost: (n) => { own = n; } });
+  h.G.locate(null, () => ({ width: 1e6 * Math.min(2, Math.max(1.5, own)), height: 1 }));   // the canvas stops growing at 2
+  h.ctx.window = { devicePixelRatio: 3 };
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 30000 && !result; i++) h.frame(1000 / 60);
+  assert.deepEqual(J(result.phases.slice(7).map((p) => p.id)), ["ramp 1.75", "ramp 2"]);
+  assert.deepEqual([J(result.notMeasured), result.headroom.score, result.headroom.atLeast, own], [[], 2, true, 0]);
+});
+
+test("GPU TEST whose race never starts ends with no steps, no score and the holds released (#16683)", async () => {
+  const h = lifecycle({ governed: true });
+  let result = null, state = "loading";
+  h.ctx.SoakRun.status = () => ({ state, reason: state === "done" ? "no-race" : null });
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 100; i++) h.frame(1000);
+  assert.deepEqual([result, h.G.status().state], [null, "starting"]);
+  state = "done"; h.frame(16);
+  assert.deepEqual([result.reason, result.phases.length, result.fill, result.headroom.score], ["soak-no-race", 0, null, null]);
+  assert.deepEqual([J(result.notMeasured), h.G.active()], [[], false]);
+  assert.deepEqual(h.ctx.quality(), OWN);
+});

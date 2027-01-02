@@ -8,6 +8,7 @@
 // is never more than "unknown". Order that hides heat best: base, new, base again.
 // Both builds must have driven the same race: same cars, same road, no more race time lost to slow frames (#16442).
 // Exit 0: an answer (faster, slower, unknown). Exit 2: refused, the runs were not made under the same conditions.
+// Also exit 2: a possible slowdown, every race of new at 30 screen updates a second and base's at more (#16683).
 import { readFileSync } from "node:fs";
 import { CliArgError, exitIfHelp, runCli } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
@@ -81,8 +82,11 @@ export function unusable(run, name) {
 const build = (run) => { const m = counted(run)[0].made; return { sha: m.sha, labs: [...(m.labs || [])].sort() }; };
 const sameBuild = (a, b) => JSON.stringify(build(a)) === JSON.stringify(build(b));
 
-// The refresh rate a run's callbacks sat on, or none: a screen held at 30 (iOS Low Power Mode) is not a slower build.
+// The refresh rate a run's callbacks sat on, or none. At 30 it may be a screen held there (iOS Low Power Mode) or a build that slow.
 const refresh = (run) => counted(run).map((l) => [30, 60, 90, 120].find((hz) => Math.abs(l.steps[0].callbacks?.fps - hz) <= 1.5)).filter(Boolean);
+
+// The one rate every counted race of a run sat on, or null.
+const heldRate = (run) => { const hz = refresh(run); return hz.length === counted(run).length && new Set(hz).size === 1 ? hz[0] : null; };
 
 /** base, next: results. same: more runs of base's own build. Pure. */
 export function compare(base, next, same = []) {
@@ -94,18 +98,24 @@ export function compare(base, next, same = []) {
     const d = differ(ref, { ...device(run), ...legConditions(counted(run)[0]) });
     if (d.length) return no(`${name} and base differ in: ${d.join(", ")}`);
   }
-  if (new Set(named.flatMap(([, run]) => refresh(run))).size > 1) return no("the screen ran at more than one refresh rate (Low Power Mode?)");
-  const first = counted(base)[0].drive, unproved = named.find(([, run]) => counted(run).some((l) => !raceKnown(l.drive)));
-  for (const [name, run] of named) for (const [i, l] of counted(run).entries()) {
-    const d = otherRace(first, l.drive);
-    if (d) return no(`${name}, race ${i + 1}, was not the same race as base's first: they differ in ${d}. Run it again`);
-  }
   const again = same.findIndex((r, i) => [base, ...same.slice(0, i)].some((o) => o.startedAt === r.startedAt));
   if (again >= 0) return no(`same ${again + 1} is a run already given: run the base build a second time`);
   const wrong = same.findIndex((r) => !sameBuild(base, r));
   if (wrong >= 0) return no(`same ${wrong + 1} is not base's build and switches`);
   const a = build(base), b = build(next), oneBuild = sameBuild(base, next);
   if (a.sha !== b.sha && JSON.stringify(a.labs) !== JSON.stringify(b.labs)) return no("base and new differ in both the build and the test switches: change one at a time");
+  const rates = named.map(([, run]) => heldRate(run)), [was, now] = rates;
+  if (!oneBuild && was && now && was !== now && Math.min(was, now) === 30 && rates.slice(2).every((hz) => hz === was)) {
+    const slow = now === 30 ? "new" : "base";
+    return { answer: slow === "new" ? "possible slowdown" : "unknown", base: a, new: b, rows: [],
+      why: `every finished race of ${slow} ran at 30 screen updates a second and every one of the other build at ${Math.max(was, now)}. ${slow} may be much slower, or Low Power Mode was on for it. Check Low Power Mode is off, then run each build once more, in turn` };
+  }
+  if (new Set(named.flatMap(([, run]) => refresh(run))).size > 1) return no("the screen ran at more than one refresh rate (Low Power Mode?)");
+  const first = counted(base)[0].drive, unproved = named.find(([, run]) => counted(run).some((l) => !raceKnown(l.drive)));
+  for (const [name, run] of named) for (const [i, l] of counted(run).entries()) {
+    const d = otherRace(first, l.drive);
+    if (d) return no(`${name}, race ${i + 1}, was not the same race as base's first: they differ in ${d}. Run it again`);
+  }
 
   const rows = [];
   for (const m of METRICS) {
@@ -154,6 +164,6 @@ async function main() {
   };
   const r = compare(read(files[0]), read(files[1]), same.map(read));
   console.log(json ? JSON.stringify(r, null, 2) : report(r));
-  if (r.answer === "refused") process.exitCode = 2;
+  if (r.answer === "refused" || r.answer === "possible slowdown") process.exitCode = 2;
 }
 if (isMain(import.meta.url)) runCli(main);

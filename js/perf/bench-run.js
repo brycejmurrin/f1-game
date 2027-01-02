@@ -643,7 +643,7 @@ const BenchRun = (function () {
     return rows;
   }
   // What the results page says about how the run was made: a mixed run first, then the build and its switches, then
-  // each GPU TEST's headroom where the screen hid the fill slope. Pure.
+  // each GPU TEST's unmeasured steps and headroom (or why there is none) where the screen hid the fill slope. Pure.
   function madeNotes(plan) {
     const out = [], WORD = { sha: "the build", labs: "the test switches", preset: "the graphics preset", field: "the number of cars", mirror: "the mirror setting" };
     const legs = plan.legs || [], made = legs.map((l) => l.made).filter(Boolean);
@@ -652,7 +652,9 @@ const BenchRun = (function () {
     if (made.length) out.push("Build " + one("sha") + " · test switches: " + one("labs"));
     legs.forEach((l) => {
       const g = l.gpuTest, h = g && g.headroom;
-      if (!h || h.score === null) return;
+      if (g && g.notMeasured && g.notMeasured.length) out.push(l.label + ": not measured, no frame was drawn (paused?): " + g.notMeasured.join(", "));
+      if (!h) return;
+      if (h.score === null) { if (h.why) out.push(l.label + ": no headroom score, " + h.why); return; }
       out.push(l.label + ": " + (g.fill && g.fill.limited ? g.fill.limited + ", " : "") + "headroom " + (h.atLeast ? "at least " : "") + h.score + " megapixels");
     });
     return out;
