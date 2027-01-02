@@ -124,7 +124,10 @@ test("#14976 R33: a safety car brings an AI in before its planned lap, and that 
     assert.equal(calls.size, 0, `control: nobody was called in on green: ${show([...calls.values()])}`);
     G.holdCaution(3, "SAFETY CAR");
     const early = () => [...calls.values()].filter((r) => r.why === "caution" && r.lap < r.due);
-    for (let i = 0; i < 180 * 60 && !(early().length && early().every((r) => r.out)); i++) { a.step(1 / 60, 1); watch(); }
+    // 180 s covered the old caution wear. With the slower caution set, a call just
+    // past pit entry needs a full lap at safety-car pace: the slowest early stop
+    // left the lane 313.68 s after the caution (#16674). Cap is that time plus ~20%.
+    for (let i = 0; i < 377 * 60 && !(early().length && early().every((r) => r.out)); i++) { a.step(1 / 60, 1); watch(); }
     assert.equal(G.cautionLevel(), 3, "control: the safety car is still out");
     assert.ok(early().length >= 3, `${early().length} cars were called in early by the safety car:\n${show([...calls.values()])}`);
     const unserved = early().filter((r) => !r.out || !(r.inLap < r.due) || r.stops !== 1 || r.fitted !== r.planned || r.fitted === r.from);
