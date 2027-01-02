@@ -292,11 +292,23 @@ test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11
     ["clip-audit.cjs", ["monaco", "--gate=1"]],
     ["clip-audit.cjs", ["monaco", "--gate=true"]],
     ["clip-audit.cjs", ["--all=1"]],
+    // #16719: a second circuit was dropped and the run passed on the first alone.
+    ["clip-audit.cjs", ["monaco", "monza", "--gate"]],
+    ["clip-audit.cjs", ["monaco", "5", "--gate"]],
+    ["clip-audit.cjs", ["--all", "monaco", "--gate"]],
   ];
   for (const [tool, args] of rows) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
     assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
-    assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path/, `${tool} ${args.join(" ")} names no reason`);
+    assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path|takes one <trackId> or --all/, `${tool} ${args.join(" ")} names no reason`);
+  }
+});
+
+test("clip-audit still takes one circuit beside a flag's value, or after a flag (#16719)", () => {
+  for (const args of [["monaco", "--depth", "0.5", "--gate", "--json"], ["--json", "--gate", "monaco"]]) {
+    const r = nodeRun(path.join(ROOT, "tools", "track", "clip-audit.cjs"), args, {}, { timeout: 60000 });
+    assert.equal(r.status, 0, `${args.join(" ")}\n${r.stderr}`);
+    assert.deepEqual(JSON.parse(r.stdout).map((row) => row.id), ["monaco"], args.join(" "));
   }
 });
 
