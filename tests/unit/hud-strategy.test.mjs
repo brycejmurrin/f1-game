@@ -20,7 +20,8 @@ const { loadJs } = gameVm;
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-strategy.js"), "utf8");
 
 function load(extra = {}) {
-  const ctx = { console, PaceMath: { V_FALLBACK: 80 }, ...extra };   // PaceMath.V_FALLBACK: the vTop() a G without one reads
+  const ht = (el, v) => { if (!el) return; const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && v) t.data = v; else el.textContent = v; };
+  const ctx = { console, PaceMath: { V_FALLBACK: 80 }, Dom: extra.Dom || { writer: () => ({ hText: ht }) }, ...extra };
   vm.createContext(ctx); withI18n(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-strategy.js") });   // a filename, so V8 coverage attributes the run to the file
   vm.runInContext("this.HudStrategy = HudStrategy;", ctx);

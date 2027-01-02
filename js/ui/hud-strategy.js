@@ -100,7 +100,7 @@ const HudStrategy = (function () {
   }
 
   const doc = typeof document !== "undefined" ? document : null;
-  let root = null, nodes = null, put = (el, v) => { if (el) el.textContent = v; };
+  let root = null, nodes = null, h;
   const last = { tyre: "", loss: "", next: "", uc: null, ucWho: null, cov: null, covWho: null };
   let short = false, shortPlayer = null, shortNext = null;
   const ctx = { hasRival: false, rivalInPit: false, rivalLapped: false, stopLeft: false, gapS: 0, lossS: 0, rivalWear: 0, myWear: 0 };
@@ -108,7 +108,7 @@ const HudStrategy = (function () {
 
   function build() {
     if (!(root ||= doc.getElementById("hud-strat"))) return false;
-    try { put = Dom.writer().hText; } catch (_) { put = (el, v) => { if (el) el.textContent = v; }; }
+    h = Dom.writer().hText;
     nodes = {};
     const row = (k, head) => {
       const el = doc.createElement("div");
@@ -181,19 +181,14 @@ const HudStrategy = (function () {
     if (!gate.due(P.sectorKey(player.lap, G.sectorIdx))) return P.settle(dl, uc, oc, a, behind, nodes, mid);
     dl.uc = uc; dl.oc = oc; dl.ucWho = uc ? a : null; dl.ocWho = oc ? behind : null;
     nodes.ucdRow.hidden = !uc;
-    put(nodes.ucd, uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "");
+    h(nodes.ucd, uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "");
     nodes.ocdRow.hidden = !oc;
-    put(nodes.ocd, oc ? P.fmt(oc.s) + " · " + oc.laps + " L" + (behind.code ? " " + behind.code : "") : "");
+    h(nodes.ocd, oc ? P.fmt(oc.s) + " · " + oc.laps + " L" + (behind.code ? " " + behind.code : "") : "");
     nodes.replyRow.hidden = mid || !P.live(uc, oc);
     return true;
   }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("strat");
-  function set(k, v) {
-    if (last[k] === v) return false;
-    last[k] = v;
-    put(nodes[k], v);
-    return true;
-  }
+  function set(k, v) { if (last[k] !== v) { last[k] = v; h(nodes[k], v); return true; } return false; }
 
   /** js/ui/hud.js, once per HUD tick. Reads G; never writes a car. */
   function tick(G, player, readouts) {
@@ -251,7 +246,7 @@ const HudStrategy = (function () {
     if (uc !== last.uc || (uc && a !== last.ucWho)) {
       last.uc = uc; last.ucWho = uc ? a : null; dirty = true;
       nodes.ucRow.hidden = !uc;
-      nodes.uc.textContent = uc ? (a.code || "") : "";
+      h(nodes.uc, uc ? (a.code || "") : "");
     }
     bctx.hasBehind = !!behind && !behind.retired;
     bctx.stopLeft = ctx.stopLeft;
@@ -270,7 +265,7 @@ const HudStrategy = (function () {
     if (cov !== last.cov || (cov && behind !== last.covWho)) {
       last.cov = cov; last.covWho = cov ? behind : null; dirty = true;
       nodes.covRow.hidden = !cov;
-      nodes.cov.textContent = cov ? (behind.code || "") : "";
+      h(nodes.cov, cov ? (behind.code || "") : "");
     }
     dirty = paintDelta(G, player, a, behind, left, pl, tyres) || dirty;
     if (dirty) {

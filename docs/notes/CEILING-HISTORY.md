@@ -1,10 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2027-01-01 — PR #<n> (cursor/hud-accent-ink-16673): #16673 HUD Teams.ink accent and strategy hText in-place writes
-
-`(tree) eagerCodeBytes` 4206144 → **4206293** (+149). Deliberate raise past the absorb: runtime `Teams.ink` for custom HUD accents in `js/ui/hud-skin.js`, Dom `hText` for strategy value cells in `js/ui/hud-strategy.js`, and Williams / Red Bull / Aston Martin `--accent` rows aligned to `Teams.ink` in `css/tokens.css` (#16673).
-Fragment: `ratchets.d/cursor--hud-accent-ink-16673.json`.
-
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)
 
 `(tree) eagerCodeBytes` 4192103 → **4195468** (+3365). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the two scripts in `index.html` that load `css/home-grouped.css` and arrange Home before first paint. The blocking CSS ceiling did not move: that sheet loads only when Grouped is on.
