@@ -94,10 +94,11 @@ var AiPitWall = (function () {
     // A scripted plan is the record, the player's seat included: a re-cut would drop its stops (#14651).
     // Only a stop the player has missed leaves it.
     // A RED FLAG'S FREE CHANGE (#16720) is a set on the log that is not a counted stop. The pinned stop count was for the
-    // race before it, and a player's recorded plan with no stop left is cut afresh.
+    // race before it, and a player's recorded plan with no stop left is cut afresh. Only a recording (it has realFrom):
+    // a drill also fits a set with no stop, and its scripted plan never moves.
     const ai = world.persona === "ai", done = c.pitStops || 0;
     const freed = (Array.isArray(c.tyreLog) ? c.tyreLog.length : 1) - 1 > done, pin = freed ? null : plan.pin;
-    if (plan.scripted && (ai || !freed || plan.lapsAt[done] != null)) return !ai && dropMissed(c, world.laps);
+    if (plan.scripted && (ai || !freed || !plan.realFrom || plan.lapsAt[done] != null)) return !ai && dropMissed(c, world.laps);
     if (!ai && c.pitArmed) return false;   // the stop is called: no "extend to lap 23" over BOX BOX (#16039)
     const wantTread = world.wantTread;
     const tyres = world.tyres;

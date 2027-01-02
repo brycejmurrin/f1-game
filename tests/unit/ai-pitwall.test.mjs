@@ -659,6 +659,7 @@ function redFlagRace({ laps, red, seq, lapsAt, pin = null, scripted = false, hum
   m.setLevel("real");
   const life = (cls) => R.Tyre.AI_CLASS[cls].life, set = (cls) => ({ tread: 0, code: CODE[cls], life: life(cls) });
   const plan = { stops: lapsAt.length, seq, lapsAt, stints: [], pitLossLaps: 0.25, loadK: 1, pin, roll: 0.5, scripted };
+  if (scripted) plan.realFrom = lapsAt.map((n) => n + 1);   // what a Real Race recording carries (RealRacePace)
   const c = { lap: red, human, pitStops: 0, pitArmed: false, pitState: "none", tyre: set(seq[0]), tyreLog: [{ code: CODE[seq[0]], lap0: 0, lap1: null }], pitPlan: plan };
   let wear = 0, on = 0;
   const w = { persona: human ? "player" : "ai", laps, wantTread: 0, track: { total: 5000 }, compoundRule: (n) => n >= 8,
@@ -708,6 +709,18 @@ test("#16720: a recorded plan with a stop still to come is left alone after a fr
   assert.deepEqual(rival.made, [], "a rival's recording is never re-cut");
   const later = redFlagRace({ ...two, human: false, fitted: "hard" });
   assert.deepEqual(later.made, [25, 40], "nor are the stops it still has");
+});
+
+test("#16720: a drill's scripted plan never moves, though its fresh set is no counted stop", () => {
+  const c = car({ lap: 4, human: true, tyre: { tread: 0, code: "S", life: 0.5 }, tyreLog: [{ code: "M", lap0: 0, lap1: 1 }, { code: "S", lap0: 1, lap1: null }],
+    pitPlan: { stops: 0, seq: ["soft"], lapsAt: [], pitLossLaps: 0.2, loadK: 1, scripted: true } });
+  const said = [], w = world({ persona: "player", laps: 53, announce: (line) => said.push(line) });
+  w.tyres.planLaps = (life) => life * 20;
+  assert.equal(W.replan(c, w), false);
+  assert.deepEqual([...c.pitPlan.lapsAt], []);
+  assert.deepEqual(said, []);
+  c.pitPlan.realFrom = [];
+  assert.equal(W.replan(c, w), true, "anti-vacuity: the same car on a recording is given a stop");
 });
 
 test("#16720: a pin still holds when no free change was made", () => {
