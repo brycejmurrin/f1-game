@@ -928,10 +928,11 @@ const TyreModel = (function () {
       // set entirely (nobody pits for it) and gets the lap numbers off by one
       // whenever a stop straddles the line. `lap1` stays null on the set the
       // car is on; closeStints() at the flag fills the last one in.
-      // A pre-line box (tyreLapAdj 1) counts from the NEXT crossing, as lapsOn does, so the strip and the live
-      // age clock agree and that part lap stays on the old set (#10306).
+      // A pre-line box counts from the NEXT crossing, as lapsOn does, so that part lap stays on the old set (#10306).
+      // Read off the ROAD (c.s), not tyreLapAdj's driven distance: a red flag's re-grid moves the car and rewinds
+      // c.lap, and the two part ways from there (#16720).
       const log = c.tyreLog || (c.tyreLog = []);
-      const last = log[log.length - 1], lap0 = (c.lap || 0) + c.tyreLapAdj;
+      const last = log[log.length - 1], lap0 = (c.lap || 0) + ((c.lap || 0) >= 1 && len > 0 && (c.s || 0) > len * 0.5 ? 1 : 0);
       if (last && last.lap1 == null) last.lap1 = lap0;
       log.push({ code: c.tyre.code, id: c.tyre.id, colour: c.tyre.colour,
                  lap0, lap1: null });

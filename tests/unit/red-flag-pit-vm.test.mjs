@@ -110,6 +110,8 @@ test("a red flag's free set starts at age 0 and its first crossing is not a lap"
       game.apex.go();
       assert.equal(game.apex.redFlag().state, "count");
       for (const c of G.cars) { assert.equal(G.tyres.lapsOn(c), 0); assert.equal(c.tyreWear, 0); }
+      // #16720: the red came out just into a lap, so the set that came off ran every lap before it and the new one none.
+      if (!restart) for (const c of G.cars) assert.deepEqual([...G.tyres.stints(c).map((e) => e.laps)].slice(-2), [4, 0], "the strip after the red, car " + c.code);
       assert.equal(G.tyres.lapsLeft(p), G.tyres.planLaps(p.tyre.life, G.lapsTarget), "a new set's whole life");
       game.apex.go(); game.apex.setInput({ throttle: true, steer: 0 });
       for (let tick = 0; tick < 600 && p.s > L / 2; tick++) game.step(1);

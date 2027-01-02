@@ -22,7 +22,7 @@ function load(extra = []) {
                    "js/race/rain-cells.js", "js/race/weather-arc.js", "js/physics/ai-pitwall.js", ...extra]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel, A: AiStrategy })", ctx);
+  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel, A: AiStrategy, Race: RaceControl })", ctx);
 }
 
 const M = load(), W = M.W;
@@ -556,6 +556,13 @@ test("#16437: a damp road about to dry pays for slicks as soon as it wants them,
   assert.deepEqual(dryingStops({ laps: 2, dur: 170, from: "wet", tread: 1, loss: 0.6 }), []);
 });
 
+// #16720 m3: a road that first wants slicks after this car's flag. The slicks it never fits must not make inters pay.
+test("#16720: no late stop for inters is priced on slicks the car will not reach", () => {
+  for (const [laps, dur, loss] of [[8, 1870, 0.15], [10, 2160, 0.15], [12, 2590, 0.15], [12, 3020, 0.25]]) {
+    assert.deepEqual(dryingStops({ laps, dur, loss }), [], `${laps} laps, dry in ${dur} s, a stop costs ${loss} laps`);
+  }
+});
+
 test("#16674: caution laps do not lower the learned racing wear rate", () => {
   const rate = 0.08, cautionWear = 0.40, racingLaps = 2, cautionLaps = 2;
   const learn = (spent, cautionLap) => {
@@ -644,4 +651,83 @@ test("#16674: a rival's re-cut adds no stop its sets can do without", () => {
     const r = driveRace("ai", { laps, severity, rate, roll, loss });
     assert.ok(r.made.length <= r.grid.length && r.end < 1, `${laps} laps, wear x${rate}, roll ${roll}, loss ${loss}: grid ${r.grid}, made ${r.made}, wear at the flag ${r.end.toFixed(2)}`);
   }
+});
+
+// #16720 m1: a red flag's free change (RaceControl.freeSet, the real one) is a set on the log, not a counted stop.
+function redFlagRace({ laps, red, seq, lapsAt, pin = null, scripted = false, human = true, fitted = seq[1] }) {
+  const m = R.Tyre.create({ lapsTarget: laps, track: { def: { tyreSeverity: 1 } } });
+  m.setLevel("real");
+  const life = (cls) => R.Tyre.AI_CLASS[cls].life, set = (cls) => ({ tread: 0, code: CODE[cls], life: life(cls) });
+  const plan = { stops: lapsAt.length, seq, lapsAt, stints: [], pitLossLaps: 0.25, loadK: 1, pin, roll: 0.5, scripted };
+  if (scripted) plan.realFrom = lapsAt.map((n) => n + 1);   // what a Real Race recording carries (RealRacePace)
+  const c = { lap: red, human, pitStops: 0, pitArmed: false, pitState: "none", tyre: set(seq[0]), tyreLog: [{ code: CODE[seq[0]], lap0: 0, lap1: null }], pitPlan: plan };
+  let wear = 0, on = 0;
+  const w = { persona: human ? "player" : "ai", laps, wantTread: 0, track: { total: 5000 }, compoundRule: (n) => n >= 8,
+    tyres: { planLaps: m.planLaps, spent: () => wear, lapsOn: () => on, cautionLaps: () => 0 } };
+  R.Race.freeSet(c, { lapsTarget: laps, tyres: { on: () => true, classRecord: set } }, {
+    aiClassFor: () => fitted, owesCompound: () => false, recommendedTread: () => 0, setNext() {},
+    serviceCar: (o) => { o.tyre = set(fitted); o.tyreLog.push({ code: CODE[fitted], lap0: red, lap1: null }); } });
+  const after = [...plan.lapsAt], made = [], shown = [];
+  for (let lap = red; lap <= laps; lap++) {
+    c.lap = lap;
+    if (lap > red) R.W.replan(c, w);
+    shown.push([...plan.lapsAt]);
+    wear += (1 + R.A.STRAT.FUEL_WEAR * (1 - (lap - 0.5) / laps)) / m.planLaps(c.tyre.life, laps);
+    on++;
+    if (plan.lapsAt[c.pitStops] != null && plan.lapsAt[c.pitStops] <= lap && lap < laps) {
+      made.push(lap); c.pitStops++;
+      c.tyre = set(plan.seq[c.pitStops]); c.tyreLog.push({ code: c.tyre.code, lap0: lap, lap1: null });
+      wear = 0; on = 0;
+    }
+  }
+  return { after, made, shown, end: wear };
+}
+const SHORT = { laps: 12, red: 5, seq: ["medium", "hard"], lapsAt: [6] }, LONG = { laps: 53, red: 10, seq: ["hard", "medium"], lapsAt: [30] };
+
+test("#16720: after a free change that meets the rule, the player's pinned stop is not asked for again", () => {
+  for (const how of [{ pin: 1 }, { scripted: true }]) {
+    const r = redFlagRace({ ...SHORT, ...how });
+    assert.deepEqual(r.made, [], `${JSON.stringify(how)}: ${JSON.stringify(r.shown)}`);
+  }
+});
+
+test("#16720: after a free change early in a long race, the player is given the stops the new set needs", () => {
+  for (const how of [{ pin: 1 }, { pin: 0 }, { scripted: true }]) {
+    const r = redFlagRace({ ...LONG, ...how }), at = `${JSON.stringify(how)}: after the red ${r.after}, made ${r.made}, wear at the flag ${r.end.toFixed(2)}`;
+    assert.deepEqual(r.after, [], `the free change was the planned stop: ${at}`);
+    assert.ok(r.made.length >= 1 && r.end < 1, at);
+  }
+});
+
+test("#16720: a recorded plan with a stop still to come is left alone after a free change, and so is a rival's", () => {
+  const two = { ...LONG, scripted: true, seq: ["hard", "medium", "hard"], lapsAt: [25, 40] };
+  const mine = redFlagRace(two);
+  assert.deepEqual(mine.after, [40]);
+  assert.deepEqual(mine.made, [40], JSON.stringify(mine.shown));
+  const rival = redFlagRace({ ...LONG, scripted: true, human: false, lapsAt: [12] });   // its recorded stop, spent on the free set
+  assert.deepEqual(rival.after, []);
+  assert.deepEqual(rival.made, [], "a rival's recording is never re-cut");
+  const later = redFlagRace({ ...two, human: false, fitted: "hard" });
+  assert.deepEqual(later.made, [25, 40], "nor are the stops it still has");
+});
+
+test("#16720: a drill's scripted plan never moves, though its fresh set is no counted stop", () => {
+  const c = car({ lap: 4, human: true, tyre: { tread: 0, code: "S", life: 0.5 }, tyreLog: [{ code: "M", lap0: 0, lap1: 1 }, { code: "S", lap0: 1, lap1: null }],
+    pitPlan: { stops: 0, seq: ["soft"], lapsAt: [], pitLossLaps: 0.2, loadK: 1, scripted: true } });
+  const said = [], w = world({ persona: "player", laps: 53, announce: (line) => said.push(line) });
+  w.tyres.planLaps = (life) => life * 20;
+  assert.equal(W.replan(c, w), false);
+  assert.deepEqual([...c.pitPlan.lapsAt], []);
+  assert.deepEqual(said, []);
+  c.pitPlan.realFrom = [];
+  assert.equal(W.replan(c, w), true, "anti-vacuity: the same car on a recording is given a stop");
+});
+
+test("#16720: a pin still holds when no free change was made", () => {
+  const c = car({ lap: 5, tyre: { tread: 0, code: "M", life: 0.74 }, tyreLog: [{ code: "M", lap0: 0, lap1: null }],
+    pitPlan: { stops: 2, seq: ["medium", "hard", "hard"], lapsAt: [8, 14], pitLossLaps: 0.2, loadK: 1, pin: 2, scripted: false } });
+  const w = world({ persona: "player" });
+  w.tyres.planLaps = () => 30;
+  W.replan(c, w);
+  assert.equal(c.pitPlan.stops, 2, JSON.stringify(c.pitPlan));
 });
