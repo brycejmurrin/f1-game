@@ -1076,13 +1076,13 @@ var PitLane = (function () {
     const RED_REACH = 3;   // laps: a recorded stop this close to the restart is the change the real team made under its red
     function redFlagFit(c) {
       if (!c || !G.tyres || !G.tyres.on()) return false;
-      const plan = c.pitPlan, i = c.pitStops || 0;
-      // A recording (RealRace) keeps its later stops: fresh rubber of the set it is on.
-      const keep = !!plan && !!plan.scripted && !(plan.lapsAt[i] - (c.lap || 0) <= RED_REACH);
-      if (!c.human && !c.local) setNext(c, G.tyres.classRecord(redFlagClass(c, plan, keep ? plan.seq[i] : null)));
+      const plan = c.pitPlan, i = c.pitStops || 0, ai = !c.human && !c.local, rec = ai && !!plan && !!plan.scripted;
+      // A recorded rival (RealRace) keeps its later stops: fresh rubber of the set it is on.
+      const keep = rec && !(plan.lapsAt[i] - (c.lap || 0) <= RED_REACH);
+      if (ai) setNext(c, G.tyres.classRecord(redFlagClass(c, plan, keep ? plan.seq[i] : null)));
       fitNext(c);
       c._recutLap = null;   // a new set: the plan may be re-cut as soon as it has run its two laps
-      if (!keep) spendStop(c, plan, i);
+      if (!keep) spendStop(c, plan, i, rec);
       return true;
     }
     function redFlagClass(c, plan, kept) {
@@ -1093,13 +1093,15 @@ var PitLane = (function () {
       const fresh = (k) => !!A[k] && !(A[k].tread > 0) && !(c.tyreLog || []).some((e) => e && e.code === A[k].code);
       return [cls].concat(plan ? plan.seq.slice((c.pitStops || 0) + 1) : [], "medium", "hard").find(fresh) || cls;
     }
-    /** The set just fitted is the one stop `i` was for: that stop is done, or the car pits for the tyre it is on (#4938). */
-    function spendStop(c, plan, i) {
-      const next = plan && plan.seq && TyreModel.AI_CLASS[plan.seq[i + 1]];
-      if (!next || plan.lapsAt[i] == null || next.code !== c.tyre.code) return;
-      plan.seq = plan.seq.slice(0, i).concat(plan.seq.slice(i + 1));
-      plan.lapsAt = plan.lapsAt.slice(0, i).concat(plan.lapsAt.slice(i + 1));
-      plan.stops = Math.max(0, (plan.stops || 0) - 1);
+    /** The set just fitted is one the plan was to stop for: the stops up to it are done, or the car pits for the tyre it
+     *  is on (#4938). replan() adds a stop back if the set will not last. `due`: the recorded stop, whatever was fitted. */
+    function spendStop(c, plan, i, due) {
+      if (!plan || !plan.seq) return;
+      const j = due ? i + 1 : plan.seq.findIndex((k, n) => n > i && !!TyreModel.AI_CLASS[k] && TyreModel.AI_CLASS[k].code === c.tyre.code);
+      if (j < 0 || plan.lapsAt[j - 1] == null) return;
+      plan.seq = plan.seq.slice(0, i).concat(plan.seq.slice(j));
+      plan.lapsAt = plan.lapsAt.slice(0, i).concat(plan.lapsAt.slice(j));
+      plan.stops = Math.max(0, (plan.stops || 0) - (j - i));
       plan.stints = plan.lapsAt.concat(G.lapsTarget || 0).map((v, k) => Math.max(0, v - (k ? plan.lapsAt[k - 1] : 0)));
     }
 

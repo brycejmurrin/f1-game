@@ -81,6 +81,17 @@ test("a rival whose plan repeats its compound is given the one it still owes", (
   ai.pitPlan = planOf(["medium", "medium", "hard"], [6, 9]);
   g.apex.redFlag();
   assert.deepEqual(codes(ai), ["M", "H"]);
+  assert.deepEqual([...ai.pitPlan.lapsAt], [], "on the hard, it does not box a lap later for the medium before it");
+  ai.lap = 6;
+  assert.equal(g.G.pits.think(ai), "");
+});
+
+test("the player in a recorded race is not sent back for the set just fitted", () => {
+  const G = g.G, live = stage(5), me = live.find((c) => c === G.player);
+  me.pitPlan = planOf(["medium", "hard"], [12], { scripted: true });
+  g.apex.redFlag();
+  assert.deepEqual(codes(me), ["M", "H"]);
+  assert.equal(me.pitPlan.stops, 0);
 });
 
 test("tyre wear off: the red flag changes no set", () => {
@@ -125,6 +136,10 @@ test("countback: lapped cars, penalties, and the races it does not apply to", ()
   assert.deepEqual({ ...back.get(b) }, { lap: 4, t: 306 });
   assert.deepEqual({ ...back.get(slow) }, { lap: 3, t: 320 }, "flagged a lap down at its next crossing");
   assert.equal(RC.classify(cars, [], cars, [], back)[0], a);
+  const undo = mk([0, 100, 200, 300]);
+  RC.lineTransition(undo, 1, 999, -2, 1000, 50, null, 305); RC.lineTransition(undo, 999, 1, 2, 1000, 50, null, 310);
+  RC.lineTransition(undo, 999, 1, 2, 1000, 50, null, 400);
+  assert.equal(RC.countback([undo], null).get(undo).t, 300, "backing over the line does not move the first crossing");
   a.penalty = 10;
   assert.equal(RC.classify(cars, [], cars, [], back)[0], b, "a penalty is on that clock");
   assert.equal(RC.countback([mk([0, 100])], null), null, "no such lap in the first two");

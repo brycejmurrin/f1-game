@@ -237,7 +237,7 @@ const RaceControl = (function () {
       const cross = { direction: 1, changed: true, lapDone, flagged: false, recross };
       const e = { c, cross, target: Number(lapsTarget), cars,
         time: Number.isFinite(raceT) ? Math.max(0, raceT - over) : 0 };
-      stampLine(c, e.time);
+      if (!recross) stampLine(c, e.time);   // the first crossing stands
       if (lineCars === cars) lineEntries.push(e);
       else settleLine(e);
       return cross;
