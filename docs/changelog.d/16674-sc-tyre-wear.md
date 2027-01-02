@@ -1,1 +1,1 @@
-Fixed: tyres now wear clearly more slowly behind the safety car and under VSC, for the player and rivals alike, and racing-pace wear is unchanged once the flag is green (#16674).
+Fixed: tyres now wear clearly more slowly behind the safety car and under VSC, for the player and rivals alike, and racing-pace wear is unchanged once the flag is green. Caution laps no longer make the next set look long enough to reach the flag, so a rival who stops early still finishes inside the set (#16674).

@@ -118,7 +118,10 @@ var AiPitWall = (function () {
     // …against the FUEL the set has carried, so the stop does not creep later every re-cut.
     const midFuel = clamp(1 - (lap - onSet / 2) / Math.max(1, world.laps), 0, 1);
     const fuelMul = 1 + AiStrategy.STRAT.FUEL_WEAR * midFuel;
-    if (onSet >= 1 && spent > 0) plan.loadK = clamp(nominal * spent / (onSet * fuelMul), 0.6, 2.5);
+    // Caution laps wear less (#16674). Count that distance at the reduced wear so loadK stays the racing rate.
+    const cautionLap = tyres.cautionLaps ? tyres.cautionLaps(c) : 0;
+    const lapN = onSet - cautionLap * (1 - TyreModel.CAUTION_WEAR);
+    if (onSet >= 1 && spent > 0 && lapN > 0) plan.loadK = clamp(nominal * spent / (lapN * fuelMul), 0.6, 2.5);
     const loadK = plan.loadK || 1;
     const lifeLaps = (cls) => tyres.planLaps((!ai && world.lifeOf && world.lifeOf(cls)) || TyreModel.AI_CLASS[cls].life, world.laps) / loadK;   // the player: the catalogue, as planFor cut it
     const wetCls = c.tyre.tread > 0 ? TyreModel.classForTread(c.tyre.tread) : null;

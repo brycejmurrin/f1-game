@@ -912,6 +912,7 @@ const TyreModel = (function () {
       if (quali()) { c.tyreTs = optTemp(c.tyre.life, c.tyre.tread); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap
       c.tyreGrain = 0; c.tyreBlister = 0; c.flatSpot = 0;
       c.tyreLap0 = c.lap || 0;
+      cautionLog.delete(c);   // #16674: caution distance on this set, cleared with the fit
       const physical = physicalLaps(c);
       c.tyrePhysicalOffset = physical == null ? null : physical - lapsDone(c.tyreLap0);
       // A box BEFORE the line fits mid-lap N: the next crossing reads N+1 but is only a partial lap on this
@@ -1036,6 +1037,7 @@ const TyreModel = (function () {
       const slipMul = 1 + W_SLIP_SPD * clamp(slide, 0, 1);
       const dry = tread > 0 ? dryWear(tread, env.carWet ? env.carWet(c) : meanWet()) : 1;   // the road under THIS car
       const caution = (typeof c._scCaution === "number" && c._scCaution > 0) ? CAUTION_WEAR : 1;
+      if (caution < 1) cautionLog.set(c, (cautionLog.get(c) || 0) + lapFrac);
       const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, env.lapsTarget, severityAt(track))
         * hotWear(c.tyreTs, c.tyre.life, tread) * dry * caution;
       // Finite guard (temperature has one in tempInto): `x + NaN` is NaN and the
@@ -1127,11 +1129,18 @@ const TyreModel = (function () {
         : lapsDone(c.lap) - lapsDone(c.tyreLap0) - (c.tyreLapAdj || 0));
     }
     function spent(c) { return c ? clamp(c.tyreWear || 0, 0, 2) : 0; }
+    function cautionLaps(c) {
+      const n = c && cautionLog.get(c);
+      return typeof n === "number" && n > 0 ? n : 0;
+    }
     const meanWet = () => (env.trackWetness ? env.trackWetness() : wetness(env.raceWeather, env.weatherArc));
     // THE DRY-ROAD SHARE of a treaded set's wear, kept off the car (a field added mid-race splits the cars' shape):
     // x = the wear a wet road would not have cost, w = the wear when x was written, k = the dry factor over about
     // the last lap driven.
     const dryLog = new WeakMap();
+    // Caution distance on the current set, kept off the car: one more own key drops the harness player
+    // to dictionary mode when carRole adds netInput (#16674, car-fields-vm). fit() clears it.
+    const cautionLog = new WeakMap();
     /** x for a set now at `wear`. Wear written from outside (a rewind, the host's row, a drop-in) keeps the share in
      *  proportion, or with none on record counts as driven at the factor `now`. */
     function dryShare(d, wear, now) {
@@ -1239,7 +1248,7 @@ const TyreModel = (function () {
     return {
       fit, update, gripMul, tractionMul, axleSplit, fuelAccelMul, fuelVmaxMul,
       stints, closeStints,
-      lapsOn, spent, lapsLeft, belowWindow, temperatureInfo, info, severity, ambient, trackTemp,
+      lapsOn, spent, cautionLaps, lapsLeft, belowWindow, temperatureInfo, info, severity, ambient, trackTemp,
       level: () => level, setLevel, on, planLaps,
       classRecord, optionRecord, applyCompound: (c, record) => applyCompound(c, record, on()), startRecord: sessionStartRecord,
     };
@@ -1267,6 +1276,7 @@ const TyreModel = (function () {
     isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, MIN_LIFE_LAPS,
     freeze, thaw, optTemp, brakeBeta, brakeFront, arcTemps, T_WINDOW, BLIST_OVER,
     classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, tractionMul, RAIN,
+    CAUTION_WEAR,
     aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
     _t: Object.freeze({
