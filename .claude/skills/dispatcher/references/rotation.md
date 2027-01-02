@@ -80,8 +80,10 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    each send, and the message only wakes it to re-read its history ($2.66–3.65 a wake, #16007 row 2).
    **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
    with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.
-2. **Subscriptions.** Send `WATCH #<n>` to the PR sentinel for every PR you are subscribed to, wait for its
-   `SENTINEL-ON #n` (`SENTINEL-BLOCKED`: keep the subscription), THEN `unsubscribe_pr_activity`; list them as the block's `watch:`.
+2. **Subscriptions.** Send `WATCH #<n>` to the PR sentinel for every PR you are subscribed to (`SENTINEL-BLOCKED`:
+   keep the subscription). Do not wait for a `SENTINEL-ON` reply to a `WATCH`: on your next turn read
+   `watched=sentinel@…` from `node tools/ci/pr-line.mjs <n>` for each, then `unsubscribe_pr_activity`; list them as
+   the block's `watch:`.
 3. **Depth.** `lineage: <n>/8` is a session's depth in its `create_session` chain (a root Bryce started is 0; a
    successor writes its LAUNCHER's depth plus one: the anchor's with an `anchor:` line, else its predecessor's;
    `node tools/ci/brief.mjs lineage --next` prints it, D-081). With no anchor, at 6 or more in your own block
