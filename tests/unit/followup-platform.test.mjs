@@ -58,18 +58,32 @@ test('offline retry coalesces in one generation and records downloaded coverage'
 test('offline status rejects hostile summary instead of fetching arbitrary URLs',async()=>{const h=worker();h.data.set('__apex_offline_status__',new Response(JSON.stringify({build:321,required:['index.html'],optional:['https://evil.test/foo']})));assert.equal((await h.ask('apex-offline-retry')).reply.known,false)});
 // The offline note asks the worker for one cache lookup per precached file. It must not do that at boot, where the
 // note is inside a closed Settings panel: only when the note is on screen (or the player presses the button).
-function offlineNote({ observer = true } = {}) {
+function offlineNote({ observer = true, installHidden = true } = {}) {
  const posts=[],swEvents=new Map(),made=[];let io=null;
  const el=()=>{const e={attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,f){this.listeners[k]=f},textContent:'',disabled:false};made.push(e);return e;};
- const anchor={parentNode:{insertBefore(){}},nextSibling:null};
+ const filesPanel={children:[],appendChild(c){this.children.push(c)},contains(c){return this.children.includes(c)}};
+ const installRow=installHidden?null:{hidden:true,parentNode:null};
  const controller={postMessage:(m,tr)=>{posts.push(m.type);tr[0].postMessage({type:'apex-offline-status',known:true,coreReady:true,optionalTotal:2,optionalMissing:0});}};
  class Channel{constructor(){const a={close(){},onmessage:null},b={close(){},postMessage:d=>queueMicrotask(()=>a.onmessage&&a.onmessage({data:d}))};this.port1=a;this.port2=b;}}
- const sb={I18n:i18nStub(),Native:{isNative:()=>false},$:k=>k==='pm-install'?anchor:null,document:{createElement:el},MessageChannel:Channel,setTimeout,clearTimeout,
+ const sb={I18n:i18nStub(),Native:{isNative:()=>false},$:k=>k==='pm-panel-files'?filesPanel:k==='pm-install'?installRow:null,document:{createElement:el},MessageChannel:Channel,setTimeout,clearTimeout,
   navigator:{serviceWorker:{controller,addEventListener:(k,f)=>swEvents.set(k,f)}}};
  if(observer) sb.IntersectionObserver=class{constructor(cb){io=cb}observe(){}};
  vm.runInNewContext(section('offlineReadiness'),sb,{filename:absSrc('js/ui/platform-session.js')});
- return {posts,note:made[0],button:made[1],see:on=>io([{isIntersecting:on}]),controllerchange:()=>swEvents.get('controllerchange')()};
+ return {posts,note:made[0],button:made[1],panel:filesPanel,see:on=>io([{isIntersecting:on}]),controllerchange:()=>swEvents.get('controllerchange')()};
 }
+test('offline check UI lives in SAVES & DATA, not beside INSTALL APP', () => {
+ assert.ok(!section('offlineReadiness').includes('$("pm-install")'), 'offlineReadiness must not anchor on pm-install');
+ const h = offlineNote();
+ assert.ok(h.panel.contains(h.note), 'status note mounts inside #pm-panel-files');
+ assert.ok(h.panel.contains(h.button), 'check button mounts inside #pm-panel-files');
+ assert.equal(h.button.textContent, 'CHECK OFFLINE AVAILABILITY');
+});
+test('offline check UI still mounts when INSTALL APP row is absent', async () => {
+ const h = offlineNote({ installHidden: true }); await flush();
+ assert.equal(h.panel.children.length, 2);
+ assert.ok(h.panel.contains(h.note));
+ assert.ok(h.panel.contains(h.button));
+});
 test('offline note asks the worker only when it is on screen',async()=>{
  const h=offlineNote();await flush();
  assert.deepEqual(h.posts,[],'boot sends no status request');
