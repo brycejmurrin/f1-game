@@ -172,8 +172,9 @@ const CarFields = (function () {
   const LIVES = ["car", "race", "stint", "lap", "incident", "episode", "render-anchor", "keep"];
   // [why, life, [[key, newRace, rescue, redFlag, episode] ...]] — a value column per OP, NO where that op leaves the
   // field alone. Rows in gridUp's write order (the order declareNewRace adds a fresh car's missing ones in).
-  //   redFlag — redFlagRestart's standing re-grid: the SAME race, so the race's counters, strategy, energy and tyres
-  //             survive (energy, tyreClass, phaseRoll, pit strategy, flatSpot, errCount, cutWarn, cuts, penalty).
+  //   redFlag — redFlagRestart's standing re-grid: the SAME race, so the race's counters, strategy and energy survive
+  //             (energy, tyreClass, phaseRoll, pit strategy, errCount, cutWarn, cuts, penalty); the tyres are changed
+  //             by PitLane.redFlagFit (TyreModel.fit owns their fields), so no tyre row is reset here.
   //   episode — __apex.reset(), after gridUp(): the FINAL value each field held after the old hand block and the old
   //             EPISODE_TRANSIENTS loop (which ran last, so a field in both ended undefined). undefined is what a cold
   //             car reads for a field it never had: replaying a seed starts from a freshly loaded page's state.
@@ -237,7 +238,7 @@ const CarFields = (function () {
     // seedPlayerPose re-seeds the player's from the road tangent right after.
     ["heading render anchor: zero on the grid, a rescue copies its new heading", "render-anchor", [
       ["rPrevHead", 0, CALLER, 0, NO]]],
-    // flatSpot: last race's tyre (car-draw wobble) — a red flag keeps it (same tyres); brakeStab null is brakeBeta's
+    // flatSpot: last race's tyre (car-draw wobble) — a red flag's free set clears it (TyreModel.fit); brakeStab null is brakeBeta's
     // cold seed. A red flag's disc temperatures go back to ambient in WheelState.resetThermal (#6877 P6), inline.
     ["kerb, tow and brake state; a rescue clears kerb grip and the tow (#6877 P4, #14644)", "stint", [
       ["kerbGripSm", 1, 1, 1, NO], ["kerbCueT", 0, NO, 0, NO], ["towing", 0, 0, 0, U], ["wake", 0, NO, 0, U],

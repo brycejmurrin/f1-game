@@ -109,7 +109,9 @@ const GOLDEN = {
   // Run to the flag, ALO's stop is an undercut on lap 4, one lap early, and STR covers it on lap 5; the other 20 still stop to plan
   // on lap 5. One stop each, as before. Dry, wet and red flag held.
   "safety car": "c1280cfd25774556",
-  "red flag": "7c5f7add7461dc50",
+  // #16706 (PIT_TRACE_PRINT=1): every car now leaves the red on a free second set (FIA 2026 SR B5.14.4), so the fitted sets move,
+  // 7c5f7add7461dc50 before; stops hold at 480 s, and dry, wet and safety car held.
+  "red flag": "45269424e25efdc1",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {
