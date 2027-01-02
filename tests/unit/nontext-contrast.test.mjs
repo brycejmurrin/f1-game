@@ -22,8 +22,8 @@
  *      every consumer of
  *      that token today is ornament: a scroll-fade nub, a skewed tick before a
  *      section label, the HUD box's left stripe, an 18% wash gradient. The
- *      moment --accent carries a state or identifies a control, those two
- *      skins become a real failure, so the consumer list is frozen below and
+ *      moment --accent carries a state or identifies a control, that skin
+ *      becomes a real failure, so the consumer list is frozen below and
  *      growing it fails this test with that argument attached.
  *
  * COLOUR RESOLUTION. The tokens are `color-mix(in oklab, …)`, so the test

@@ -395,8 +395,8 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
      chose from one you inherited, which makes it INFORMATION, and WCAG 1.4.11
      wants 3:1 of anything that identifies a control's state. --accent is the
      team skin: racingbulls #1634cb measures 2.21:1 over --bg, so on that team
-     the marker would have been the least
-     visible thing on the row. tests/unit/nontext-contrast.test.mjs caught this
+     the marker would have been the least visible thing on the row.
+     tests/unit/nontext-contrast.test.mjs caught this
      — it freezes the --accent consumer list precisely so a new use has to argue
      it is ornament, and this one could not. */
   border-left: var(--tune-bar) solid var(--text);
