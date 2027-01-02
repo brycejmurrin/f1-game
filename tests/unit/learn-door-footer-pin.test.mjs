@@ -12,12 +12,10 @@ const rules = cssRules(css);
 const BODY = "#learn > .sheet:not([data-lesson]) > .sheet-body";
 const FOOT = '#learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot';
 
-test("Learn index pane reserves space above BACK", () => {
-  assert.equal(decl(rules, BODY, "padding-bottom"), "calc(var(--tap)*2 + var(--pad))");
-  assert.equal(
-    decl(rules, BODY, "scroll-padding-bottom"),
-    "calc(var(--tap)*2 + var(--pad) + var(--safe-b))",
-  );
+test("Learn index list ends on the ordinary sheet padding, with no reserve for BACK (#16682)", () => {
+  assert.equal(decl(rules, BODY, "padding"), null, "the shared .sheet-body padding applies");
+  assert.equal(decl(rules, BODY, "padding-bottom"), null, "BACK has its own row: a reserve is a blank band");
+  assert.equal(decl(rules, BODY, "scroll-padding-bottom"), null, "no reserve, so no scroll inset for it");
 });
 
 test("Learn tall index pins the foot while the pane scrolls", () => {
