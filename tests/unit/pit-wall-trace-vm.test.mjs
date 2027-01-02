@@ -105,7 +105,9 @@ const GOLDEN = {
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
   "safety car": "a8c7d299ab4417a3",
-  "red flag": "7c5f7add7461dc50",
+  // #16706 (PIT_TRACE_PRINT=1): every car now leaves the red on a free second set (FIA 2026 SR B5.14.4), so the fitted sets move,
+  // 7c5f7add7461dc50 before; stops hold at 480 s, and dry, wet and safety car held.
+  "red flag": "45269424e25efdc1",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

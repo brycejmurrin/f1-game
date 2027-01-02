@@ -1715,7 +1715,7 @@ function gridOrderFor(base) {
 // procedure once the track is clear — keeping laps, the race clock, best laps,
 // grid positions and penalties. Lapped cars keep their lap count and grid
 // behind (prog is cumulative). A race already at its flag stands as it is.
-// Not modelled: the wet-race rolling restart, the pit-lane wait; a networked
+// Every car is repaired, on a free set (B5.14.4). Not modelled: the wet-race rolling restart, the pit-lane wait; a networked
 // race never goes red (RaceControl holds a safety car instead).
 // STREAM: the restart re-runs the countdown, so it draws one extra simRnd()
 // for the new startHold. Deliberate — the lights are a real second start.
@@ -1764,7 +1764,7 @@ function redFlagRestart() {
     // decays rather than being recomputed, so the AI ran its contact branch
     // from a standing start; wrongWay/rescue/off/wall said the car was in a
     // gravel trap; otT/otE held a move that ended when the flag flew. Energy,
-    // tyreClass, phaseRoll, errCount and flatSpot are NOT cleared — same race.
+    // tyreClass, phaseRoll and errCount are NOT cleared — same race (the tyres are changed below).
     // Each plain-value reset, with its value and why: js/race/car-fields.js RESETS (op redFlag).
     if (typeof CarFields !== "undefined") CarFields.resetFor(c, "redFlag");
     c.lane = c.lanePref;   // the table's CALLER row: the car's own lane
@@ -1772,8 +1772,8 @@ function redFlagRestart() {
     // A STOP IN FLIGHT IS SCRATCH, not strategy: the grid boxes sit INSIDE the
     // pit window on most circuits, so a car holding the lane when the flag flew
     // would restart still reading inLane() — pinned at the pit limiter for ~12 s
-    // on Monza. pitStops/pitNext/pitPlan are untouched: same race. Ledger 2026-09-22.
-    pits.clearArm(c);
+    // on Monza. pitStops is untouched: same race, and the free set is no stop. Ledger 2026-09-22.
+    pits.clearArm(c); Damage.reset(c); pits.redFlagFit(c);
     // AND IT IS A STANDING START: re-plan the launch. gridUp arms this once,
     // launchDone disarms it when the first getaway ends, and nothing re-armed
     // it — so the restart the countdown calls "a real second start" was the
@@ -3003,7 +3003,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
-  const suspended = raceCtl.level === FLAG.RED;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
+  const suspended = raceCtl.level === FLAG.RED, back = suspended ? RaceControl.countback(cars, redOrder) : null;   // B5.14.2's result, read before the reset below; ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
   // Judged on the weather AT THE FLAG: holdWeather() / endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
   const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();
@@ -3065,7 +3065,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   const out = cars.filter((c) => c.retired).sort((a, b) => b.prog - a.prog);
   // LAPS FIRST, then the 90 % line for every car, running or retired (RaceControl.classify).
   // THE CLASSIFICATION IS THE HOST'S — NetPlay's netOrder (js/net/netplay.js).
-  const order = netPlay.netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out).concat(dsq));   // DSQ: last, no points
+  const order = netPlay.netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out, back).concat(dsq));   // DSQ: last, no points
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
   // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix. Counts a real (Data Hub) Sprint too.

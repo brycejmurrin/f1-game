@@ -11,6 +11,7 @@
     "skids.reset": 1
   },
   "redFlagRestart": {
+    "Damage.reset": 1,
     "OvertakeMode.reset": 1,
     "redOrder.clear": 1
   },
