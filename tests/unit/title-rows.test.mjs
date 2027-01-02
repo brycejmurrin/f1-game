@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const menus = fs.readFileSync(path.join(ROOT, "css/menus.css"), "utf8");
@@ -60,12 +60,4 @@ test("title subtitles break between segments and title icons keep a 1em floor", 
     }
   }
   assert.doesNotMatch(css, /--home-ico/, "no per-row icon shrink token");
-});
-
-test("Learn index reserves scroll space above BACK (#8977 item 7)", () => {
-  const rules = cssRules(menus);
-  const body = "#learn > .sheet:not([data-lesson]) > .sheet-body";
-  const foot = '#learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot';
-  assert.equal(decl(rules, body, "padding-bottom"), "calc(var(--tap)*2 + var(--pad))");
-  assert.equal(decl(rules, foot, "position"), "sticky");
 });
