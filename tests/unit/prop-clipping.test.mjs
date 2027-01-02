@@ -296,11 +296,23 @@ test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11
     ["clip-audit.cjs", ["monaco", "monza", "--gate"]],
     ["clip-audit.cjs", ["monaco", "5", "--gate"]],
     ["clip-audit.cjs", ["--all", "monaco", "--gate"]],
+    // #16736: float-audit had the same fault.
+    ["float-audit.cjs", ["monaco", "monza"]],
+    ["float-audit.cjs", ["--all", "monaco"]],
   ];
   for (const [tool, args] of rows) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
     assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
     assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path|takes one <trackId> or --all/, `${tool} ${args.join(" ")} names no reason`);
+    if (tool === "float-audit.cjs") assert.match(r.stderr, new RegExp(`extra: "${args[1]}"`), `${args.join(" ")} does not name the operand`);
+  }
+});
+
+test("float-audit still takes one circuit beside --top's value, or around flags (#16736)", () => {
+  for (const args of [["monaco", "--json", "--top", "3"], ["--top", "3", "--json", "monaco"]]) {
+    const r = nodeRun(path.join(ROOT, "tools", "track", "float-audit.cjs"), args, {}, { timeout: 60000 });
+    assert.ok(r.status === 0 || r.status === 1, `${args.join(" ")} exited ${r.status}\n${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).id, "monaco", args.join(" "));
   }
 });
 

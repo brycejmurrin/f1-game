@@ -398,6 +398,12 @@ const topN = (() => {
   try { return topFrom(args); } catch (e) { console.error(e.message); process.exit(2); }
 })();
 const target = targetFrom(args);
+// Every operand counts: a second circuit used to be dropped and the run passed on the first alone (#16736).
+const extra = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--top").slice(target === "--all" ? 0 : 1);
+if (extra.length) {
+  console.error(`float-audit: takes one <trackId> or --all; extra: ${extra.map((a) => JSON.stringify(a)).join(" ")}`);
+  process.exit(2);
+}
 // The --all roster through circuit-scope (APEX_CIRCUITS narrows it), refusing
 // a scope that matches nothing; a named id must be a circuit. Exit 2, no stack.
 const scopeLib = require("../lib/circuit-scope.cjs");
