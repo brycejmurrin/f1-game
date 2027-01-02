@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2027-01-02 — PR #16686 (cursor/sc-tyre-wear-16674): #16674 caution wear, the declared mark, and the racing loadK
+
+`(tree) eagerCodeBytes` grows by **731 B**. Inside the 5,000 B absorb (D-036): caution wear in the tyre model, the declared `_scCaution` mark, and the racing `loadK` learned in `replan` (#16674).
+Fragment: `ratchets.d/cursor--sc-tyre-wear-16674.json`.
+
 ## 2027-01-01 — PR #<n> (cursor/grouped-pause-16675): optional grouped Pause menu (#16675)
 
 `(tree) eagerCodeBytes` 4206144 → **4209688** (+3544). Inside the 5,000 B absorb (D-036): the MENU row, arrange of the real pause buttons, and the finger-down guard in `js/ui/pause-opts.js`, plus the `pauseMenu` setting in Appearance Studio and its backup row in `js/ui/settings-export.js`.

@@ -554,3 +554,22 @@ test("#16437: a damp road about to dry pays for slicks as soon as it wants them,
   assert.deepEqual(stops.map((s) => s.to), [0], JSON.stringify(stops));
   assert.deepEqual(dryingStops({ laps: 2, dur: 170, from: "wet", tread: 1, loss: 0.6 }), []);
 });
+
+test("#16674: caution laps do not lower the learned racing wear rate", () => {
+  const rate = 0.08, cautionWear = 0.40, racingLaps = 2, cautionLaps = 2;
+  const learn = (spent, cautionLap) => {
+    const c = car({
+      lap: 8, _recutLap: -99,
+      pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [12], pitLossLaps: 0.2, loadK: 1, scripted: false },
+    });
+    W.replan(c, world({
+      laps: 20,
+      tyres: { spent: () => spent, planLaps: () => 20, lapsOn: () => racingLaps + cautionLaps, lapsLeft: () => 8, cautionLaps: () => cautionLap },
+    }));
+    return c.pitPlan.loadK;
+  };
+  const racing = learn(rate * (racingLaps + cautionLaps), 0);
+  const mixed = learn(rate * racingLaps + rate * cautionWear * cautionLaps, cautionLaps);
+  assert.notEqual(racing, 1, "the racing set updates loadK");
+  assert.ok(Math.abs(mixed - racing) < 1e-12, `caution laps changed loadK: ${mixed} vs racing ${racing}`);
+});

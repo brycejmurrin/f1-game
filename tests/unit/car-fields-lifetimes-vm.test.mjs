@@ -52,8 +52,10 @@ const CF = new Function(SRC.replace(/^const CarFields\b/m, "var CarFields") + "\
 // All four re-recorded for #16335 (APEX_PRINT_DIGEST=1): the digest walks into c.team, where Williams gains a label colour
 // (`ink`) and the HUD caches the new label colour (`_cssColor`). With `ink` left out and `_cssColor` written as the raw
 // body colour all four old pins still match, so no car state moved.
-const DIGEST_GRID = "7da17236d37e881a408a083db587f59c92a2d58c05a57b8061eef231b9e45455";
-const DIGEST_RESCUE = "b6fd3a482bbd526b714f17688d744b39149b95bc65b43f0f0d000be5aa7e8b04";
+// All four re-recorded for #16674 (APEX_PRINT_DIGEST=1): CarFields predeclares c._scCaution undefined, the caution
+// mark the tyre model reads. With that key left out of the hash all four old pins still match.
+const DIGEST_GRID = "1acc409affeddceee05e173810bc16112ff4f1a4bc278265fdfedfdef5054bd9";
+const DIGEST_RESCUE = "8fd9efeedd0b08d3ffb9c0dd20f988da6ebf09cf2c8ce40f5bff8c1481d52558";
 
 /** Object.is-exact serialisation: -0, NaN and undefined kept apart; an object by its own key list; another car by
  * its index; the circuit by name. */
@@ -176,11 +178,11 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // moves the 90 s Monza field the red flag stops; grid, rescue and episode held.
 // DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #16378 (c.newEngine; see DIGEST_GRID).
 // DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #16335 (team label colours; see DIGEST_GRID).
-const DIGEST_REDFLAG = "af5e722539c9b90b45b5b6100208157f2484605c3cf19d39e585fa54b25cccd9";
+const DIGEST_REDFLAG = "117ff9379f8990814090829a8d5e12be73def49417b1479ec4dbbfc86db63a55";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….
-const DIGEST_EPISODE = "c0dc623cc42678465211016b3b1e74e0ce1cf77cf62c2b1b76e6b89dd1e1a2ac";
+const DIGEST_EPISODE = "7c5fec170cb4391b6c1fdf2e04de98e8f1e9995f2e967747d6a249bdb5f4fdf4";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.

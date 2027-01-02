@@ -2848,3 +2848,25 @@ test("finishDelay settles in one walk with the two-walk answer, post bag include
   assert.equal(visits, 22, "one walk of the field");
 });
 }
+
+test("#16674: beginLineStep marks every car at VSC and SC, leaves yellow unmarked, and clears on green", () => {
+  const R = load({ active: () => false, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx());
+  const cars = [{ human: true }, { human: false }];
+  rc.hold(1, "YELLOW"); run(rc, 0.1);
+  R.beginLineStep(cars);
+  assert.equal(cars[0]._scCaution || 0, 0, "a local yellow is not a tyre-saving caution");
+  assert.equal(cars[1]._scCaution || 0, 0);
+  rc.hold(2, "VSC"); run(rc, 0.1);
+  R.beginLineStep(cars);
+  assert.equal(cars[0]._scCaution, 1, "VSC marks the player");
+  assert.equal(cars[1]._scCaution, 1, "VSC marks a rival");
+  rc.hold(3, "SAFETY CAR"); run(rc, 0.1);
+  R.beginLineStep(cars);
+  assert.equal(cars[0]._scCaution, 1, "the safety car marks the player");
+  assert.equal(cars[1]._scCaution, 1, "the safety car marks a rival");
+  rc.hold(0); run(rc, 0.1);
+  R.beginLineStep(cars);
+  assert.equal(cars[0]._scCaution, 0, "green clears the player mark");
+  assert.equal(cars[1]._scCaution, 0, "green clears the rival mark");
+});

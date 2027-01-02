@@ -489,3 +489,48 @@ test("#15546: with half the lap wet, an inter wears by its own half and not by t
     assert.ok(onDry > 2 * onWet, `the dry half wears the set: ${onDry} against ${onWet}`);
   } finally { G.weatherArc = was; }
 });
+
+// #16674 m1: two driven laps behind the safety car, and under VSC, wear clearly
+// less than two racing laps. The mark is on the player and the field, and green
+// clears it.
+async function wearTwoLaps(g, caution) {
+  await g.race("bahrain", "day", "dry", { laps: 10 });
+  g.aiOnly();
+  const { G } = g;
+  if (caution) {
+    G.holdCaution(caution, caution === 2 ? "VSC" : "SAFETY CAR");
+    const up = await g.stepUntil(() => G.cautionLevel() === caution, { maxSteps: 180 });
+    assert.ok(up.ok, `caution ${caution} never flew`);
+  }
+  g.step(2);   // beginLineStep stamps the mark on the cars of this step
+  const field = G.cars.filter((c) => !c.retired);
+  const c = field[0];
+  assert.ok(c && c.tyre, "a driving car with a set");
+  if (caution) {
+    assert.equal(G.player._scCaution, 1, "the player carries the caution mark");
+    assert.ok(field.every((o) => o._scCaution === 1), "every running car carries the caution mark");
+  } else {
+    assert.equal(G.player._scCaution || 0, 0, "green leaves the player unmarked");
+  }
+  const lap0 = c.lap, wear0 = c.tyreWear || 0;
+  const done = await g.stepUntil(() => c.lap >= lap0 + 2, { maxSteps: 60 * 360 });
+  assert.ok(done.ok, `two laps never finished (lap ${c.lap} from ${lap0})`);
+  return c.tyreWear - wear0;
+}
+
+test("#16674: two laps at safety-car pace wear clearly less than two at racing pace, and VSC does the same", async () => {
+  const racing = await wearTwoLaps(g, 0);
+  const sc = await wearTwoLaps(g, 3);
+  const vsc = await wearTwoLaps(g, 2);
+  const racingAgain = await wearTwoLaps(g, 0);
+  assert.ok(racing > 0 && sc > 0 && vsc > 0, `sets wore: racing ${racing}, SC ${sc}, VSC ${vsc}`);
+  assert.ok(sc < racing * 0.7, `two SC laps wear clearly less: ${sc} vs racing ${racing}`);
+  assert.ok(vsc < racing * 0.7, `two VSC laps wear clearly less: ${vsc} vs racing ${racing}`);
+  assert.ok(Math.abs(racingAgain - racing) / racing < 0.25,
+    `green-flag wear stays in the same band: ${racingAgain} vs ${racing}`);
+  g.G.holdCaution(0);
+  const cleared = await g.stepUntil(() => g.G.cautionLevel() === 0, { maxSteps: 180 });
+  assert.ok(cleared.ok, "green returns");
+  g.step(2);
+  assert.equal(g.G.player._scCaution || 0, 0, "green clears the player mark");
+});

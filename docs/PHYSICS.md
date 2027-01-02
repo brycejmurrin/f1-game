@@ -1493,6 +1493,12 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   carries the shared drop. The wear integral is distance × load ×
   `(1 + W_SLIP_SPD · slide)` — rolling load still spends the set; sliding
   spends it faster (oxiphysics TireWearModel: wear ~ load × slip speed).
+  At caution level 2 and above (VSC, safety car, red) race control stamps
+  `c._scCaution` on every car in `beginLineStep`, the same per-car seam as
+  `_scWeave`, and the wear step multiplies by `CAUTION_WEAR` (0.40). Green
+  and a local yellow leave the mark at 0, so racing wear is unchanged. The
+  mark is the flag, not the car's speed: a slow lap with no caution still
+  wears by distance. Nothing here reads curvature or the racing line.
 - **Circuit severity is what the SURFACE does, on top of what the layout does.**
   The emergent load already says how hard a LAYOUT works a tyre — it falls out
   of the forces the car made, with no authoring. `tyreSeverity` says what the
